@@ -1,0 +1,95 @@
+rules_version = '2';
+// ============================================================================
+// GATE Firestore Security Rules — Webhook Architecture (v3.14.3)
+//
+// Architecture: Firestore acts as a high-speed real-time cache and shared
+// bridge across all browsers, incognito tabs, and field staff devices.
+// The primary authoritative backend & security gatekeeper is webhook.gs
+// (Google Sheets + server-side OAuth) with SHA-256 hash verification & RBAC.
+//
+// All staff devices and incognito tabs must read and sync system_config to
+// immediately inherit the webhook URL, authentication credentials, and LIVE status.
+//
+// v3.14.0 — Persistent Session collection:
+//   users/{email}/sessions/{sessionId}
+//     token / deviceInfo / createdAt / lastActivity / isActive
+//
+// Catatan desain penting (deviasi terdokumentasi dari template spec):
+//   1. Aplikasi GATE memakai akses Firestore ANONYMOUS (tanpa Firebase Auth
+//      per-user), jadi `request.auth` selalu null dari browser. Rule read
+//      sesi sengaja memuat kondisi `request.auth == null` agar restore sesi
+//      pra-login tetap berfungsi.
+//   2. Validasi OTORITATIF token sesi TIDAK dilakukan oleh rules ini,
+//      melainkan oleh webhook.gs (aksi `validate_session`) yang membandingkan
+//      token 64-hex dengan dokumen sesi secara server-side. Token itu sendiri
+//      adalah kredensial (256-bit acak), dan rules hanya membaca metadata
+//      (bukan memakai token sebagai otorisasi).
+//   3. WRITE pada subcollection sesi hanya untuk pemilik / admin. Client
+//      tidak pernah menulis sesi secara langsung — webhook.gs menulis via
+//      server-side OAuth yang melewati security rules. Aturan write ini
+//      adalah defense-in-depth terhadap client jahat.
+//   4. Aturan pada /users/{userId} TIDAK cascade ke subcollection
+//      /users/{userId}/sessions/... — blok eksplisit di bawah wajib ada.
+// ============================================================================
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // system_config: shared settings (webhook URL, authKey, Google Workspace token, transactions snapshot)
+    // READ terbuka agar semua device/incognito menerima webhook URL & status LIVE.
+    // v3.14.3 P0-3: WRITE ditutup untuk client — sebelumnya `allow write: if true`
+    // memungkinkan client anonim mana pun mengubah webhook URL/authKey untuk SEMUA
+    // perangkat (critical). Penulisan resmi hanya via webhook.gs (Admin SDK,
+    // bypass rules).
+    match /system_config/{configId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // shared_workspace: shared session cache
+    // v3.14.3 P0-3: write ditutup untuk client (lihat system_config di atas).
+    match /shared_workspace/{docId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // transactions: cache layer across devices
+    // v3.14.3 P0-3: write ditutup untuk client; source of truth = Google Sheets
+    // via webhook.gs.
+    match /transactions/{txId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // users: cache layer across devices (dokumen profil user)
+    // v3.14.3 P0-3: write ditutup untuk client; profil user dikelola webhook.gs.
+    match /users/{userId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // v3.14.0: persistent login sessions
+    // ------------------------------------------------------------------
+    match /users/{userId}/sessions/{sessionId} {
+      function isOwner() {
+        // Catatan: userId adalah encodeURIComponent(email); pencocokan dengan
+        // token Firebase Auth hanya efektif bila app bermigrasi ke Auth
+        // per-user di masa depan. Saat ini app anonymous — lihat header.
+        return request.auth != null
+          && request.auth.token != null
+          && (request.auth.token.email == userId || request.auth.uid == userId);
+      }
+      function isAdmin() {
+        return request.auth != null
+          && request.auth.token != null
+          && (request.auth.token.role == 'ADMIN' || request.auth.token.admin == true);
+      }
+      // READ: owner, admin, atau anonymous (restore pra-login; validasi
+      // otoritatif token dilakukan server-side oleh webhook validate_session).
+      allow read: if isOwner() || isAdmin() || request.auth == null;
+      // WRITE: hanya owner / admin. Client normal tidak pernah menulis sesi —
+      // penulisan resmi dilakukan webhook.gs via server-side OAuth.
+      allow write: if isOwner() || isAdmin();
+    }
+  }
+}

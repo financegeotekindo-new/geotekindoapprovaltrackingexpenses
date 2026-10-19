@@ -1,0 +1,256 @@
+import { CONTAINER_SPREADSHEET_ID, inspectLiveGoogleSheet } from './sheetInspector';
+import { fetchCashOnHandFromSheet } from './cashOnHandService';
+import { fetchProjectsFromGoogleSheet, ProjectInfo } from './projectService';
+import { fetchUsersFromGoogleSheet } from './passwordService';
+import { pushPendingTransactionsToSheets } from './autoSyncService';
+import {
+  getTransactions,
+  saveTransactions,
+  normalizeProjectMonthlyVouchers,
+  getPendingSyncTransactions,
+  mergeSheetWithLocalPending
+} from './transactionService';
+import { saveTransactionsToCloud, fetchTransactionsFromCloud } from './firestoreService';
+import { Transaction, UserProfile } from '../types';
+
+export interface SheetSyncSummary {
+  timestamp: number;
+  dateStr: string;
+  cashOnHand: { success: boolean; count?: number; message?: string };
+  projects: { success: boolean; count?: number; message?: string };
+  users: { success: boolean; count?: number; message?: string };
+  transactions: { success: boolean; count?: number; pushedPending?: number; message?: string };
+}
+
+let isSyncingInProgress = false;
+let lastSyncTimestamp = 0;
+const MIN_SYNC_INTERVAL_MS = 4000; // Prevent spamming within 4 seconds
+
+/**
+ * Synchronizes ALL connected Google Sheet data across all domains:
+ * 1. Cash on Hand (Saldomutasi & Direct Expense departemen)
+ * 2. Projects (Daftar Proyek di tab Projects)
+ * 3. Users (Daftar Pengguna, Role & Kredensial di tab Users)
+ * 4. Transactions (Petty Cash live database & pending sync queue)
+ */
+export async function autoSyncAllConnectedSheetData(options: {
+  token?: string | null;
+  sheetId?: string;
+  silent?: boolean;
+  force?: boolean;
+} = {}): Promise<SheetSyncSummary> {
+  const now = Date.now();
+  if (!options.force && (isSyncingInProgress || now - lastSyncTimestamp < MIN_SYNC_INTERVAL_MS)) {
+    return {
+      timestamp: lastSyncTimestamp,
+      dateStr: new Date(lastSyncTimestamp || now).toLocaleTimeString(),
+      cashOnHand: { success: true, message: 'Sync baru saja dilakukan (throttled).' },
+      projects: { success: true, message: 'Sync baru saja dilakukan (throttled).' },
+      users: { success: true, message: 'Sync baru saja dilakukan (throttled).' },
+      transactions: { success: true, message: 'Sync baru saja dilakukan (throttled).' }
+    };
+  }
+
+  isSyncingInProgress = true;
+  const targetSheetId = options.sheetId || CONTAINER_SPREADSHEET_ID;
+
+  const summary: SheetSyncSummary = {
+    timestamp: now,
+    dateStr: new Date(now).toLocaleTimeString(),
+    cashOnHand: { success: false },
+    projects: { success: false },
+    users: { success: false },
+    transactions: { success: false }
+  };
+
+  try {
+    // Run all 4 domain synchronizations in parallel with resilient error isolation
+    const [cohResult, projResult, userResult, txResult] = await Promise.allSettled([
+      // 1. Cash on Hand
+      fetchCashOnHandFromSheet(targetSheetId).then(res => {
+        if (res.success) {
+          window.dispatchEvent(new CustomEvent('gate_cash_on_hand_updated', { detail: res.entries }));
+        }
+        return res;
+      }),
+
+      // 2. Projects
+      fetchProjectsFromGoogleSheet(targetSheetId).then(res => {
+        if (res.success && res.projects?.length > 0) {
+          window.dispatchEvent(new CustomEvent('gate_projects_updated', { detail: res.projects }));
+        }
+        return res;
+      }),
+
+      // 3. Users
+      fetchUsersFromGoogleSheet().then(res => {
+        if (res.success && res.users?.length > 0) {
+          window.dispatchEvent(new CustomEvent('gate_users_updated', { detail: res.users }));
+        }
+        return res;
+      }),
+
+      // 4. Transactions & pending push
+      (async () => {
+        let pulledCount = 0;
+        let pushedCount = 0;
+
+        // Push pending local changes to sheet first if any
+        try {
+          const pending = getPendingSyncTransactions();
+          if (pending.length > 0) {
+            const pRes = await pushPendingTransactionsToSheets(options.token);
+            if (pRes.success) {
+              pushedCount = pRes.pushedCount;
+            }
+          }
+        } catch (pushErr) {
+          console.warn('Auto-sync push pending error:', pushErr);
+        }
+
+        // Pull live sheet transactions
+        try {
+          const report = await inspectLiveGoogleSheet(options.token || null, targetSheetId);
+          if (report.sampleTransactions && report.sampleTransactions.length > 0) {
+            const merged = mergeSheetWithLocalPending(report.sampleTransactions);
+            const normalized = normalizeProjectMonthlyVouchers(merged);
+            saveTransactions(normalized);
+            pulledCount = normalized.length;
+            window.dispatchEvent(new CustomEvent('gate_transactions_updated', { detail: normalized }));
+            saveTransactionsToCloud(normalized, false).catch(() => {});
+          } else {
+            // Fallback to cloud if sheet returned empty
+            const cloudTxs = await fetchTransactionsFromCloud();
+            if (cloudTxs && cloudTxs.length > 0) {
+              const normalized = normalizeProjectMonthlyVouchers(cloudTxs);
+              saveTransactions(normalized);
+              pulledCount = normalized.length;
+              window.dispatchEvent(new CustomEvent('gate_transactions_updated', { detail: normalized }));
+            }
+          }
+        } catch (pullErr) {
+          console.warn('Auto-sync pull live sheet error:', pullErr);
+        }
+
+        return {
+          success: true,
+          pulledCount,
+          pushedCount
+        };
+      })()
+    ]);
+
+    // Format results
+    if (cohResult.status === 'fulfilled') {
+      summary.cashOnHand = {
+        success: cohResult.value.success,
+        count: cohResult.value.entries?.length || 0,
+        message: cohResult.value.message
+      };
+    } else {
+      summary.cashOnHand = { success: false, message: cohResult.reason?.message || 'Error CashOnHand' };
+    }
+
+    if (projResult.status === 'fulfilled') {
+      summary.projects = {
+        success: projResult.value.success,
+        count: projResult.value.projects?.length || 0,
+        message: projResult.value.message
+      };
+    } else {
+      summary.projects = { success: false, message: projResult.reason?.message || 'Error Projects' };
+    }
+
+    if (userResult.status === 'fulfilled') {
+      summary.users = {
+        success: userResult.value.success,
+        count: userResult.value.users?.length || 0,
+        message: userResult.value.message
+      };
+    } else {
+      summary.users = { success: false, message: userResult.reason?.message || 'Error Users' };
+    }
+
+    if (txResult.status === 'fulfilled') {
+      summary.transactions = {
+        success: txResult.value.success,
+        count: txResult.value.pulledCount,
+        pushedPending: txResult.value.pushedCount,
+        message: `Tarik ${txResult.value.pulledCount} tx, push ${txResult.value.pushedCount} pending.`
+      };
+    } else {
+      summary.transactions = { success: false, message: txResult.reason?.message || 'Error Transactions' };
+    }
+
+    lastSyncTimestamp = Date.now();
+    try {
+      localStorage.setItem('gate_last_all_sheets_sync_v1', JSON.stringify(summary));
+    } catch {}
+
+    window.dispatchEvent(new CustomEvent('gate_all_sheets_synced', { detail: summary }));
+  } finally {
+    isSyncingInProgress = false;
+  }
+
+  return summary;
+}
+
+/**
+ * Individual sync functions for targeted component refreshes
+ */
+export async function syncCashOnHandOnly(sheetId?: string) {
+  try {
+    const res = await fetchCashOnHandFromSheet(sheetId || CONTAINER_SPREADSHEET_ID);
+    if (res.success) {
+      window.dispatchEvent(new CustomEvent('gate_cash_on_hand_updated', { detail: res.entries }));
+    }
+    return res;
+  } catch (err: any) {
+    console.warn('syncCashOnHandOnly error:', err);
+    return { success: false, message: err.message };
+  }
+}
+
+export async function syncProjectsOnly(sheetId?: string) {
+  try {
+    const res = await fetchProjectsFromGoogleSheet(sheetId || CONTAINER_SPREADSHEET_ID);
+    if (res.success && res.projects?.length > 0) {
+      window.dispatchEvent(new CustomEvent('gate_projects_updated', { detail: res.projects }));
+    }
+    return res;
+  } catch (err: any) {
+    console.warn('syncProjectsOnly error:', err);
+    return { success: false, message: err.message, projects: [] };
+  }
+}
+
+export async function syncUsersOnly() {
+  try {
+    const res = await fetchUsersFromGoogleSheet();
+    if (res.success && res.users?.length > 0) {
+      window.dispatchEvent(new CustomEvent('gate_users_updated', { detail: res.users }));
+    }
+    return res;
+  } catch (err: any) {
+    console.warn('syncUsersOnly error:', err);
+    return { success: false, message: err.message, users: [] };
+  }
+}
+
+export async function syncTransactionsOnly(token?: string | null, sheetId?: string) {
+  try {
+    const targetSheetId = sheetId || CONTAINER_SPREADSHEET_ID;
+    const report = await inspectLiveGoogleSheet(token || null, targetSheetId);
+    if (report.sampleTransactions && report.sampleTransactions.length > 0) {
+      const merged = mergeSheetWithLocalPending(report.sampleTransactions);
+      const normalized = normalizeProjectMonthlyVouchers(merged);
+      saveTransactions(normalized);
+      window.dispatchEvent(new CustomEvent('gate_transactions_updated', { detail: normalized }));
+      return { success: true, count: normalized.length, transactions: normalized };
+    }
+    return { success: false, message: 'Tidak ada data transaksi baru.' };
+  } catch (err: any) {
+    console.warn('syncTransactionsOnly error:', err);
+    return { success: false, message: err.message };
+  }
+}

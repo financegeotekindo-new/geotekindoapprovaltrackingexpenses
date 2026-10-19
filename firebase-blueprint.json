@@ -1,0 +1,81 @@
+{
+  "entities": {
+    "SystemConfig": {
+      "title": "System Configuration",
+      "description": "System-wide shared settings including shared Google Workspace integration token",
+      "type": "object",
+      "properties": {
+        "accessToken": {
+          "type": "string",
+          "description": "Shared Google OAuth access token for Google Drive and Sheets"
+        },
+        "isConnected": {
+          "type": "boolean",
+          "description": "Connection status flag"
+        },
+        "userEmail": {
+          "type": "string",
+          "description": "Connected Google account email"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Connected Google account display name"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO timestamp of last update"
+        }
+      }
+    },
+    "Transaction": {
+      "title": "Petty Cash Transaction",
+      "description": "Individual petty cash transaction shared across all devices and users",
+      "type": "object",
+      "properties": {
+        "txId": {
+          "type": "string",
+          "description": "Unique transaction ID"
+        },
+        "date": {
+          "type": "string",
+          "description": "Transaction date"
+        },
+        "voucherNo": {
+          "type": "string",
+          "description": "Voucher number"
+        },
+        "description": {
+          "type": "string",
+          "description": "Transaction description / uraian"
+        },
+        "projectCode": {
+          "type": "string",
+          "description": "Project code e.g. 26IN04 or 22IN06"
+        },
+        "paidIdr": {
+          "type": "string",
+          "description": "Expense nominal in IDR"
+        },
+        "receivedIdr": {
+          "type": "string",
+          "description": "Income nominal in IDR"
+        },
+        "status": {
+          "type": "string",
+          "description": "Approval status"
+        }
+      },
+      "required": ["txId"]
+    }
+  },
+  "firestore": {
+    "/system_config/{configId}": {
+      "schema": "SystemConfig",
+      "description": "Shared system settings and Google Workspace connection"
+    },
+    "/transactions/{txId}": {
+      "schema": "Transaction",
+      "description": "Real-time transactions collection accessible across all devices"
+    }
+  }
+}

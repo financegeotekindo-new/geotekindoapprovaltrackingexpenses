@@ -1,0 +1,12 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+
+
+# v3.14.3 P1-4: generated at build time by generateVersionJson() in vite.config.ts
+public/version.json

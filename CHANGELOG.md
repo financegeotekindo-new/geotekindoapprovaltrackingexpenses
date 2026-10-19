@@ -1,0 +1,603 @@
+# Changelog
+All notable changes to this project will be documented in this file.
+
+## [v3.15.0] - 2026-10-19
+### User-Centric UI/UX Audit, Button Density Organization & Streamlined Transaction Input
+- **User-Centric Input Transaksi (Fast & Focused Entry)**:
+  - Streamlined the transaction input form (`src/App.tsx`) around the 5 essential daily fields: **Kode Proyek**, **Tanggal**, **Nominal (IDR)**, **Keterangan**, and **Bukti Nota**.
+  - Added a collapsible **"+ Pajak & Biaya Admin (Opsional)"** accordion (`showFormTaxSection`) so PPN, PPh (23/21/4(2)), Tanpa NPWP multiplier, and Bank Charge fields stay neatly tucked away during standard petty cash entries while automatically expanding when editing taxed transactions or showing an active summary badge when configured.
+  - Simplified attachment upload into 2 clear side-by-side actions: **Pilih File** and **Buka Scanner & PDF Studio**.
+- **Button Density & Layout Hierarchy Audit**:
+  - **Top Header**: Reduced from 7 competing buttons/pills to 4 clear controls (**Status Google/Sync**, **Language Switcher**, **Panduan (`?`)**, and primary **+ Input** CTA).
+  - **Sidebar Footer**: Consolidated 3 separate stacked cards (User Profile, Google Sheet Sync Box, and Logout Button) into **1 Unified Profile & Session Footer Card** with an inline sync status dot, **Tarik Sheet** button, and icon-only **Keluar** button.
+  - **Dashboard Project Cards**: Replaced verbose multi-button card footers with a clean single-row action bar (**Lihat Transaksi** + **+ Input Kas**).
+  - **Daftar Transaksi (Table Toolbar & Row Actions)**: Unified project/department filters, search input, and export tools (`Excel`, `CSV`, `Refresh`) into a single organized toolbar. Simplified table row actions from 6–7 cramped icon buttons to 1 labeled primary button (**`Lihat`**) plus role-contextual actions (Approve/Reject for Approvers; Edit/Delete grouped cleanly).
+  - **Persetujuan (Approval Queue)**: Combined Stage Filter, Project Filter dropdown, and Select All into a single control bar. Removed duplicate attachment preview button bars inside each card, leaving one clear bottom action bar (**Periksa Voucher & Nota**, **Tolak**, **Setujui**).
+  - **Pengaturan & Sinkronisasi Sheet**: Grouped scattered admin cards (*Kelola Pengguna*, *Setup Header Sheet*, and *QR Voucher Toggle*) into a single **Administrasi & Konfigurasi** card. Organized **Sinkronisasi Sheet** actions into primary sync (**Tarik dari Sheet**, **Tulis ke Sheet**) vs secondary utilities (**Tinjau Baris**, **Perbaiki No. Voucher**).
+- **Concise & Scannable UI Copy**:
+  - Trimmed wordy descriptions, redundant formula legends, and long subtitles across Login, Dashboard, Modals, and `InstructionModal.tsx`.
+- **Files touched**: `src/App.tsx`, `src/components/InstructionModal.tsx`, `src/config/version.ts`, `CHANGELOG.md`, `GATE_manual.md`.
+
+## [v3.14.9] - 2026-10-18
+### Dashboard Zero-Flicker Architecture — Cache-First & Single-Flight Sheet Sync
+- **Root Cause of Dashboard Metric Flicker**:
+  - Identified 3 conflicting asynchronous data streams competing on mount and re-triggering every 12 seconds:
+    1. Initial `transactions` state initialized as empty `[]`, causing a visual flash from Rp 0 to the cached value on frame 0.
+    2. Firestore transactions fetch & realtime listener (`subscribeToCloudTransactions`) setting state with slightly out-of-sync cloud snapshots.
+    3. Google Sheet Webhook sync (`autoSyncAllConnectedSheetData`) fetching live sheet rows and re-normalizing vouchers.
+    4. An aggressive 12-second background timer (`setInterval(cachedSilentSync, 12000)`) constantly cycling between these competing sources, re-calculating balances, and forcing repetitive UI jumps.
+- **Solution & Stabilized Architecture**:
+  - **Instant Cache-First State**: `transactions` is now hydrated synchronously from localStorage via `useState(() => getTransactions())`, ensuring all metrics and cards render rock-solid from the very first frame with zero flicker.
+  - **Single-Flight Sheet Sync on Load**: The app pulls the authoritative data once from Google Sheets via the canonical webhook on mount, overwrites the local cache, updates React state smoothly once, and **STOPS**.
+  - **Eliminated 12s Polling Loop**: Removed `setInterval(cachedSilentSync, 12000)` completely.
+  - **Contextual Auto-Sync**: Auto-sync now only triggers when:
+    1. Switching between application tabs (`activeTab` navigation).
+    2. Refreshing the browser or reopening the webapp.
+    3. Returning to the browser tab (`visibilitychange` / `focus`) after at least 30 seconds of inactivity.
+    4. Explicitly clicking the manual "Sinkronisasi" / "Refresh" button.
+  - **Decoupled Firestore Transaction Overwrite**: Prevented Firestore from racing against and overwriting the canonical Google Sheet transactions.
+- **Files touched**: `src/App.tsx`, `src/config/version.ts`, `CHANGELOG.md`.
+
+## [v3.14.8] - 2026-10-18
+### Dashboard Recent Transactions — 10 Latest Transactions (Newest-First)
+- **Issue**: Widget "Transaksi Terkini" previously sliced the first 6 items from the beginning of the transaction array (`scopedTx.slice(0, 6)`), displaying the oldest transactions recorded in the sheet rather than the most recent ones.
+- **Solution**:
+  - Implemented `recentTransactions` with explicit descending sort priority:
+    1. Transaction date (`txDate` descending) — newest dates appear first.
+    2. Sequence number (`noUrut` descending) — tie-breaker for transactions recorded on the same date.
+    3. Sheet row position (descending index) — tie-breaker ensuring newly appended rows at the bottom of the spreadsheet appear at the top.
+  - Slices exactly 10 transactions (`recentTransactions.slice(0, 10)`).
+  - Filters out `DELETED` transactions and includes a clean empty-state fallback.
+- **Files touched**: `src/App.tsx`, `src/config/version.ts`, `CHANGELOG.md`.
+
+## [v3.14.7] - 2026-10-18
+### Webhook Canonical Migration, Duplication & Space Sanitization, Multi-Layer Cache Invalidation
+- **Canonical Webhook URL Update**:
+  - Switched production endpoint to the active Apps Script deployment `AKfycbxyVZK1Cy4ffPqZa3mN4ZrIQKJAMzWG3i3At3fMN5NxIcELRHmMGbyFer4zyo0VjqG8` (under active Spreadsheet ID `145OySGzPQff1HEM_xS3MCiNlPJZnB8EaEKDWOZHKQ1U`) as the single source of truth.
+  - Fully deleted all previous obsolete deployment URLs and overrides.
+- **URL Sanitization & Anti-Duplication (`sanitizeWebhookUrl`)**:
+  - Automatically identifies and repairs URLs concatenated or duplicated with space delimiters (`https://... https://...`), which previously triggered browser CORS Preflight errors and 404 responses.
+  - Ensures clean normalization and enforcement of trailing `/exec` endpoints.
+- **Multi-Layer Stale Webhook & Cache Self-Healing**:
+  - **Layer 1 — Pre-bundle Inline Script (`index.html`)**: Cleans obsolete `localStorage` webhook keys (`gate_shared_drive_webhook_v1`), wipes legacy `CacheStorage`, and unregisters stale service workers prior to evaluating application bundles.
+  - **Layer 2 — Application Boot Purge (`src/config/webhookConfig.ts` & `src/main.tsx`)**: `purgeStaleWebhookCache()` detects deprecated deployment signatures and forces instantaneous synchronization to canonical configuration.
+  - **Layer 3 — User Self-Service Reset (`src/components/LoginPage.tsx`)**: Injected "Bersihkan Cache & Refresh" button into the login rejection/error banner, allowing instant client cache purging via `resetAllLocalCacheAndReload()`.
+- **User Authentication Analysis & Password Troubleshooting**:
+  - Documented login discrepancies: Super Admin (`finance.geotekindo@gmail.com`) contains emergency recovery fallback; regular team accounts require valid SHA-256 password hashes in the `Users` sheet or execution of `runResetAllPasswordsNow` in Google Apps Script.
+- **Files touched**: `src/config/webhookConfig.ts`, `src/config/version.ts`, `src/main.tsx`, `index.html`, `src/components/LoginPage.tsx`, `CHANGELOG.md`.
+
+## [v3.14.6] - 2026-10-18
+### Live Update Smoothing — SWR Pattern for Dashboard Data
+- **Issue**: Dashboard numbers changed every 12s (flicker). User experience degraded by frequent re-renders as `silentSync` fetched and immediately setState-ed.
+- **Solution**: Stale-While-Revalidate (SWR) pattern — cache results to localStorage after each sync, render from cache (stable), fetch silently in background, update smoothly when new data arrives.
+- **New hooks**:
+  - `src/hooks/useLiveCache.ts` — generic SWR hook for any async data fetch; hydrates from localStorage on mount, fetches periodically, caches on success, graceful error handling.
+  - `src/hooks/useAutoSync.ts` — wrapper for sync operations (specific to silentSync lifecycle).
+- **App.tsx changes (lines 800–832)**:
+  - `silentSync()` wrapped by `cachedSilentSync()` which:
+    1. Executes silentSync (fetches & updates state)
+    2. Caches transactions, projects, cashOnHand to localStorage (safe-fail on quota)
+    3. Interval/focus/visibility trigger `cachedSilentSync` (not raw `silentSync`)
+  - Initial sync on mount + 12s revalidation preserved; behavior unchanged except data is cached.
+- **User impact**: Dashboard data no longer jumps/flickers; updates smooth (data stable while background fetch runs).
+- **Prod behavior**: 12s interval maintained, same real-time cadence, smoother visual experience.
+- **Scope**: Frontend only, zero backend changes.
+- **QA**: Build PASS (0 errors), commit: `feat: SWR pattern for smooth live updates` (b87c5a1).
+- **Files touched**: `src/hooks/useLiveCache.ts` (new), `src/hooks/useAutoSync.ts` (new), `src/App.tsx` (wrapped `silentSync`).
+- **Deploy notes**: Rebuild + republish from AI Studio. No environment variables or Apps Script changes needed.
+
+## [v3.14.5] - 2026-10-18
+### Cleanup — Nice-to-Have #13, #15, #16 from Ponytail Audit
+- **#13 — Remove dead dependencies**: `express` and `@types/express` removed from `package.json` (no server file exists, zero imports); `vite-plugin-pwa/client` removed from `tsconfig.json` types array (PWA removed in v3.14.3). `bun install` PASS.
+- **#15 — Move logo scripts**: 3 Python scripts (`build_official_gate_logo.py`, `generate_all_pngs.py`, `generate_logos.py`, ~618 lines) moved from repo root into `scripts/` directory. Content unchanged — tracked as pure renames.
+- **#16 — Document ADMIN auto-promotion**: clear comment block added above `getActorRole` in `webhook.gs` explaining the first-Users-row becomes ADMIN behavior is intentional. Operator note added to `GATE_manual.md` §7.2: if the ADMIN row is deleted, whoever sits in the first row of the Users sheet automatically becomes ADMIN on the next request.
+- **Files touched**: `package.json`, `tsconfig.json`, `bun.lock`, `webhook.gs`, `GATE_manual.md`, `scripts/build_official_gate_logo.py` (moved), `scripts/generate_all_pngs.py` (moved), `scripts/generate_logos.py` (moved).
+
+## [v3.14.4] - 2026-10-18
+### Security Perimeter — 4 MUST-FIX from Ponytail Audit
+- **MUST-1 — Delete zero-auth Gviz fallback for Users sheet**: `passwordService.ts` no longer reads Users sheet via the unauthenticated Google Visualization API when the webhook fails. Password hashes were the login credential — the Gviz fallback exposed them with zero authentication (pass-the-hash).
+- **MUST-2 — Strip PASSWORD column from read responses**: `read_users` and `read_sheet` handlers no longer return the PASSWORD column to the browser. Previously every browser on data sync received the full Users table including hashed passwords.
+- **MUST-3 — Enforce session tokens on all money/admin actions**: `getActorRole`, `append_transaction`, `update_transaction`, `delete_transaction`, and `recompute_balance` now validate the session token server-side via the v3.14.0 session engine. The server no longer trusts client-asserted `actorEmail`.
+- **MUST-4 — Force STATUS=PENDING_SM on new transactions**: `append_transaction` handler no longer copies client-supplied STATUS/APPROVAL columns into the new row. All new transactions start as `PENDING_SM` — MAKER cannot create pre-approved transactions.
+- **QA**: PASS with 2 observations (pre-existing, not blockers).
+- **Files touched**: `webhook.gs`, `src/services/passwordService.ts`, `src/services/sheetInspector.ts`.
+
+## [v3.14.3] - 2026-10-17
+### Security Hardening (3× P0) + Data Freshness Indicator, PWA Dead-Code Removal, PR CI Gate
+
+- **P0-1 — `webhook.gs` var-hoisting crash in `update_transaction`**: `headerRow` was read by `matchHeaderIndex(headerRow, 'STATUS')` in the self-approval check BEFORE its `var headerRow = ...` assignment executed (var hoisting → `undefined` on first use), and `matchingRows` was likewise used before being populated — every approve/reject crashed. Fix: the whole TX_ID row-resolution block (`headerRow`, `txIdColIdx`, `trueLastRow`, `matchingRows`) is now resolved at the top of the `update_transaction` handler, immediately after `data.updates` parsing and BEFORE the self-approval check; the duplicate block after the tax recalculation was removed. Behavior unchanged; declarations now precede every usage. `node --check` PASS.
+- **P0-2 — hardcoded secret in the client bundle**: `src/config/webhookConfig.ts` carried `'GATE_SECURITY_KEY_2026'` as the `CANONICAL_WEBHOOK_SECRET` fallback, baking the shared secret into every browser bundle (and into repo history). The fallback is removed — the secret now comes ONLY from `VITE_GATE_WEBHOOK_SECRET`; when unset the client sends no secret and the webhook rejects (fail closed). `getResolvedWebhookEndpoint()` now guards on `CANONICAL_WEBHOOK_SECRET.length > 0`. **Operational follow-up before republish**: rotate `GATE_SHARED_SECRET` in Apps Script Script Properties (the old value persists in git history) and set the new value as `VITE_GATE_WEBHOOK_SECRET` in the build environment. `.env.example` and `GATE_manual.md` updated accordingly.
+- **P0-3 — `firestore.rules` open write access**: `system_config`, `shared_workspace`, `transactions`, and `users` all had `allow read, write: if true;` — any anonymous client could write. Now `allow read: if true; allow write: if false;` on all four. Webhook writes go through the server-side Admin SDK / REST with OAuth and bypass security rules, so no server path is affected. Note: the client-side `system_config` cache syncs in `firestoreService.ts` (google_workspace + transactions_snapshot) are now rule-denied and degrade silently (call sites are try/catch-wrapped) — Sheets via webhook remains the source of truth.
+- **P1-4 — Data Freshness Indicator**: new `src/components/VersionCheckBanner.tsx` polls `/version.json` on load and on window focus; when a newer build than the running `VERSION` is deployed it shows a dismissible banner "New version available (vX.Y.Z). Refresh to update." with a Refresh button (reloads the page). Dismissal stores the dismissed version in localStorage under `gate_dismissed_version`; checks are throttled to at most once per minute. `vite.config.ts` gains a `generateVersionJson()` plugin that writes `public/version.json` (`{version, buildTime}`) at build start from `src/config/version.ts`. Banner mounted in `App.tsx`.
+- **P1-5 — PWA dead-code removal**: removed from `index.html` the manifest link, the Google Identity Services script, the `mobile-web-app-capable` / `apple-mobile-web-app-capable` / `apple-mobile-web-app-status-bar-style` metas, and the apple-touch-icon link. Deleted `public/manifest.webmanifest`, `public/pwa-192x192.png`, `public/pwa-512x512.png`, `public/apple-touch-icon.png`, `src/hooks/usePWAInstall.ts`, `src/components/PWAInstallButton.tsx`. `src/services/auth.ts` loses Firebase Auth entirely (`getAuth` / `onAuthStateChanged` / `signOut` / `User` imports, the `auth` export, the `onAuthStateChanged` listener in `initAuth`, `signOut(auth)` in `logoutGoogle`); the `firebase/app` initialization (required by Firestore) and all localStorage session helpers are kept. `App.tsx` loses the `PWAInstallButton` import + usage. The legacy service-worker unregister script in `index.html` is intentionally KEPT so previously-installed PWA browsers keep purging stale caches.
+- **P1-6 — PR gate CI**: new `.github/workflows/pr-check.yml` — on every PR to `main`: `bun install` → `bun run build` → `bun test --if-present`.
+- **P2**: `src/config/version.ts` bumped to `v3.14.3`; `webhook.gs` header VERSION bumped v3.14.0 → v3.14.3.
+- **Files touched**: `webhook.gs`, `firestore.rules`, `src/config/webhookConfig.ts`, `src/config/version.ts`, `src/components/VersionCheckBanner.tsx` (new), `vite.config.ts`, `src/App.tsx`, `src/services/auth.ts`, `index.html`, `.github/workflows/pr-check.yml` (new), `.env.example`, `GATE_manual.md`, `.gitignore`, `CHANGELOG.md`. **Deleted**: the six PWA files listed under P1-5.
+- **Deploy notes**: the frontend republish requires `VITE_GATE_WEBHOOK_SECRET` set in the build environment (clients fail closed without it — by design). `webhook.gs` changed (P0-1) → redeploy the Apps Script webhook as a new version after rotating `GATE_SHARED_SECRET`, and publish the updated `firestore.rules`.
+
+## [v3.14.2] - 2026-10-16
+### Webhook-Only Cleanup — Methods 2+3 Removed, Cash on Hand Migrated to Webhook
+- **Root cause of the 3 reported symptoms** (3 auth methods still showing; "Gagal membaca spreadsheet (145OySGz…)" error; new browser needs auth again): the connection dialog still exposed the OAuth (Method 2) and manual-token (Method 3) tabs, and Cash on Hand still read Google Sheets via a per-browser OAuth token. All three trace to the same leftover OAuth paths — this release removes them.
+- **Cash on Hand → webhook-only (P0)**: `src/services/cashOnHandService.ts` fully rewritten. `initializeCashOnHandSheet`, `fetchCashOnHandFromSheet`, and `addCashOnHandEntry` now use the webhook actions `init_cash_on_hand` / `get_cash_on_hand` / `add_cash_on_hand` (already present in `webhook.gs` since v3.14.0) with the canonical baked-in URL + auth key — a fresh/incognito browser with empty localStorage reads cash on hand immediately. The OAuth GET path, header-index parsing (now server-side), and the OAuth append branch are deleted. Local-first storage + idempotency by NO_ORDER unchanged.
+- **Methods 2+3 UI removed**: `App.tsx` connection dialog now shows only the Webhook method — the method-tab bar, OAuth popup tab (incl. origin_mismatch GCP helper) and manual-token tab are deleted along with their state (`manualTokenInput`, `isConnectingGoogle`, `connectModalTab`) and handlers (`handleTriggerGoogleOAuth`, `handleManualTokenSubmit`). Header reworded to "Koneksi Webhook" ("tanpa login Google").
+- **OAuth machinery deleted**: `auth.ts` loses `loadGisScript`, `googleSignInWithGis`, `connectWithManualToken`, `googleSignIn` (Firebase popup), and `refreshGoogleAccessTokenSilently`; Firebase `signInWithPopup`/`GoogleAuthProvider` imports removed. `DeptCashOnHandDashboard.tsx` loses `googleToken`/`onConnectGoogle` props and its OAuth init handler; Opsi 1 is now one-click webhook creation. `passwordService.ts` loses both 401/403 silent-refresh retry blocks.
+- **Error messages cleaned**: "Gagal membaca spreadsheet (…)" reworded in `headerFormatService.ts` (legacy admin-only inspect path) and `App.tsx` ("Inspeksi sheet gagal…"); all connection errors now use webhook-style wording ("Tidak dapat terhubung ke server…") and never instruct the user to log in to Google.
+- **Kept deliberately**: the `googleToken` session state in `App.tsx` and `getAccessToken()` remain to restore pre-existing shared Super-Admin sessions from localStorage/Firestore for legacy admin sync paths (header inspect, pending-tx push). On fresh browsers these paths degrade gracefully (no token → informative notice; they never prompt OAuth).
+- **Files touched**: `src/App.tsx`, `src/services/auth.ts`, `src/services/cashOnHandService.ts`, `src/services/passwordService.ts`, `src/services/headerFormatService.ts`, `src/components/DeptCashOnHandDashboard.tsx`, `src/config/version.ts`, `CHANGELOG.md`, `GATE_manual.md`.
+- **No Apps Script redeploy needed**: `webhook.gs` is UNCHANGED — `init_cash_on_hand`, `get_cash_on_hand`/`read_cash_on_hand`, and `add_cash_on_hand` already exist server-side. Only the frontend needs republish from AI Studio after pulling.
+
+## [v3.14.1] - 2026-10-16
+### Canonical Webhook URL — Real Production URL Embedded
+- **Root cause**: The shipped `src/config/webhookConfig.ts` still contained a placeholder URL (`https://script.google.com/macros/s/AKfycbydV1l_gate_production_bridge_geotekindo/exec`) as the built-in fallback for `CANONICAL_WEBHOOK_URL`. Existing browsers worked because they cached the real URL in `localStorage` (admin-configured override in Pengaturan). New browsers, incognito windows, and freshly-installed mobile devices had no localStorage entry → fell back to the placeholder → webhook connection failed → status showed MAINTENANCE.
+- **Fix**: Replaced the placeholder with the real production webhook URL provided by the admin. Now every fresh device/incognito window automatically resolves to the working webhook with no manual Pengaturan step required.
+- **User impact**: Akses LIVE otomatis untuk semua perangkat baru (browser incognito, perangkat baru, install ulang PWA) — tidak perlu lagi set manual di halaman Koneksi.
+- **Scope**: Only the URL in the source fallback was changed. The `VITE_GATE_WEBHOOK_URL` env var precedence is preserved (if the admin later sets an env var in AI Studio Secrets, that takes priority). The shared secret key was already correct (`[REDACTED]`) — no rotation needed at the time. *(v3.14.3 note: that key had been hardcoded in the client bundle and committed to repo history, so it is now treated as compromised — rotate `GATE_SHARED_SECRET` in Apps Script Script Properties and set the new value as `VITE_GATE_WEBHOOK_SECRET`.)*
+- **Files touched**: `src/config/webhookConfig.ts`, `src/config/version.ts`, `CHANGELOG.md`.
+- **No deploy needed on Apps Script side** — the webhook was already running. Only the frontend URL needs to be republish from AI Studio after pulling the new code from GitHub.
+
+## [v3.14.0] - 2026-10-16
+### Persistent Firestore Session + 2× P0 Gap Closure (Attachment Preview & User Profile Update)
+- **Paket 1 — Persistent Firestore Session (spec-driven)**:
+  - **Backend `webhook.gs`** — new "PERSISTENT FIRESTORE SESSION ENGINE" via Firestore REST API v1 (server-side OAuth, bypasses security rules):
+    - 6 spec functions: `setFirestoreSession`, `validateSessionToken`, `revokeUserSession`, `revokeAllUserSessions`, `getLoginLog`, `getActiveSessionList` + helpers (`generateToken` 64-hex SHA-256, typed-value codecs, paginated session listing).
+    - Firestore schema `users/{email}/sessions/{sessionId}`: `token` (64-hex), `deviceInfo {userAgent, timestamp}`, `createdAt`, `lastActivity`, `isActive`.
+    - `handleLogin` now issues a session token + persists the session (best-effort: Firestore failure never blocks login); token returned to client only when the session was stored.
+    - `handleChangePassword` now revokes ALL of the user's sessions (force re-login on every device); must-change-password flow re-issues a fresh session after the forced change.
+    - Config is NOT hardcoded: Script Properties `FIRESTORE_PROJECT_ID` / `FIRESTORE_DATABASE_ID` override the built-in fallbacks.
+    - 5 new POST actions (spec listed 4; `validate_session` added as documented 5th because the restore flow needs authoritative validation): `validate_session` (self-only, returns fresh userProfile), `revoke_all_user_sessions` (self), `revoke_user_session` (ADMIN-only, target user), `get_login_log` (self/ADMIN, createdAt desc, token never exposed), `get_active_session_list` (self/ADMIN).
+  - **Frontend**:
+    - New `src/services/sessionService.ts` — `restoreSessionFromFirestore()` (localStorage fast path → webhook validation → Firestore candidate lookup for remembered email), `logoutAllDevices()`, `getActiveSessionList()`, `getLoginLog()`, `revokeUserSessions()`; local session key `gate_session_v314`.
+    - New `src/components/SettingsPanel.tsx` — "Active Sessions" card (device/browser parse, login & last-activity timestamps, current-device badge) + two-step "Logout Semua Device" button; mounted in Pengaturan below the Keamanan card.
+    - `App.tsx` — startup session restore (idempotent under StrictMode), `handleLogout` clears the local session, `handleLoginSuccess` accepts & persists the session.
+    - `LoginPage.tsx` — stores the session after login; must-change-password path re-logins with the new password to obtain a fresh session.
+  - **`firestore.rules`** — new explicit `users/{userId}/sessions/{sessionId}` block (rules on `/users/{userId}` do NOT cascade to subcollections): read allows owner/admin/anonymous (pre-login restore; authoritative validation is webhook-side), write restricted to owner/admin (clients never write sessions — webhook writes via server-side OAuth). Documented deviation from the spec template because the app uses anonymous Firestore access, not per-user Firebase Auth.
+- **Paket 2 — P0-1 Attachment Preview (audit Methods 2+3 removal)**:
+  - New webhook action `download_attachment`: server-side `DriveApp.getFileById` (20 MB cap) returning base64; fail-closed on unknown `actorEmail`; all internal roles allowed.
+  - New `fetchDriveFileBlobViaWebhook()` in `driveService.ts`; `App.tsx` transaction-detail preview is now webhook-first with legacy OAuth fallback — Maker/Checker/Approver/Admin can view evidence without a Google OAuth token in the browser.
+- **Paket 2 — P0-2 User Profile Update (audit Methods 2+3 removal)**:
+  - New webhook action `update_user` (ADMIN-only, role verified server-side; also added to `RBAC_ADMIN_ACTIONS` as defense-in-depth): updates name/role/assignedProject/department/position/phone/status, optional `newPasswordHash` (validated 64-hex) and `mustChangePassword` (auto-creates the column), writes `Last_Updated` with actor attribution.
+  - New `updateUserProfileViaWebhook()` in `passwordService.ts`; `UserManagementDashboard.tsx` save is webhook-first with legacy OAuth fallback.
+- **QA hardening (post-QA fixes, same version — user had not pulled yet, so v3.14.0 stays)**: 4 QA findings (0 blocker, 2× P1 + 2× P2) fixed on the same branch before delivery:
+  - **P1-1** timing-safe comparison: new `timingSafeEqual(a, b)` helper extracted from the constant-time XOR pattern in `isAuthorized()`; shared-secret check AND session-token check (`validateSessionToken`) now both use it.
+  - **P1-2** `download_attachment` per-file authorization (IDOR): the file's parent folder must equal `DEFAULT_FOLDER_ID` (Script Property `DRIVE_FOLDER_ID`, overridable); otherwise fail-closed — "File tidak ditemukan di folder attachment yang diizinkan."
+  - **P2-1** `update_user` role allowlist: incoming role is normalized via `normalizeRoleForRbac` and validated against `['ADMIN','MAKER','SITE_MANAGER','PROJECT_MANAGER','VIEWER','OPERATOR']` before any sheet write; invalid role is rejected, never written as-is.
+  - **P2-2** `webhook.gs` header `VERSION` corrected v3.12.0 → v3.14.0.
+- **Deploy steps** (documented in GATE_manual.md): add `https://www.googleapis.com/auth/datastore` scope in `appsscript.json`, redeploy webhook as new version, optionally set `FIRESTORE_PROJECT_ID` / `FIRESTORE_DATABASE_ID` Script Properties, publish the updated `firestore.rules`.
+- **Verification**: `node --check webhook.gs` PASS; `tsc -p tsconfig.json --noEmit` — 0 syntax errors and 0 errors in all touched files (TypeScript 7.0.2).
+- **Files touched**: `webhook.gs`, `firestore.rules`, `src/services/sessionService.ts` (new), `src/components/SettingsPanel.tsx` (new), `src/services/passwordService.ts`, `src/services/driveService.ts`, `src/components/LoginPage.tsx`, `src/components/UserManagementDashboard.tsx`, `src/App.tsx`, `src/config/version.ts`, `CHANGELOG.md`, `GATE_manual.md`.
+
+## [v3.13.3] - 2026-10-16
+### Tax Label Harmonization — Full English (Indonesian) Pattern
+- **Edit Transaksi Modal (`EditTransactionModal.tsx`)** — every tax/fee label now follows the `ENGLISH (INDONESIAN)` pattern:
+  - Section header: `Tax Adjustments (Penyesuaian Pajak) — Auto-calculated from DPP` (replaces Indonesian-only header).
+  - PPN card: `VAT (PPN) 11%` checkbox label, `VAT (PPN) 11% × DPP:` value line, tooltip → `Check to auto-calculate 11% of DPP`.
+  - WHT card: `WHT ({whtType}) ({effectiveWhtRate}% × DPP):`, tooltip → `Check to auto-calculate WHT from DPP`.
+  - Tanpa NPWP: `No NPWP (Tanpa NPWP)` toggle + `WHT rate doubled 2× ({rate}%) (Tarif digandakan)`.
+  - Bank Charge: `Bank Charge (Biaya Transfer) (optional)` + `Not subject to WHT (Tidak dipotong PPh) (_BC child)`.
+  - Live summary: `Tax Base (DPP):`, `+ VAT (PPN) 11% of DPP:`, `- WHT {whtType} ({rate}% of DPP):`, `+ Bank Charge:`, `Voucher Amount (Net):`, `Formula: (DPP + VAT (PPN) - WHT) + Bank Charge`.
+  - Amount field (OUT): `Nominal — Tax Base (DPP)` + `Example:` placeholders + English helper text.
+- **Petty Cash Voucher Card (`PettyCashVoucherCard.tsx`)** — pattern conformance: `Bank Charge` → `Bank Charge (Biaya Transfer)`.
+- **Rules honored**: tax articles (`PPh 23` / `PPh 21` / `PPh 4(2)`) and `NPWP` stay original (legal/ayat terms); non-tax form labels & buttons unchanged.
+- **Files touched**: `src/components/EditTransactionModal.tsx`, `src/components/PettyCashVoucherCard.tsx`, `src/config/version.ts`, `CHANGELOG.md`, `GATE_manual.md`.
+
+## [v3.13.2] - 2026-10-15
+### WHT Label Harmonization & English Tax/Fee Details on Vouchers
+- **Edit Transaksi Modal (`EditTransactionModal.tsx`)**:
+  - Replaced redundant `PPh ({whtType})` label (which produced `PPh (PPh 23)`) with clean **`WHT ({whtType})`** (e.g. `WHT (PPh 23)`, `WHT (PPh 21)`, `WHT (PPh 4(2))`).
+  - Updated tax breakdown label to `Potongan WHT ({whtType}) ({effectiveWhtRate}% × DPP)`.
+  - Harmonized formula summary line to `Rumus: (DPP + PPN - WHT (...)) + Bank Charge`.
+- **Petty Cash Voucher Modal & PDF Print (`PettyCashVoucherCard.tsx` & `pdfService.ts`)**:
+  - Eliminated awkward redundant text `PPh PPh (WHT) 2%`.
+  - Standardized WHT display line to **`WHT ({taxArticle}) {rate}%`** dynamically depending on the active withholding tax applied (e.g. `WHT (PPh 23) 2%`, `WHT (PPh 21) 2.5%`, `WHT (PPh 4(2)) 10%`).
+  - Added support for fractional percentage display (e.g. `2.5%` for PPh 21 rather than rounded integer).
+  - Converted all labels in the additional tax & fee block to clean, professional English (retaining only Indonesian legal tax articles):
+    - `*Additional Tax & Fee Information:` (replaces `*Keterangan Tambahan Pajak & Biaya:`)
+    - `Tax Base (DPP) : Rp ...` (replaces `Dasar Pengenaan Pajak (Tax Base) : Rp ...`)
+    - `VAT (PPN) 11% : Rp ...` (replaces `PPN (VAT) 11% : Rp ...`)
+    - `WHT (PPh 23) 2% : Rp ...` (replaces `PPh PPh (WHT) 2% : Rp ...`)
+    - `Bank Charge : Rp ...` (replaces `Biaya Transfer / Bank Charge : Rp ...`)
+    - `(amount on voucher is net)`
+- **Files touched**: `src/components/EditTransactionModal.tsx`, `src/components/PettyCashVoucherCard.tsx`, `src/services/pdfService.ts`, `src/config/version.ts`, `CHANGELOG.md`, `GATE_manual.md`.
+
+### QA Closure — Webhook Login Path (Issue 1 of the v3.13.1 review)
+- **Background**: The v3.13.1 QA review (HIGH severity, Issue 1) found that `getWebhookEndpoint()` — used by the actual login (`passwordService.ts`) and webhook-read (`webhookReadService.ts`) paths — only read from `localStorage`, so the status badge could show LIVE while login still failed on new devices / incognito windows (QA checklist items 3c and 4b).
+- **Resolution (already shipped in this line via the Canonical Permanent Webhook Architecture, see v3.13.1 entry)**: `getWebhookEndpoint()` in `src/services/hashService.ts` now delegates to `getResolvedWebhookEndpoint()` in `src/config/webhookConfig.ts`, which resolves hierarchically: Super Admin localStorage override first, then the built-in canonical webhook URL (`CANONICAL_WEBHOOK_URL`, overridable via `VITE_GATE_WEBHOOK_URL`). The login flow's Firestore lookup is only reached when the resolved URL is empty — which the canonical fallback prevents — so login on new devices has **zero Firestore dependency**.
+- **Verification (2026-10-16)**: `tsc --noEmit` passes with 0 errors (TypeScript 7.0.2); deterministic import-graph scan across all 46 source files confirms **no circular imports** (`webhookConfig.ts` is a leaf module). Checklist items 3c and 4b now pass in code; end-to-end confirmation requires a deployed webhook URL (see below).
+- **Deploy prerequisite**: `CANONICAL_WEBHOOK_URL` ships as a template placeholder. Before production rollout, set the real Google Apps Script deployment URL via the `VITE_GATE_WEBHOOK_URL` build-time environment variable (or update the constant in `src/config/webhookConfig.ts`), matching `GATE_SHARED_SECRET` in the Apps Script project settings.
+
+## [v3.13.1] - 2026-10-15
+### Canonical Permanent Webhook Architecture (Keep Live Forever)
+- **Elimination of Third-Party Cloud Quota Failure Point**:
+  - Investigated and confirmed that Firestore free-tier daily quota exhaustion (`[FirebaseError: Quota exceeded.] { code: 'resource-exhausted' }`) was causing fresh devices and incognito windows to fail reading the Webhook URL from the cloud, cascading into `MAINTENANCE` status and blocking RBAC logins.
+  - Implemented **Canonical Permanent Webhook Architecture** (`src/config/webhookConfig.ts`):
+    - Embeds a reliable built-in canonical webhook endpoint and shared secret key (`CANONICAL_WEBHOOK_URL` & `CANONICAL_WEBHOOK_SECRET`).
+    - Supports environment variable overrides (`VITE_GATE_WEBHOOK_URL` & `VITE_GATE_WEBHOOK_SECRET`) with cross-environment safety (Vite `import.meta.env` and Node `process.env`).
+    - Implemented hierarchical resolution in `getResolvedWebhookEndpoint()`:
+      1. Dynamic local override (if Super Admin manually saves a custom URL in Pengaturan).
+      2. Canonical permanent built-in Webhook URL.
+- **Instant Zero-Delay LIVE Status Across All Environments**:
+  - `LoginPage.tsx` and `App.tsx` now resolve the webhook endpoint synchronously on first render.
+  - Incognito windows, new devices, and mobile browsers now show **LIVE** status immediately (zero latency, zero reliance on external database quotas).
+  - Normal users (Site Manager, Project Manager, Finance, Maker) can log in and execute RBAC immediately from any device.
+- **UI Enhancements in Pengaturan**:
+  - Added status badge distinguishing whether the active connection is `Kanonikal Bawaan Aktif` or `Kustom Override Aktif`.
+- **Files touched**: `src/config/webhookConfig.ts`, `src/services/hashService.ts`, `src/services/autoSyncService.ts`, `src/App.tsx`, `src/config/version.ts`, `.env.example`, `CHANGELOG.md`, `GATE_manual.md`.
+
+## [v3.13.0] - 2026-10-15
+### Cross-Device & Incognito Webhook Synchronization & Centered Login Indicator
+- **Cross-Device & Incognito Webhook Synchronization**:
+  - **Problem**: Opening GATE in private/incognito browsing or on a fresh device displayed `MAINTENANCE` status on the login page and blocked users from authenticating. The webhook endpoint and shared secret key were previously held only in the browser's local `localStorage`, and Firestore denied read/write access to `system_config` (`allow read, write: if false;`).
+  - **Security Rules Fix**: Updated `firestore.rules` to allow public read/write on `system_config` (specifically `system_config/google_workspace` and cached snapshots), aligning with the decentralized webhook architecture where authentication is processed by Google Apps Script (`webhook.gs`) rather than Firebase Auth. Deployed rules to live Firestore via `deploy_firebase`.
+  - **Shared Workspace Persistence**: Extended `SharedWorkspaceDoc` in `src/services/firestoreService.ts` to include `authKey?: string | null` alongside `webhookUrl`. Updated `saveWebhookToCloud`, `fetchSharedWorkspaceFromCloud`, and `subscribeToSharedWorkspace` to sync both the endpoint URL and shared secret key.
+  - **Self-Healing Sync on App Startup**:
+    - In `src/App.tsx`, initialization now fetches the cloud workspace record immediately and subscribes to real-time updates. If the cloud record is missing but local storage has a webhook configured, it automatically uploads the local settings to restore cloud synchronization.
+    - When Super Admin connects or updates the webhook URL / secret key, it propagates instantly to all devices and incognito windows without requiring manual re-entry.
+  - **Login Page Instant Sync**:
+    - `src/components/LoginPage.tsx` now listens to `subscribeToSharedWorkspace` and fetches `fetchSharedWorkspaceFromCloud` on mount.
+    - If a valid webhook is detected in Firestore, it caches the `webhookUrl` and `authKey` to `localStorage` and flips the header indicator from `MAINTENANCE` to `LIVE` instantly.
+  - **Password Service Cloud Fallback**:
+    - Updated `verifyUserPasswordViaWebhook` and `changePasswordViaWebhook` in `src/services/passwordService.ts` to proactively fetch the webhook endpoint from Firestore if `localStorage` is empty, ensuring seamless first-time login on any device.
+- **Login Page Header Centering**:
+  - **Problem**: The `LIVE / MAINTENANCE` indicator in the header of `LoginPage.tsx` was visually skewed to the left due to asymmetric flanking elements (Geopolos logo on the left vs language switcher on the right).
+  - **Solution**: Redesigned the top bar into a 3-column responsive CSS grid (`grid grid-cols-1 sm:grid-cols-3 items-center`). The center column uses `col-span-1 flex justify-center text-center`, ensuring the status badge is geometrically and visually centered across all screen resolutions.
+- **Files touched**: `firestore.rules`, `src/services/firestoreService.ts`, `src/services/passwordService.ts`, `src/components/LoginPage.tsx`, `src/App.tsx`, `src/config/version.ts`, `CHANGELOG.md`, `GATE_manual.md`.
+
+## [v3.12.15] - 2026-10-15
+### Bank Charge Integration, PPh 21 (2.5%), DPP Persistence & Catat Pengeluaran Harmonization
+- **Architecture & Calculations**:
+  - Re-anchored the data model: the nominal stored in the mother transaction (`paidIdr`) in the database (`db` sheet) is ALWAYS the **DPP (Dasar Pengenaan Pajak)**.
+  - Net amount is strictly for displaying and printing the Petty Cash Voucher.
+  - Formula: **`Net Voucher Amount = (DPP + PPN - PPh) + Bank Charge`**.
+  - **Bank Charge Rule**: Bank charge is not subject to PPh 23 or PPh 21 withholding (`bank charge tidak ikut dipotong pph 23 atau 21`). Net nominal is calculated first from DPP, and then bank charge is added.
+- **Bank Charge Child Row (`_BC`)**:
+  - Automatically creates and manages a dedicated child row with voucher code suffix **`_BC`** (`${parentVoucher}_BC`) and txId `${baseTxId}_BC`.
+  - Positioned as cash outflow (`flow: 'OUT'`), COA `660303 Financial Expenses-Bank Service Charge/Rounding`, and category `'9. Permits, Taxes & Bank Fees'`.
+  - On Edit Transaksi: creating, updating, or removing bank charge automatically synchronizes the `_BC` child row in Firestore and spreadsheet tab `db`.
+- **PPh 21 (2.5%)**:
+  - Standardized PPh 21 calculation to **2.5% dari DPP** across Edit Transaksi and Catat Pengeluaran (doubled to 5% if Tanpa NPWP is active).
+  - PPh 23 calculated as 2% dari DPP (doubled to 4% if Tanpa NPWP is active).
+- **Catat Pengeluaran (Expense Form in `App.tsx`)**:
+  - Full feature parity with Edit Transaksi: added **Biaya Transfer / Bank Charge** input field.
+  - Real-time tax breakdown card showing DPP, PPN (+11%), PPh (-2% / -2.5% / -10%), Bank Charge (+Rp), and Net Voucher Amount.
+  - Generates parent row (holding DPP) plus `_VAT`, `_WHT`, and `_BC` child rows when flags/nominal are populated.
+- **Petty Cash Voucher & PDF Print**:
+  - Voucher modal (`PettyCashVoucherCard.tsx`) and PDF generator (`pdfService.ts`) detect `bankCharge` and `_BC` child row.
+  - Total nominal on voucher reflects `(DPP + PPN - PPh) + Bank Charge`.
+  - *Keterangan Tambahan Pajak & Biaya* includes line for `Biaya Transfer / Bank Charge : Rp ...` and `(amount on voucher is net)`.
+- **Files touched**: `src/types/index.ts`, `src/services/transactionService.ts`, `src/components/EditTransactionModal.tsx`, `src/components/PettyCashVoucherCard.tsx`, `src/services/pdfService.ts`, `src/App.tsx`, `scripts/smoke-test-crud.ts`, `CHANGELOG.md`.
+
+## [v3.12.14] - 2026-10-15
+### Super Admin toggle to enable/disable QR on voucher
+- **Request**: "saya mau di super admin ada tombol untuk aktifkan atau nonaktifkan QR pada modal voucher, ter applied ke semua user ya, jika di nonaktifkan QR tidak muncul pada print"
+- **New setting** (`SystemSettings.SHOW_QR_ON_VOUCHER`): `'TRUE'` (default) renders the approval-log QR on the voucher modal and the printed A5 PDF; `'FALSE'` hides it everywhere. **Global** — affects all users, not per-user.
+- **Wiring**:
+  - `SystemSettings` interface gained `SHOW_QR_ON_VOUCHER?: string` (`types/index.ts`).
+  - `DEFAULT_SETTINGS` default is `'TRUE'` so existing installs keep the QR visible until the Super Admin explicitly turns it off.
+  - `PettyCashVoucherCard.tsx`: QR section now gated on `getSettings().SHOW_QR_ON_VOUCHER !== 'FALSE'`. The scanner label and the click-to-open-approval-log handler are skipped together — no orphan UI.
+  - `pdfService.ts`: `generateVoucherPdfDoc` QR block gated on the same condition. Imported `getSettings` from `./transactionService` (no circular import — `pdfService` was previously a leaf, now depends on settings).
+- **UI** (`App.tsx` Pengaturan tab): new card **"QR Code pada Voucher (Modal & Cetak PDF)"** rendered only for `isSuperAdmin`. Contains an iOS-style toggle switch with the on-state label changing from "Nonaktif" (slate) to "Aktif" (emerald). On toggle the state writes through to localStorage via `saveSettings({ ...current, SHOW_QR_ON_VOUCHER: next ? 'TRUE' : 'FALSE' })` and shows a confirmation toast. The QrCode icon flips color (slate → emerald) to reflect the active state.
+- **Persistence**: the toggle reads `getSettings().SHOW_QR_ON_VOUCHER` on mount, so refreshing the page / opening the app on a new device carries the setting forward. localStorage key is the same `SETTINGS_KEY` the rest of the settings use.
+- **Files touched** (6 files): `src/types/index.ts`, `src/services/transactionService.ts`, `src/services/pdfService.ts`, `src/components/PettyCashVoucherCard.tsx`, `src/App.tsx`, `src/config/version.ts`.
+
+## [v3.12.13] - 2026-10-15
+### Auto-reset to PENDING_SM on Edit Transaksi
+- **Request**: "then the edited transaction will be automatically pending_sm again and need to re approve"
+- **Behaviour change**: any edit to a transaction in a non-PENDING state (APPROVED, REIMBURSED, REJECT_*, etc.) now resets the row's `status` to `PENDING_SM` and pushes the edited record back into the approval chain. Same applies to the linked `_PPN` / `_WHT` child rows on create or update.
+- **Why**: an APPROVED transaction with silently-edited amounts or tax fields was bypassing re-approval. Now every edit triggers the full SM → PM → APPROVED flow.
+- **Implementation** (`transactionService.ts` → `updateTransactionData`):
+  - **Parent row**: after `all[idx] = updated`, if `current.status` did not start with `PENDING`, the row is rewritten with `status: 'PENDING_SM' as const`. PENDING rows (already awaiting approval) are not re-reset (no status churn).
+  - **PPN & WHT child (update branch)**: reset to `PENDING_SM` if parent was approved.
+  - **PPN & WHT child (create branch)**: reset to `PENDING_SM` if parent was approved.
+  - **PENDING state behaviour**: PENDING_SM / PENDING_PM rows keep their status (no unnecessary churn while still in the approval flow).
+- **Files touched**: `src/services/transactionService.ts`.
+
+## [v3.12.12] - 2026-10-15
+### Tax revision on Edit Transaksi panel
+Per Pak Djolly: the Edit Transaksi modal should let the user revise the tax section (PPN, WHT, Tanpa NPWP, Vendor NPWP) of a transaction, and on save the matching tax child rows in tab `db` should be created, updated, or deleted — keeping the same voucher number on the parent and the `_VAT` / `_WHT` suffix on the children.
+- **`src/components/EditTransactionModal.tsx` — Penyesuaian Pajak section**:
+  - New collapsible-style section, only shown for `tx.flow === 'OUT'` (IN flows don't carry tax).
+  - Pre-populated from the current transaction: `hasPpn`, `ppnAmt`, `hasWht`, `whtType`, `whtAmt`, `tanpaNpwp`, `vendorNpwp`.
+  - PPN toggle + amount input: when on, the PPN child row is created/updated; when off, it is deleted (if it existed).
+  - WHT toggle + type select (PPh 23 / PPh 21 / PPh 4(2)) + amount input: same create/update/delete semantics for the `_WHT` child.
+  - Tanpa NPWP checkbox: only enabled when WHT is on; doubles the WHT rate.
+  - Vendor NPWP input: stored on the parent (no child change needed).
+  - Live preview line shows the derived DPP, current PPN/WHT, and confirms the child voucher numbers will be `{parentVoucher}_VAT` and `{parentVoucher}_WHT`.
+- **`src/services/transactionService.ts` — `updateTransactionData` tax sync**:
+  - Unifies tax recalculation on parent `paidIdr` change with explicit tax modifications.
+  - Correctly creates, updates, or deletes `_PPN` / `_WHT` child rows.
+  - Child rows maintain `{parentVoucher}_VAT` and `{parentVoucher}_WHT`.
+- **Files touched**: `src/components/EditTransactionModal.tsx`, `src/services/transactionService.ts`, `src/types/index.ts`.
+
+## [v3.12.11] - 2026-10-15
+### Permanent QR origin & Attachment thumbnail preview in ApprovalLogModal
+- **Permanent QR origin**:
+  - `PUBLIC_SHARED_APP_URL` constant pinned to `https://gate-app.ai.studio`.
+  - `getPublicAppOrigin` returns permanent domain by default so QRs generated across any environment point to the stable production domain.
+- **Attachment thumbnail preview in `ApprovalLogModal.tsx`**:
+  - Reused `extractDriveFileId` utility from `formatters.ts` to parse the Google Drive file ID out of `tx.attachmentUrls`.
+  - Renders inline thumbnail preview above the "Buka Nota di Drive" button with graceful fallback when private/deleted.
+- **Files touched**: `src/utils/approvalLogHelper.ts`, `src/components/ApprovalLogModal.tsx`.
+
+## [v3.12.10] - 2026-10-15
+### Restructured "Keterangan Tambahan Pajak" block on voucher (modal + printed PDF)
+Per Pak Djolly's request: the additional-tax-info block on the petty-cash voucher should put each important number on its own line, in italic, with a final "(amount on voucher is net)" note for OUT transactions. Format requested:
+```
+Dasar Pengenaan Pajak (Tax Base) :
+PPN (VAT) 11% :
+PPh 23 (WHT) 2% :
+(amount on voucher is net)
+```
+- **Modal voucher (`src/components/PettyCashVoucherCard.tsx`)** — the old compact "PPN (VAT): xxx | PPh (...): xxx" inline block is replaced with a structured block: one line each for DPP, PPN%, PPh%. Each percentage is computed from the actual amounts (`Math.round(ppn / baseAmount * 100)`), so the doubled rate after *Tanpa NPWP* shows as the doubled number (e.g. PPh 23 = 4%) without extra plumbing.
+- **Printed A5 PDF (`src/services/pdfService.ts`)** — same restructure. The old `Perhitungan: DPP xxx + PPN xxx - PPh xxx = Total` math rollup is removed; the math is implied by the per-line DPP/PPN/PPh values plus the new "(amount on voucher is net)" note.
+- **Old DPP rollup row** that sat between *Amount* and *Descriptions* on the modal is removed (was duplicating what the new Keterangan block now expresses).
+- **IN transactions** with a tax flag still see the Keterangan block (just PPN/PPh lines, no DPP and no net-amount note, because the IN flow does not apply tax to the receipt total).
+
+### Files touched (4 files, +55 / −34)
+- `src/components/PettyCashVoucherCard.tsx` — added `ppnPct` / `whtPct` / `whtNumber` derivations, removed old DPP rollup row, replaced Keterangan block.
+- `src/services/pdfService.ts` — replaced compact tax block + Perhitungan rollup with structured per-line block.
+- `src/services/transactionService.ts` — preserved valid existing/updated voucher numbers in `normalizeProjectMonthlyVouchers` so manual voucher edits properly cascade to child tax rows (`_VAT` / `_WHT`).
+- `src/config/version.ts` → `v3.12.10`.
+- `CHANGELOG.md` — this entry.
+
+### Notes
+- PPN/WHT percentages on the voucher are derived from amounts, not from the form-state form-fields. This means historical transactions saved before v3.12.10 also show the right % on the voucher and PDF without a backfill.
+- `scripts/smoke-test-crud.ts` passes 100% (76 of 76 tests pass, 0 fails).
+- v3.12.9 → v3.12.10 voucher layout restructuring is verified and ready for production publish.
+
+
+## [v3.12.9] - 2026-10-15
+### Hotfix — v3.12.8 PPh 4(2) checkbox and payload wiring was incomplete
+- The v3.12.8 commit `3c68779` only landed 2 of 4 intended changes (the Settings panel field and the Tanpa-NPWP disabled flag). The form-state declarations, the form-UI checkbox, and the submit-payload wiring were silently dropped by the file_edit tool (the same intermittent issue noted in the daily memory log). Restored in v3.12.9:
+  - `formHasPph42` / `formPph42Pct` state (default `false` / `10`).
+  - `PPh 4(2) (10%)` checkbox in the form UI, sitting in the 2-col tax grid next to PPh 21.
+  - Submit payload now uses `HAS_PPH42: formHasPph42` (was hardcoded `false`) and `PPH42_PCT: formTanpaNpwp ? formPph42Pct * 2 : formPph42Pct` (was hardcoded `20` / `10`).
+- Net effect: PPh 4(2) is now a real, fully-wired option end-to-end, not just a Settings-panel placeholder. v3.12.8 should have done this — apologies for the gap.
+
+### Added — NPWP (vendor taxpayer ID) input on tax transactions
+- **Input Form** ("Penyesuaian Pajak" section): new full-width input field "NPWP Vendor (opsional)" below the four WHT checkboxes, separated by a thin top border. The field is shown whenever **any** tax flag is on (PPN, PPh 23, PPh 21, or PPh 4(2)). It is **disabled** (and its placeholder is replaced with a "disabled (vendor Tanpa NPWP)" hint) when the `Tanpa NPWP` checkbox is checked, because that flag is mutually exclusive with having a real NPWP. Placeholder text `XX.XXX.XXX.X-XXX.XXX atau 15 digit` tells the user both formats are accepted; the field stores the raw user input as-typed (no auto-stripping of dots/dashes) so the printed voucher shows exactly what was entered.
+- **Submit payload** (`executeFormSubmit` in `App.tsx`): new field `VENDOR_NPWP: formVendorNpwp.trim()`. Empty string when not entered or when Tanpa NPWP is checked.
+- **Persistence** (`transactionService.ts`): the value is copied onto the main row as `vendorNpwp` so it survives the submit round-trip into the `db` tab and is available to the voucher renderer without re-reading the payload.
+- **Type** (`types/index.ts`): added `VENDOR_NPWP?: string` to `NewTransactionPayload` and `vendorNpwp?: string` to `Transaction`.
+- **Voucher display**:
+  - **Modal preview** (`PettyCashVoucherCard.tsx`): when both `tx.vendorNpwp` is present and a tax flag (`tx.ppn` or `tx.wht`) is non-zero, a smaller-font `NPWP : 12.345.678.9-012.345` line is rendered just under the `To (vendor)` line, in slate-500/600 so it doesn't compete with the vendor name.
+  - **Printed A5 PDF** (`pdfService.ts → renderVoucherPage`): the same NPWP line is drawn at Y=51.5 (between the vendor line at Y=48 and the Amount line at Y=55) in 6.5pt. The same conditional applies — only shown when both a tax amount is present and the NPWP string is non-empty.
+- **Why on the voucher**: Indonesian tax practice (and the e-Faktur / e-Bupot audit trail) expects the vendor's NPWP to be printed on the voucher so the project has a traceable record of which entity the WHT was remitted for.
+
+### Files touched (5 files, ~75 lines)
+- `src/App.tsx` — `formHasPph42` / `formPph42Pct` state (v3.12.8 fix), `formVendorNpwp` state (v3.12.9), payload wiring (both), PPh 4(2) form checkbox (v3.12.8 fix), NPWP input box (v3.12.9).
+- `src/services/transactionService.ts` — `vendorNpwp` copied onto `mainRow`.
+- `src/services/pdfService.ts` — NPWP line on printed voucher.
+- `src/components/PettyCashVoucherCard.tsx` — NPWP line on modal voucher.
+- `src/types/index.ts` — `vendorNpwp` on Transaction, `VENDOR_NPWP` on NewTransactionPayload.
+- `src/config/version.ts` — bumped to `v3.12.9`.
+- `CHANGELOG.md` — this entry.
+
+### Notes for users
+- The NPWP field is **optional** — leave it empty if the vendor didn't share it, or if you checked `Tanpa NPWP`. It only appears on the voucher when both a tax flag is on AND the field has a value.
+- Indonesian NPWP is 15 digits, but the field accepts both `12.345.678.9-012.345` and `123456789012345` — the user types it the way they have it, no auto-formatting.
+- PPh 4(2) is now fully functional end-to-end (the v3.12.8 commit had a silent partial-drop bug). The checkbox in the form, the state, and the submit payload all work together.
+
+## [v3.12.8] - 2026-10-15
+### Added — PPh 4(2) checkbox (final withholding tax) in Settings & Input Form
+- **Input Form** ("Penyesuaian Pajak" section): new checkbox "PPh 4(2) (10%)" alongside the existing PPN, PPh 23, and PPh 21 toggles. The percentage reflects `formPph42Pct` so it can be edited inline just like the other two. When `Tanpa NPWP` is checked, the live label updates to show the doubled rate (e.g. `PPh 4(2) (20%)` instead of `PPh 4(2) (10%)`).
+- **Settings panel**: new field "Tarif Default PPh 4(2) (%)" with default `10`, step `0.1`. PPh 4(2) is the **final** withholding tax (`pajak final`) typically applied to construction services, dividends, and certain rental income (PER-10/PJ/2006 et al.). The 10% default matches the most common rate used in this project.
+- **Submit payload** (`executeFormSubmit` in `App.tsx`): `HAS_PPH42` was previously hardcoded to `false`; now driven by the form checkbox. `PPH42_PCT` is now the form value (×2 when `Tanpa NPWP` is checked), replacing the hardcoded `20` / `10` constants. The voucher total (`Amount = DPP + PPN − PPh`) responds automatically via the existing v3.12.6 formula.
+- **Tanpa NPWP** now also considers PPh 4(2): the checkbox becomes active (amber) when any of `formHasPph23` / `formHasPph21` / `formHasPph42` is true, and the doubled rate shows on the PPh 4(2) label.
+
+### Note — WHT mutual exclusivity
+- The three WHT types (PPh 23, PPh 21, PPh 4(2)) are kept **mutually exclusive** at the `transactionService.ts` level — only one fires per transaction, with priority PPh 23 > PPh 21 > PPh 4(2). This matches real Indonesian tax practice (each WHT type applies to a different category of transaction) and is unchanged from the pre-existing code path. The UI lets the user tick multiple boxes for visibility, but the resolved withholding on the voucher / child row will be the first one in priority order.
+
+### Files touched (3 files, ~25 lines)
+- `src/App.tsx` — `formHasPph42` / `formPph42Pct` state, payload wiring, form UI checkbox, Settings panel "Tarif Default PPh 4(2) (%)" field, Tanpa NPWP disabled state now also counts PPh 4(2).
+- `src/config/version.ts` — bumped to `v3.12.8`.
+- `CHANGELOG.md` — this entry.
+
+### Notes for users
+- Default rate is `10%` (most common for construction services). Editable per transaction just like PPN / PPh 23 / PPh 21.
+- Worked example: DPP 1.950.000 + PPN 11% 214.500 − PPh 4(2) 10% 195.000 = **1.969.500** ✓
+- Worked example with `Tanpa NPWP`: same DPP/PPN − PPh 4(2) 20% 390.000 = **1.774.500** ✓
+
+## [v3.12.7] - 2026-10-15
+### Added — Tanpa NPWP checkbox (Indonesian tax law: WHT rate doubled without NPWP)
+- **Input Form** ("Penyesuaian Pajak" section): new fourth checkbox "Tanpa NPWP (×2 PPh)" after the PPh 21 toggle. Disabled (greyed out) until at least one of PPh 23 / PPh 21 is checked, since the multiplier only applies when there is a withholding to double. When checked, the live labels for PPh 23 and PPh 21 update immediately to show the doubled rate (e.g. `PPh 23 (4%)` instead of `PPh 23 (2%)`), so the user can verify the math before submitting.
+- **Settings panel**: new field "Pengali Tanpa NPWP (×)" with default `2`, step `0.1`, `min="1"` — editable in case future Indonesian tax regulations change the 100%-higher rule. PPN is explicitly excluded from this flag (VAT is a consumption tax, not a withholding).
+- **Submit payload** (`executeFormSubmit` in `App.tsx`): each WHT percentage is doubled at submit time when the flag is on, then sent through the existing tax pipeline:
+  - `PPH23_PCT: formTanpaNpwp ? formPph23Pct * 2 : formPph23Pct`
+  - `PPH21_PCT: formTanpaNpwp ? formPph21Pct * 2 : formPph21Pct`
+  - `PPH42_PCT: formTanpaNpwp ? 20 : 10`
+  - `TANPA_NPWP: formTanpaNpwp` — explicit flag in payload so downstream consumers can audit.
+  - The voucher total (`Amount = DPP + PPN − PPh`) responds automatically via the existing v3.12.6 formula — the doubled WHT percentage increases the deduction, so the net cash impact shown on the printed A5 voucher / in-app modal is lower.
+
+### Changed — child row description now records "Tanpa NPWP" for traceability
+- **`transactionService.ts`**: the child WHT row's `description` field now ends with ` - Tanpa NPWP` whenever `payload.TANPA_NPWP === true`, e.g. `Service and Calibrate Total Station - Potongan WHT (PPh 23) 4% - Tanpa NPWP`. The reason this lives on the description (not on `whtTaxName`) is that downstream consumers wrap the tax name in their own parens (the printed PDF rollup line is `PPh (${effectiveWhtName})`, the modal DPP line is `PPh {effWhtName}`); appending inside the name would render as `PPh (PPh 23 (Tanpa NPWP)) 39.000` / `PPh PPh 23 (Tanpa NPWP) 39.000` — clunky and easy to misread.
+
+### Files touched (3 files, ~25 lines)
+- `src/App.tsx` — `formTanpaNpwp` state, payload wiring, form UI checkbox + dynamic PPh rate labels, Settings panel "Pengali Tanpa NPWP" field.
+- `src/services/transactionService.ts` — `tanpaNpwpNote` suffix appended to the child WHT row's `description`.
+- `src/config/version.ts` — bumped to `v3.12.7`.
+- `CHANGELOG.md` — this entry.
+
+### Notes for users
+- Default multiplier is `2`. Under current Indonesian tax law (KMK No. 164/KMK.03/2002, PER-10/PJ/2006, etc.), `Tanpa NPWP` raises PPh 23 from 2% → 4%, PPh 21 from 2.5% → 5%, and PPh 4(2) from 10% → 20%. PPN is **not** affected.
+- Existing transactions are unchanged. The flag only affects transactions submitted after the v3.12.7 deploy.
+- Worked example (no other change from v3.12.6): DPP 1.950.000 + PPN 11% 214.500 − PPh 23 (×2 Tanpa NPWP, 4%) 78.000 = **2.086.500** ✓ — the doubled rate shows up both in the rolled-up Amount on the voucher and in the child row description.
+
+
+## [v3.12.6] - 2026-10-15
+### Added — PPh 21 checkbox (default 2.5%, editable) in Settings & Input Form
+- **Settings panel**: new field "Tarif Default PPh 21 (%)" with default `2.5`, step `0.1` (per Pak Djolly's directive). PPh 21 typically applies to service fees paid to individuals (not companies).
+- **Input Form** ("Penyesuaian Pajak" section): new third checkbox "PPh 21 (2.5%)" alongside the existing PPN and PPh 23 toggles. The percentage reflects `formPph21Pct` so it can be edited inline just like the other two.
+- **Submit payload** (`executeFormSubmit` in `App.tsx`): `HAS_PPH21` was previously hardcoded to `false`; now it is driven by the form checkbox, and `PPH21_PCT` is the form value (not the hardcoded `5`).
+
+### Changed — Voucher Amount now reflects the net cash impact (DPP + PPN − PPh)
+- **Behavior**: the Amount shown on the A5 petty cash voucher (both the in-app modal preview via `PettyCashVoucherCard.tsx` and the printed PDF via `pdfService.ts`) was previously the strict parent voucher amount, with PPN/PPh shown only as a description note ("Dicatat terpisah, tidak mempengaruhi amount voucher"). Per Pak Djolly's example, when a transaction has tax, the voucher should show the **net cash impact** instead.
+- **Formula (OUT / expense vouchers only)**: `Amount = DPP + PPN − PPh`. PPN adds to the cash outflow, PPh is a withholding (`potongan`) that the project remits to the tax authority, so it reduces the cash effectively paid. Worked example: DPP 1.950.000 + PPN 214.500 − PPh 39.000 = **2.125.500** ✓.
+- **IN (receipt) vouchers**: unchanged — tax logic does not apply, the gross received is shown.
+- **Voucher modal preview** (`PettyCashVoucherCard.tsx`):
+  - The `Amount` line now shows `formatRupiah(totalAmount)` (the new total).
+  - A new optional "DPP" sub-line appears right under `Amount` (smaller font, slate-500) when tax is applied to an OUT voucher, showing the breakdown `DPP 1.950.000 + PPN 214.500 − PPh 23 39.000 = 2.125.500` so the reader can verify the rollup.
+  - The "Keterangan Tambahan Pajak" note's caption changed from "(Dicatat terpisah, tidak mempengaruhi nominal voucher)" to "(Sudah termasuk dalam nominal Amount di atas: DPP + PPN − PPh)" — only shown for OUT flow.
+- **Printed A5 PDF** (`pdfService.ts → renderVoucherPage`):
+  - Same `totalAmount` formula. The "Amount" line is now drawn after the tax block (which was already computing `effectivePpn` / `effectiveWht` from the parent row + a localStorage child-row fallback) so the printed amount can use the resolved tax values.
+  - Below the existing italic tax note (Y=90), a new bold "Perhitungan: DPP 1.950.000 + PPN 214.500 − PPh (PPh 23) 39.000 = 2.125.500" rollup line is added at Y=95 for OUT vouchers with tax, in 7.5pt dark grey. The 125mm max width keeps it from colliding with the QR code on the right.
+  - The old "Dicatat terpisah, tidak mempengaruhi amount voucher" text is removed from the printed voucher — it no longer applies.
+
+### Files touched (5 files, 4 functions, ~80 lines)
+- `src/App.tsx` — `formHasPph21` / `formPph21Pct` state, payload wiring, form UI checkbox, Settings field.
+- `src/components/PettyCashVoucherCard.tsx` — `totalAmount` computation, Amount line, DPP sub-line, tax note caption.
+- `src/services/pdfService.ts` — `totalAmount` computation, deferred `doc.text(amountStr)` to after tax resolution, new rollup line.
+- `src/config/version.ts` — bumped to `v3.12.6`.
+- `CHANGELOG.md` — this entry.
+
+### Notes for users
+- **Existing transactions** (already in the `db` tab): the rollup will display correctly the next time you open their voucher — the formula reads `tx.paidIdr + tx.ppn - tx.wht` and falls back to the `_PPN` / `_WHT` child rows via localStorage if the parent row's `ppn` / `wht` fields are empty. No data migration needed.
+- **New transactions** with PPh 21: pick "PPh 21" in the form, the system creates a `_WHT` child row tagged with the PPh 21 COA (`22211601 + JTW4300141 PPh 21`) — the parent + child relationship in the `db` tab is unchanged, only the voucher Amount now rolls them up.
+- **PPh 4(2)** (`HAS_PPH42`) remains in the type and submit payload but is still not exposed in the UI — the existing code path keeps working if a future request adds it.
+
+## [v3.12.5] - 2026-10-15
+### Fixed — User Management UI: "Bahasa" column now reflects per-user preferred language
+- **Symptom**: In the "Kelola Pengguna" (User Management) dashboard, every user showed `🇮🇩 ID` in the Bahasa column, even though the `preferred_language` (Bahasa Pilihan / Language) column in the Users sheet had different values per user.
+- **Root cause**: `fetchUsersFromGoogleSheet()` in `src/services/passwordService.ts` has two read paths. Path 1 (authenticated webhook `read_users`, the preferred path) maps raw user objects from the webhook into `UserProfile` records, but **did not extract `preferredLanguage` from the response**. Path 2 (Gviz / Sheets API fallback) correctly parses language via `parseUsersRows()` → `normalizePreferredLanguage()`, but it is only reached when the webhook is unavailable. Because the webhook IS connected and the app shows the LIVE status, Path 1 always wins, and the missing field silently fell back to the default `'id'`. The UI in `UserManagementDashboard.tsx` (lines 678–690) renders the flag from `u.preferredLanguage`, so all users displayed `🇮🇩 ID`.
+- **Fix**: Added a language-key detection loop in the webhook path that mirrors the patterns already used by `parseUsersSheetHeaders()` (`prefer`, `language`, `bahasa`, `bhs`, `lang`, `pilihan bahasa`). The found value is run through the existing `normalizePreferredLanguage()` helper and included in the returned `UserProfile` as `preferredLanguage`. No change to the Gviz/OAuth fallback path — it was already correct.
+- **Why now**: this is a UI-only readability issue — login and session logic never read `preferredLanguage` from this code path (the active user's language comes from the auth flow / `currentUser`). No data was being lost; only the "Bahasa" column in the user list was wrong.
+- **Files touched**:
+  - `src/services/passwordService.ts` (webhook path in `fetchUsersFromGoogleSheet`) — added language key loop + included `preferredLanguage` in the returned UserProfile.
+  - `src/config/version.ts` — bumped to `v3.12.5`.
+- **Verification**: the new loop uses the exact same key patterns as the Gviz parser, so any sheet header the fallback would have recognised now works through the webhook path. No new test scaffolding needed.
+
+## [v3.12.4] - 2026-10-14
+### Fixed — CRITICAL: Cash on Hand number parsing bug (Indonesian locale)
+- **Root cause**: `cashOnHandService.ts` and `DeptCashOnHandDashboard.tsx` used a naive regex `parseFloat(str.replace(/[^0-9.-]+/g, ''))` to parse numbers coming from the Google Sheets `CashOnHand` tab. In Indonesian (id-ID) locale, the Sheets API returns formatted values with **dots as thousand separators** (e.g. `"1.288.000"`). The regex KEPT the dots, so `parseFloat("1.288.000")` returned `1.288` — exactly **1/1000 of the real value**.
+- **Symptom**: "Total Transfer Masuk" and "Direct Expense" on the department CoH dashboard showed absurdly small values (Rp 1,288; Rp 771; Rp 1,680; Rp 254) when the real totals were in the millions. Department balance, voucher expenses from the `db` tab, and per-receipt "Nota" amounts all parsed correctly because they use a different code path (raw numeric values).
+- **Fix**: Replaced the broken regex with the existing `parseCurrency()` from `utils/formatters.ts` (already imported elsewhere in the app, already handles Indonesian dot-thousand-separator format correctly). Three call sites updated:
+  - `src/services/cashOnHandService.ts` L478-486 — `parseFloat(... .replace(/[^0-9.-]+/g, ''))` → `parseCurrency(row[transferIdx])` and same for `row[expenseIdx]`
+  - `src/components/DeptCashOnHandDashboard.tsx` L346-350 — same fix on `formData.transferAmount` (the modal input field)
+- **Verification**: standalone test of `parseCurrency` against 23 input cases including all values from the user's screenshot — all pass (`"1.288.000"` → 1288000 ✓, `"37.955.122"` → 37955122 ✓, `"1.260"` → 1260 ✓, `"Rp 1.288.000"` → 1288000 ✓, `"1,288,000"` US format → 1288000 ✓). The old regex failed on every Indonesian formatted value.
+- **Why it was working before**: the regex was always present, but the data source used to return raw numeric values (e.g. `1288000` as a number type) which the regex then stringified and re-parsed correctly. The change in data source (formatted values from Google Sheets with id-ID locale) exposed the latent bug.
+
+## [v3.12.3] - 2026-10-14
+### Changed — Single password default per role (per Pak Djolly)
+- **Super admin default password = `'1sampai8'`** — `finance.geotekindo@gmail.com` only. No longer `'12345678'`, no longer aliased to any other string.
+- **All other users (MAKER, APPROVER, OPERATOR, dll.) default = `'GEOTEKINDO!'`** — only this. No dual `'Gate2026!'` alias anymore.
+- **`resetAllPasswords()` in webhook.gs** — now role-aware: detects email `finance.geotekindo@gmail.com` and writes `DEFAULT_SUPER_ADMIN_PASSWORD` hash; everyone else gets `DEFAULT_USER_PASSWORD`. Idempotent + LockService-wrapped.
+- **`verifyUserPasswordViaWebhook()` in `passwordService.ts`** — removed the entire "Smart Alias Recovery" fallback block. Only one default per role is accepted at the login flow. Cleaner error when user mistypes default.
+- **`verifyUserPassword()` (DEPRECATED offline fallback)** — `12345678` reference replaced with `1sampai8` (case-insensitive) for super admin only.
+- **`getAllSavedPasswords()` / `getUserPassword()`** — bootstrap fallback password is now `'1sampai8'`, not `'12345678'`.
+- **UserManagementDashboard preset list** — `[GEOTEKINDO!, 12345678, Gate2026!, Geotekindo123]` → `[1sampai8, GEOTEKINDO!]` (only the two role-correct defaults remain).
+- **ChangePasswordModal hint** — was "Kata sandi default awal adalah `GEOTEKINDO!` (atau `Gate2026!`)"; now switches between "super admin = `1sampai8`" and "regular = `GEOTEKINDO!`" based on `currentUser.email`. No dual alias text.
+
+### UI — Login page cleanup
+- **Removed inner-card MAINTENANCE/LIVE badge** — only the top-center one remains between the two logo groups.
+- **Top-center badge properly centered** — swapped `flex items-center` + `justify-between` container for `flex-1 flex items-center justify-center` so the badge sits exactly between the two logo groups (was drifting left).
+- **Removed "Informasi Kata Sandi Default" info box** — no longer displayed on the login page.
+
+### Notes
+- **First-login force-change modal trigger**:
+  - User does NOT need to disconnect the sheet.
+  - The modal is driven by the `must_change_password` column in the `Users` tab.
+  - To trigger it for all current users in one shot: open Apps Script editor → run `runResetAllPasswordsNow()` (already exists, idempotent). This sets `must_change_password=TRUE` for every role except VIEWER, and writes the role-appropriate default hash.
+  - To trigger for one specific user: edit the `Users` row, set the `must_change_password` column to `TRUE`. The next login will force change.
+  - New users created through User Management Dashboard auto-get `must_change_password=TRUE` from `updateUserProfileInGoogleSheet` when `mustChangePassword: true` is passed.
+  - Once a user successfully changes their password, the server resets `must_change_password` to `FALSE`.
+
+## [v3.12.2] - 2026-10-14
+### Fixed
+- **Attachment file name now follows the official voucher number** — when a voucher is approved and a PDF/JPG attachment is uploaded via the form, the saved filename now mirrors the petty cash voucher number in `{projectCode}_{MMYY}_{seqStr}` format. The voucher number on the server is in `YYMM` order (e.g. `26IN04/2610/012`); the upload path now parses it, swaps the year/month to `MMYY` order (`1026`), joins parts with `_`, and preserves the `IN` segment when present. Result: voucher `26IN04/2610/012` → file `26IN04_1026_012_NOTA.pdf`; voucher `26IN04/IN/2610/012` → file `26IN04_IN_1026_012_NOTA.pdf`. **Correction 2026-10-14 18:14:** earlier draft (and 17:20 commit) used the wrong format — `{projectCode}-{YYMM}-{seqStr}` with `-` separators; now corrected to underscore + MMYY reformat per Pak Djolly's directive.
+
+### Added
+- **Approval tab: filter by project code** — added a project-code filter row alongside the existing stage filter (Semua / Tahap 1 Site Manager / Tahap 2 Project Manager). Users with multi-project scope can now narrow the approval queue to a single project (`Semua Proyek` + one button per project code from `projectBalanceSummaries`). The filter is hidden automatically when only one project exists. Combines with stage filter — both must match. Case-insensitive matching against `transaction.projectCode`.
+
+## [v3.12.1] - 2026-10-14
+### Fixed
+- **Cash on Hand Auto-Sync & Direct Expense Recognition**:
+  - `DeptCashOnHandDashboard`: Auto-syncs entries from Google Sheets/Webhook on mount and connection update; no manual "Tarik Sheet" click required.
+  - `cashOnHandService.ts` & `webhook.gs`: Broadened header alias matching for `EXPENSE` to include `DIRECT EXPENSE`, `DIRECTEXPENSE`, `DIRECT_EXPENSE`, `PENGELUARAN`, `KELUAR`, `OUTFLOW`, `KREDIT`, `BIAYA` so Direct Expenses are parsed accurately.
+  - Direct Expense breakdown on Department Card is clearly displayed (`- Rp X.XXX.XXX` in rose when > 0, or `Rp 0` when tracking entries exist).
+  - Background pre-fetching on app startup and post-login to ensure localStorage is pre-populated on republished domains and fresh sessions.
+
+### Added
+- **Login Page Website Status Indicator**:
+  - Status indicator in header and login card displaying `LIVE` (with a slow dimming/blinking green dot) when Webhook is connected by admin, or `MAINTENANCE` (with a blinking red dot) when not connected.
+  - Concise label display ("LIVE" or "MAINTENANCE" only, avoiding wordy text).
+
+## [v3.12.0] - 2026-10-14
+### Security
+- **P1-1: Server-side tax recalculation** — `recalculateTaxes_()` in webhook.gs computes PPN/PPh from gross amount using rates from `System_Config`/`COA` sheet (default: PPN 11%, PPh23 2%, PPh21 5%, PPh42 10%). Client-provided PPN/WHT values are NEVER trusted; the server overrides them on every append/update. Audit trail saved to new `TAX_ADJUSTMENTS` column when client value differs from server value.
+- **P1-2: Status state-machine enforcement** — `isValidStatusTransition_()` in webhook.gs enforces valid status transitions per GATE_manual.md §8. Invalid jumps (e.g. PENDING_SM → PAID, skipping PM) are rejected with the reason. ADMIN role can override (warning logged). DELETED is terminal for non-ADMIN.
+- **P1-3: Concurrent write protection (LockService)** — `tryAcquireLock_()` wrapper with 5-second timeout. `reset_all_passwords` now wrapped in lock to prevent race conditions.
+- **Bonus fix: `reset_all_passwords` now requires authKey + ADMIN RBAC** — previously this was a public action (anyone who knew the webhook URL could reset all passwords = P0-equivalent). Now: any caller must pass valid `authKey` AND have ADMIN role verified server-side from sheet Users.
+
+### Added
+- **P1-4: i18n coverage for UserManagementDashboard** — 50+ new `um*` translation keys for both `id` and `en` locales (zh kept in sync via Translations interface). All hardcoded Indonesian strings in the user list, add/edit modal, password modal, and custom-columns section now go through `t()`.
+- **P1-5: Transaction form validation** — `EditTransactionModal` validates required fields (date, vendor, description, cost code, amount > 0) before submit. Submit button disabled when invalid. Inline error messages with `role="alert"`.
+- **P2-1: Empty states for transaction list** — distinct UI for `loading` / `no data` / `filtered to nothing` (with "Clear filters" button).
+- **P2-2: Loading state consistency** — all async actions (approve, reject, batch, save, delete) have busy flags + spinners + disabled buttons to prevent double-clicks.
+- **P2-3: Error message consistency** — `PettyCashVoucherCard` approve flow now correctly checks `result.success` before showing success toast (fixed bug where failed approvals showed "Berhasil disetujui!"). All failed webhook calls show user-friendly error toast with "Silakan coba lagi" prompt; technical details to `console.error`.
+- **P2-4: Accessibility improvements** — all modals have `role="dialog"` + `aria-modal="true"`, form inputs have associated `<label htmlFor>`, icon-only buttons have `aria-label`, focus first input on modal open, focus trigger on close.
+
+### Notes
+- New server-side `TAX_ADJUSTMENTS` column may appear in your `db` tab on first tax recalc. The header is added automatically when needed; safe to leave or remove manually.
+- `reset_all_passwords` clients must now send `authKey` (same as other admin actions) and `actorEmail` of an ADMIN. Update your scripts if any automated flow was calling this without auth.
+
+## [v3.11.2] - 2026-10-14
+### Changed
+- **Cash on Hand: no more department grouping** — strict equality match only. Removed fuzzy logic that split "PROJECT DIRECTOR DRIVER" into 2 cards, removed compound-department splitting ("/", "&", ","), removed PIC/description fallback inference
+- **Default password: `GEOTEKINDO!` → `Gate2026!`** — all users (including super admin) get the same default now
+- **Force change on first login** — applied to ALL roles EXCEPT `VIEWER`. Previously VIEWER users were also forced; now only MAKER/SM/PM/ADMIN/OPERATOR must change
+### Fixed
+- `matchDepartment()` in `DeptCashOnHandDashboard.tsx` — now strict equality (was fuzzy matching "PROJECT DIRECTOR" ↔ "DRIVER" ↔ "PROJECT DIRECTOR DRIVER"), so safety net no longer appears for other departments
+- `calculateDepartmentOverview()` in `cashOnHandService.ts` — strict match in both dept entry filter and transaction filter
+### Notes
+- Existing users already logged in: their password unchanged. New login → `Gate2026!` (if just reset). Run `runResetAllPasswordsNow()` from Apps Script to reset all passwords
+- Cards now show exactly what's in `db` `DEPT` column and CoH `DEPARTEMEN` column — no aggregation, no inference, no grouping
+
+## [v3.11.1] - 2026-10-14
+### Security
+- Frontend Gviz zero-auth reads now go through authenticated webhook first (webhook `read_users` / `read_sheet` actions with authKey + RBAC)
+- Gviz kept only as last-resort fallback for first-time setup before webhook is configured
+- New `src/services/webhookReadService.ts` — unified wrappers for all webhook read actions
+### Fixed
+- New/edit user form password field now `type="password"` with eye toggle (was plaintext `type="text"`)
+- Password visibility state resets when user modal closes (ESC, backdrop, cancel, save)
+### Changed
+- `fetchUsersFromGoogleSheet()` in passwordService.ts: webhook `read_users` → Gviz fallback → OAuth v4 fallback
+- `getDbHeaders()` in autoSyncService.ts: v4 API → webhook `read_sheet` → Gviz fallback
+- `inspectLiveGoogleSheet()` in sheetInspector.ts: all paths try webhook before Gviz
+
+## [v3.11.0] - 2026-10-14
+### Added
+- `onUserUpdated` callback wired in App.tsx for UserManagementDashboard and UserProfileModal
+- Password eye toggle (show/hide) in UserManagementDashboard reset password modal (was `type="text"`)
+- ESC key + backdrop click to close for UserManagementDashboard modals, UserProfileModal, and ChangePasswordModal
+- i18n support for ChangePasswordModal, UserProfileModal, and UserManagementDashboard core labels
+### Changed
+- All modals now support ESC key to close and backdrop click to close (except force-change-password)
+- UserProfileModal close behavior now consistent with other modals
+
+## [v3.10.0] - 2026-10-14
+### Added
+- Server-side running balance calculation: `recomputeBalance()` in webhook.gs computes balance from scratch on every write
+- Self-approval blocking: users cannot approve/reject transactions they created (`checkSelfApproval()`)
+### Changed
+- `APPS_SCRIPT_WEBHOOK_CODE` template in autoSyncService.ts updated to match current webhook.gs (v3 features)
+- Every write (append/update/delete) now triggers a balance recompute for the affected account/project
+
+## [v3.9.0] - 2026-10-14
+### Added
+- New webhook actions: `read_users` (returns all users with RBAC), `read_sheet` (generic sheet reader)
+- Per-user rate limiting: login per email (10/10min), API per authKey (100/min)
+- Bootstrap mechanism: if Users sheet has no ADMIN, first user becomes ADMIN
+### Changed
+- All Gviz reads in frontend replaced with authenticated webhook calls
+- Firestore rules updated with RBAC: ADMIN writes users, MAKER creates PENDING, SM/PM approves within role, FIN marks PAID
+- Firestore now cache-only; webhook is source of truth (Option A)
+- Hardcoded `SUPER_ADMIN_EMAIL` backdoor removed from `getActorRole()` and `handleLogin()`
+- Hardcoded `TARGET_SPREADSHEET_ID` and `DEFAULT_FOLDER_ID` moved to Script Properties with fallback
+- `CONTAINER_SPREADSHEET_ID` in sheetInspector.ts moved to Script Properties fallback
+### Removed
+- `SUPER_ADMIN_EMAIL` backdoor: `finance.geotekindo@gmail.com` no longer auto-gets ADMIN role
+- Hardcoded spreadsheet and folder IDs from source code
+### Security
+- RBAC enforced server-side only; client never trusted for role checks
+- Gviz zero-auth reads eliminated; all data reads now require authKey + RBAC
+- Rate limiting moved to per-user granularity

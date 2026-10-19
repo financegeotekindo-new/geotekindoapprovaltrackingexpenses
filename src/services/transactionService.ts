@@ -1,0 +1,1359 @@
+import { Transaction, NewTransactionPayload, UserProfile, SystemSettings } from '../types';
+import { mapCategoryToCoa, normalizeToStandardCategory } from './coaEngine';
+import { parseCurrency, formatRupiah, parseSheetDate } from '../utils/formatters';
+import { saveTransactionsToCloud } from './firestoreService';
+
+const STORAGE_KEY = 'gate_petty_cash_transactions_v40_clean';
+const SETTINGS_KEY = 'gate_petty_cash_settings_v40';
+
+/**
+ * Extracts 4-digit Year-Month code (MMYY) reliably from any date representation
+ * e.g. "2026-10-09" or "09/10/2026" -> "1026"
+ */
+export function extractYmFromTxDate(txDate: string): string {
+  const d = parseSheetDate(txDate);
+  if (d && !isNaN(d.getTime())) {
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const yy = String(d.getFullYear()).slice(-2);
+    return `${mm}${yy}`;
+  }
+  if (txDate && txDate.includes('-') && txDate.length >= 7) {
+    return txDate.slice(5, 7) + txDate.slice(2, 4);
+  }
+  return '1026';
+}
+
+export const DEFAULT_SETTINGS: SystemSettings = {
+  ACTIVE_PROJECTS: '26IN04, 22IN06',
+  PRINT_LOGO_URL: '',
+  PRINT_FORM_NO: 'Form No. FI-FIN-0213-04-RO',
+  TAX_PPN_PCT: '11',
+  TAX_PPH23_PCT: '2',
+  TAX_PPH21_PCT: '5',
+  TAX_PPH42_PCT: '10',
+  COA_PPN_IN: '2221010101 Tax Payable-VAT-General -Input VAT',
+  COA_PPH23: '22211601 + JTW4300143 PPh 23',
+  COA_PPH21: '22211601 + JTW4300141 PPh 21',
+  COA_PPH42: '22211601 + JTW4300148 PPh 4(2)',
+  ATTACHMENT_FOLDER_ID: '1oymhFS4_1a_UIjGgoX8c6dqEMoBSWDBP',
+  FOLDER_EXPORT_ID: '1kCg7M59Uku2KEXpGlG5OoZoiPjMtxGhL',
+  COMPANY_LOGO_URL: '',
+  APP_LOGO_URL: '',
+  PARENT_LOGO_URL: '',
+  EMAIL_ENABLED: 'FALSE',
+  PRINT_PREPARED_BY_NAME: 'DJOLLY P',
+  // v3.12.14: 'TRUE' = show QR on voucher modal & print (default; current behaviour).
+  // 'FALSE' = hide QR everywhere. Super Admin toggles in Pengaturan.
+  SHOW_QR_ON_VOUCHER: 'TRUE'
+};
+
+/**
+ * Standard Indonesian / Accounting Date-Time formatter: DD/MM/YYYY HH:mm:ss
+ * Essential for Google Sheet PM_APPROVE_TIME / SM_APPROVE_TIME & QR Verification scan.
+ */
+export function formatDateTimeID(d = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const day = pad(d.getDate());
+  const month = pad(d.getMonth() + 1);
+  const year = d.getFullYear();
+  const hours = pad(d.getHours());
+  const minutes = pad(d.getMinutes());
+  const seconds = pad(d.getSeconds());
+  return `${day}/${month}/${year} ${hours}:${minutes}:${seconds}`;
+}
+
+export function getNextGlobalNoUrut(transactions?: Transaction[]): number {
+  const all = transactions || getTransactions();
+  let maxNo = 0;
+  for (const t of all) {
+    const num = Number(t.noUrut);
+    if (!isNaN(num) && num > maxNo) {
+      maxNo = num;
+    }
+  }
+  return maxNo + 1;
+}
+
+/**
+ * Menghitung nomor urut transaksi bulanan per proyek (1, 2, 3...)
+ * Format: 001, 002, dst.
+ * Reset ke 001 jika berganti bulan (MMYY) atau berganti proyek.
+ * Contoh: 22IN06 pada 1026 -> 22IN06/1026/001 (transaksi pertama bulan itu pada proyek itu)
+ * Murni menghitung transaksi pada bulan & proyek tersebut, bukan memakai NO_URUT global sheet db.
+ */
+export function getNextProjectMonthlySeq(
+  transactions: Transaction[],
+  projectCode: string,
+  txDate: string
+): number {
+  const pCode = (projectCode || '').trim().toUpperCase();
+  const ym = extractYmFromTxDate(txDate);
+
+  let count = 0;
+
+  transactions.forEach(t => {
+    if (t.status === 'DELETED') return;
+    // Abaikan baris anak pajak (PPN/PPh) dan Bank Charge agar tidak memajukan nomor sequence
+    if (t.txId?.endsWith('_PPN') || t.txId?.endsWith('_WHT') || t.txId?.endsWith('_BC')) return;
+
+    const tProject = (t.projectCode || '').trim().toUpperCase();
+    const tYm = extractYmFromTxDate(t.txDate);
+
+    if (tProject === pCode && tYm === ym) {
+      count++;
+    }
+  });
+
+  return count + 1;
+}
+
+/**
+ * Format nomor voucher resmi petty cash: kodeproyek/MMYY/nomortransaksi
+ * Contoh: 22IN06/1026/001
+ * Reset jika ganti bulan atau ganti proyek.
+ */
+export function generateProjectVoucherNo(
+  transactions: Transaction[],
+  projectCode: string,
+  txDate: string,
+  isInflow = false
+): string {
+  const pCode = (projectCode || 'PROJ').trim().toUpperCase();
+  const ym = extractYmFromTxDate(txDate);
+  const nextSeq = getNextProjectMonthlySeq(transactions, pCode, txDate);
+  const seqStr = String(nextSeq).padStart(3, '0');
+  return isInflow ? `${pCode}/IN/${ym}/${seqStr}` : `${pCode}/${ym}/${seqStr}`;
+}
+
+/**
+ * Checks whether a voucher number is empty or still contains any underscore placeholder
+ * such as `26IN04/__26/___`, `26IN04/1026/____`, `22IN06/__26/___`, or `___`.
+ */
+export function isUnnumberedVoucherPlaceholder(voucherNo?: string | null): boolean {
+  if (!voucherNo || typeof voucherNo !== 'string') return true;
+  const trimmed = voucherNo.trim();
+  if (!trimmed) return true;
+  // Exclude valid tax/bank-charge suffixes (_VAT, _WHT, _BC, _PPN) before checking for placeholder underscores
+  const withoutTaxSuffix = trimmed.replace(/_(VAT|WHT|BC|PPN)$/i, '');
+  return withoutTaxSuffix.includes('__') || withoutTaxSuffix.endsWith('/_') || /^_+$/.test(withoutTaxSuffix);
+}
+
+/**
+ * Auto-corrects petty cash numbering: assigns the official voucher number to every entry
+ * whose voucherNo is empty or still contains an underscore placeholder (`__`, `___`, `____`).
+ *
+ * Rules:
+ * - Entries that already carry a real number are NEVER touched.
+ * - DELETED rows and tax child rows (_PPN/_WHT/_BC) are excluded from standalone numbering
+ *   (same convention as getNextProjectMonthlySeq / normalizeProjectMonthlyVouchers).
+ * - Targets are processed chronologically (parsed txDate, noUrut, createdAt — same ordering as
+ *   normalizeProjectMonthlyVouchers). Each assignment folds back into the working list and
+ *   still-placeholder entries stay out of the count, so multiple placeholders in the same
+ *   project+month receive consecutive numbers instead of duplicates.
+ * - Tax/bank-charge child rows (_PPN, _WHT, _BC) whose parent was renumbered are also updated.
+ * - Numbering itself delegates to generateProjectVoucherNo (no new numbering logic).
+ *
+ * Returns a new array; the input is not mutated.
+ */
+export function assignUnnumberedVouchers(transactions: Transaction[]): Transaction[] {
+  const isTaxChild = (t: Transaction) =>
+    !!t.txId && (t.txId.endsWith('_PPN') || t.txId.endsWith('_WHT') || t.txId.endsWith('_BC'));
+  const hasPlaceholder = (t: Transaction) => isUnnumberedVoucherPlaceholder(t.voucherNo);
+
+  const targets = transactions.filter(
+    t => t.status !== 'DELETED' && !isTaxChild(t) && hasPlaceholder(t)
+  );
+  if (targets.length === 0) return transactions.slice();
+
+  targets.sort((a, b) => {
+    const timeA = parseSheetDate(a.txDate)?.getTime() ?? 0;
+    const timeB = parseSheetDate(b.txDate)?.getTime() ?? 0;
+    if (timeA !== timeB) return timeA - timeB;
+    const nuA = Number(a.noUrut) || 0;
+    const nuB = Number(b.noUrut) || 0;
+    if (nuA !== nuB) return nuA - nuB;
+    return (a.createdAt || '').localeCompare(b.createdAt || '');
+  });
+
+  let working = transactions.slice();
+  const updatedParentVouchers = new Map<string, string>();
+
+  targets.forEach(target => {
+    // Same repair call as the single-entry flow: next sequence = count of the other
+    // project+month members + 1. Exclude this entry itself and any not-yet-processed
+    // placeholders so they don't advance the sequence before their turn.
+    const others = working.filter(c => c.txId !== target.txId && !hasPlaceholder(c));
+    const isInflow = target.flow === 'IN' || target.type === 'TOPUP';
+    const newVoucher = generateProjectVoucherNo(others, target.projectCode, target.txDate, isInflow);
+    updatedParentVouchers.set(target.txId, newVoucher);
+    working = working.map(c => (c.txId === target.txId ? { ...c, voucherNo: newVoucher } : c));
+  });
+
+  // Also synchronize any child tax/BC rows whose parent received a real voucher number
+  working = working.map(c => {
+    if (!isTaxChild(c)) return c;
+    const parentId = c.txId.replace(/_(PPN|WHT|BC)$/, '');
+    const parentVoucher = updatedParentVouchers.get(parentId);
+    if (!parentVoucher) return c;
+    const cleanParent = parentVoucher.replace(/_(VAT|WHT|BC)$/, '');
+    if (c.txId.endsWith('_PPN')) return { ...c, voucherNo: `${cleanParent}_VAT` };
+    if (c.txId.endsWith('_WHT')) return { ...c, voucherNo: `${cleanParent}_WHT` };
+    if (c.txId.endsWith('_BC')) return { ...c, voucherNo: `${cleanParent}_BC` };
+    return c;
+  });
+
+  return working;
+}
+
+/**
+ * Normalizes all transactions so voucher numbers follow [projectCode]/[MMYY]/[nomortransaksi]
+ * grouped by projectCode and MMYY, ordered chronologically.
+ */
+export function normalizeProjectMonthlyVouchers(transactions: Transaction[]): Transaction[] {
+  const groups = new Map<string, Transaction[]>();
+
+  transactions.forEach(t => {
+    if (t.status === 'DELETED') return;
+    if (t.txId?.endsWith('_PPN') || t.txId?.endsWith('_WHT') || t.txId?.endsWith('_BC')) return;
+
+    const pCode = (t.projectCode || 'PROJ').trim().toUpperCase();
+    const ym = extractYmFromTxDate(t.txDate);
+    const key = `${pCode}__${ym}`;
+
+    if (!groups.has(key)) {
+      groups.set(key, []);
+    }
+    groups.get(key)!.push(t);
+  });
+
+  const voucherMap = new Map<string, string>();
+
+  groups.forEach((txList, key) => {
+    const [pCode, ym] = key.split('__');
+    txList.sort((a, b) => {
+      const timeA = parseSheetDate(a.txDate)?.getTime() ?? 0;
+      const timeB = parseSheetDate(b.txDate)?.getTime() ?? 0;
+      if (timeA !== timeB) return timeA - timeB;
+      const nuA = Number(a.noUrut) || 0;
+      const nuB = Number(b.noUrut) || 0;
+      if (nuA !== nuB) return nuA - nuB;
+      return (a.createdAt || '').localeCompare(b.createdAt || '');
+    });
+
+    txList.forEach((t, idx) => {
+      const seqStr = String(idx + 1).padStart(3, '0');
+      const isInflow = t.flow === 'IN' || t.type === 'TOPUP';
+      const targetVoucher = (t.voucherNo && t.voucherNo.trim())
+        ? t.voucherNo.trim()
+        : (isInflow ? `${pCode}/IN/${ym}/${seqStr}` : `${pCode}/${ym}/${seqStr}`);
+      voucherMap.set(t.txId, targetVoucher);
+    });
+  });
+
+  return transactions.map(t => {
+    if (t.txId?.endsWith('_PPN')) {
+      const parentId = t.txId.replace(/_PPN$/, '');
+      const parentVoucher = voucherMap.get(parentId) || t.voucherNo;
+      if (parentVoucher) {
+        const cleanParent = parentVoucher.replace(/_(VAT|WHT|BC)$/, '');
+        return { ...t, voucherNo: `${cleanParent}_VAT` };
+      }
+    }
+    if (t.txId?.endsWith('_WHT')) {
+      const parentId = t.txId.replace(/_WHT$/, '');
+      const parentVoucher = voucherMap.get(parentId) || t.voucherNo;
+      if (parentVoucher) {
+        const cleanParent = parentVoucher.replace(/_(VAT|WHT|BC)$/, '');
+        return { ...t, voucherNo: `${cleanParent}_WHT` };
+      }
+    }
+    if (t.txId?.endsWith('_BC')) {
+      const parentId = t.txId.replace(/_BC$/, '');
+      const parentVoucher = voucherMap.get(parentId) || t.voucherNo;
+      if (parentVoucher) {
+        const cleanParent = parentVoucher.replace(/_(VAT|WHT|BC)$/, '');
+        return { ...t, voucherNo: `${cleanParent}_BC` };
+      }
+    }
+    const newVoucher = voucherMap.get(t.txId);
+    if (newVoucher) {
+      return { ...t, voucherNo: newVoucher };
+    }
+    return t;
+  });
+}
+
+export function getTransactions(): Transaction[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) {
+      return [];
+    }
+    const parsed: Transaction[] = JSON.parse(raw);
+    return normalizeProjectMonthlyVouchers(parsed);
+  } catch (e) {
+    return [];
+  }
+}
+
+export function clearAllTransactions(): void {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify([]));
+}
+
+export function saveTransactions(txs: Transaction[]): void {
+  const normalized = normalizeProjectMonthlyVouchers(txs);
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
+  } catch (e) {
+    console.error('Failed to save transactions to localStorage:', e);
+  }
+  // Sync to Cloud Firestore across all devices
+  saveTransactionsToCloud(normalized).catch(e =>
+    console.warn('Async cloud saveTransactions notice:', e)
+  );
+}
+
+export function getSettings(): SystemSettings {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    if (!raw) return DEFAULT_SETTINGS;
+    return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+  } catch (e) {
+    return DEFAULT_SETTINGS;
+  }
+}
+
+export function saveSettings(settings: SystemSettings): void {
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+}
+
+/**
+ * Record cash dropping / replenishment (Kas Masuk) for a specific site project.
+ */
+export function submitInflowTransaction(
+  payload: {
+    projectCode: string;
+    amount: number;
+    description: string;
+    txDate: string;
+    sourceFrom?: string;
+    idempotencyKey?: string;
+  },
+  user: UserProfile
+): { success: boolean; message: string; txId: string; voucherNo: string } {
+  const all = getTransactions();
+
+  if (payload.idempotencyKey) {
+    const existing = all.find(t => t.idempotencyKey === payload.idempotencyKey || t.txId === payload.idempotencyKey);
+    if (existing) {
+      return {
+        success: true,
+        message: `Pengisian kas ${existing.voucherNo} sudah tersimpan sebelumnya (Idempotent).`,
+        txId: existing.txId,
+        voucherNo: existing.voucherNo
+      };
+    }
+  }
+
+  const now = new Date();
+  const txDate = payload.txDate || now.toISOString().slice(0, 10);
+  const ym = extractYmFromTxDate(txDate);
+
+  // Always continue sequential NO_URUT from total of all transactions in database
+  const nextNoUrut = getNextGlobalNoUrut(all);
+
+  const dateStr = now.toISOString().slice(2, 10).replace(/-/g, '') +
+    String(now.getHours()).padStart(2, '0') +
+    String(now.getMinutes()).padStart(2, '0') +
+    String(now.getSeconds()).padStart(2, '0');
+  
+  const randKey = Math.random().toString(36).substring(2, 6).toUpperCase();
+  const baseTxId = `TOPUP_${payload.projectCode}_${dateStr}_${randKey}`;
+  const monthlySeq = getNextProjectMonthlySeq(all, payload.projectCode, txDate);
+  const voucherNo = `${payload.projectCode}/IN/${ym}/${String(monthlySeq).padStart(3, '0')}`;
+
+  const cleanAmount = parseCurrency(payload.amount);
+  const inflowTx: Transaction = {
+    txId: baseTxId,
+    voucherNo: voucherNo,
+    txDate: txDate,
+    vendor: payload.sourceFrom || 'PT. GEOTEKINDO - HO FINANCE',
+    costCode: `110102 Petty Cash - Proyek ${payload.projectCode}`,
+    description: payload.description || `Pengisian Kas Kecil Proyek ${payload.projectCode}`,
+    receivedIdr: cleanAmount,
+    paidIdr: 0,
+    balance: cleanAmount,
+    invNo: `TOPUP/${payload.projectCode}/${ym}`,
+    pic: user.name || user.email,
+    dept: 'FINANCE & ACCOUNTING',
+    type: 'TOPUP',
+    noUrut: nextNoUrut,
+    approvalSm: 'SYSTEM_VERIFIED',
+    approvalPm: 'HO_FINANCE',
+    status: 'APPROVED',
+    simplifiedCategory: 'Kas Masuk / Dropping Kas',
+    createdBy: user.email,
+    projectCode: payload.projectCode,
+    flow: 'IN',
+    source: 'webapp',
+    createdAt: now.toISOString().replace('T', ' ').slice(0, 16),
+    idempotencyKey: payload.idempotencyKey || baseTxId
+  };
+
+  const updatedList = [inflowTx, ...all];
+  saveTransactions(updatedList);
+
+  return {
+    success: true,
+    message: `Pengisian kas ${formatRupiah(cleanAmount)} untuk Proyek ${payload.projectCode} berhasil dicatat! Nomor Urut #${nextNoUrut} (Voucher: ${voucherNo})`,
+    txId: baseTxId,
+    voucherNo
+  };
+}
+
+// Full submit pipeline faithfully following 02_Transaksi.gs submitDataFromUI
+export function submitTransaction(
+  payload: NewTransactionPayload,
+  user: UserProfile
+): { success: boolean; message: string; txId: string; voucherNo: string; rowsWritten: number } {
+  const all = getTransactions();
+  const settings = getSettings();
+
+  // WAJIB IDEMPOTENCY: Cek apakah idempotencyKey sudah pernah diproses sebelumnya
+  if (payload.idempotencyKey) {
+    const existing = all.find(t => t.idempotencyKey === payload.idempotencyKey || t.txId === payload.idempotencyKey);
+    if (existing) {
+      return {
+        success: true,
+        message: `Transaksi ${existing.voucherNo} sudah berhasil disimpan sebelumnya (Idempotent: anti-duplikasi).`,
+        txId: existing.txId,
+        voucherNo: existing.voucherNo,
+        rowsWritten: 1
+      };
+    }
+  }
+
+  const now = new Date();
+  const txDate = payload.TX_DATE || now.toISOString().slice(0, 10);
+  const ym = extractYmFromTxDate(txDate);
+
+  // CRITICAL: NO_URUT on sheet db always continues sequentially from the total of all transactions
+  const nextNoUrut = getNextGlobalNoUrut(all);
+
+  const dateStr = now.toISOString().slice(2, 10).replace(/-/g, '') +
+    String(now.getHours()).padStart(2, '0') +
+    String(now.getMinutes()).padStart(2, '0') +
+    String(now.getSeconds()).padStart(2, '0');
+  
+  const randKey = Math.random().toString(36).substring(2, 6).toUpperCase();
+  const baseTxId = `WP${dateStr}${String(now.getMilliseconds()).padStart(3, '0')}-${randKey}-${String(nextNoUrut).padStart(3, '0')}`;
+  // Formats official voucher number: kodeproyek/MMYY/nomortransaksi (reset per project per month)
+  const monthlySeq = getNextProjectMonthlySeq(all, payload.PROJECT_CODE, txDate);
+  const officialVoucherNo = `${payload.PROJECT_CODE}/${ym}/${String(monthlySeq).padStart(3, '0')}`;
+  const costCode = mapCategoryToCoa(payload.SIMPLIFIED_CATEGORY, payload.DESCRIPTION);
+
+  const cleanAmount = parseCurrency(payload.AMOUNT);
+  const mainRow: Transaction = {
+    txId: baseTxId,
+    voucherNo: officialVoucherNo,
+    txDate: txDate,
+    vendor: payload.VENDOR,
+    // v3.12.9: persist the vendor NPWP on the main row so the voucher
+    // (modal + printed PDF) can show it. Optional; only meaningful when
+    // a tax flag is on. Without this, the value would be lost after
+    // the transaction is submitted because the type only carried it on
+    // the payload, not on the persisted row.
+    vendorNpwp: payload.VENDOR_NPWP || '',
+    costCode: costCode,
+    description: payload.DESCRIPTION,
+    receivedIdr: 0,
+    paidIdr: cleanAmount,
+    balance: 0,
+    invNo: payload.INV_NO || '',
+    pic: payload.PIC || user.name || user.email,
+    dept: payload.DEPT || user.department,
+    type: '',
+    noUrut: nextNoUrut,
+    approvalSm: '',
+    approvalPm: '',
+    status: 'PENDING_SM',
+    simplifiedCategory: payload.SIMPLIFIED_CATEGORY,
+    createdBy: user.email,
+    projectCode: payload.PROJECT_CODE,
+    flow: 'OUT',
+    source: 'webapp',
+    createdAt: formatDateTimeID(now),
+    attachmentIds: payload.ATTACHMENT_IDS || '',
+    syncStatus: 'pending_sync',
+    idempotencyKey: payload.idempotencyKey || baseTxId
+  };
+
+  // Compute Tax Values:
+  const ppnAmt = payload.HAS_PPN ? Math.round(cleanAmount * ((payload.PPN_PCT || 11) / 100)) : 0;
+
+  let whtAmt = 0;
+  let whtTaxName = '';
+  let coaWht = '';
+  let whtPct = 0;
+
+  const pphType = (payload as any).PPH_TYPE;
+  const hasGenericPph = (payload as any).HAS_PPH;
+  // v3.12.7: Tanpa NPWP flag — kept as a separate note that we append to
+  // the child row description only (not to whtTaxName itself). Indonesian
+  // tax law (KMK No. 164/KMK.03/2002 et al.) imposes a 100% higher WHT rate
+  // when the payee cannot present an NPWP. We do NOT mutate whtTaxName
+  // because downstream consumers (pdfService rollup line, voucher display,
+  // db tab) wrap the name in "PPh (...)" — appending there would produce
+  // "PPh (PPh 23 (Tanpa NPWP)) 39.000" and in the modal "PPh PPh 23 (...)".
+  const tanpaNpwpNote = payload.TANPA_NPWP ? ' - No NPWP' : '';
+
+  if (payload.HAS_PPH23 || (hasGenericPph && (pphType === 'PPH23' || !pphType))) {
+    whtTaxName = 'PPh 23';
+    whtPct = payload.PPH23_PCT || (payload as any).PPH_PCT || 2;
+    whtAmt = Math.round(cleanAmount * (whtPct / 100));
+    coaWht = settings.COA_PPH23;
+  } else if (payload.HAS_PPH21 || (hasGenericPph && pphType === 'PPH21')) {
+    whtTaxName = 'PPh 21';
+    whtPct = payload.PPH21_PCT || (payload as any).PPH_PCT || 5;
+    whtAmt = Math.round(cleanAmount * (whtPct / 100));
+    coaWht = settings.COA_PPH21;
+  } else if (payload.HAS_PPH42 || (hasGenericPph && (pphType === 'PPH42' || pphType === 'PPH4(2)'))) {
+    whtTaxName = 'PPh 4(2)';
+    whtPct = payload.PPH42_PCT || (payload as any).PPH_PCT || 10;
+    whtAmt = Math.round(cleanAmount * (whtPct / 100));
+    coaWht = settings.COA_PPH42;
+  }
+
+  // Populate numeric tax & bank charge fields on mainRow
+  const bankChargeAmt = payload.BANK_CHARGE ? Math.max(0, parseCurrency(payload.BANK_CHARGE) || 0) : 0;
+  mainRow.wht = whtAmt;
+  mainRow.whtTaxName = whtTaxName;
+  mainRow.ppn = ppnAmt;
+  mainRow.bankCharge = bankChargeAmt;
+  mainRow.tanpaNpwp = !!payload.TANPA_NPWP;
+
+  const newRows: Transaction[] = [mainRow];
+  let currentUrut = nextNoUrut;
+
+  // 1. VAT child transaction: outflow (flow: 'OUT')
+  // Child voucher: (parentVoucher)_VAT
+  if (payload.HAS_PPN && ppnAmt > 0) {
+    currentUrut++;
+    newRows.push({
+      ...mainRow,
+      txId: `${baseTxId}_PPN`,
+      voucherNo: officialVoucherNo ? `${officialVoucherNo}_VAT` : '',
+      costCode: settings.COA_PPN_IN,
+      description: `${payload.DESCRIPTION} - VAT ${payload.PPN_PCT || 11}%`,
+      flow: 'OUT',
+      paidIdr: ppnAmt,
+      receivedIdr: 0,
+      ppn: ppnAmt,
+      wht: 0,
+      whtTaxName: '',
+      bankCharge: 0,
+      noUrut: currentUrut,
+      status: 'PENDING_SM'
+    });
+  }
+
+  // 2. WHT child transaction: inflow (flow: 'IN')
+  // Child voucher: (parentVoucher)_WHT
+  if (whtAmt > 0) {
+    currentUrut++;
+    newRows.push({
+      ...mainRow,
+      txId: `${baseTxId}_WHT`,
+      voucherNo: officialVoucherNo ? `${officialVoucherNo}_WHT` : '',
+      costCode: coaWht || settings.COA_PPH23,
+      description: `${payload.DESCRIPTION} - WHT (${whtTaxName}) ${whtPct}%${tanpaNpwpNote}`,
+      flow: 'IN',
+      receivedIdr: whtAmt,
+      paidIdr: 0,
+      wht: whtAmt,
+      whtTaxName: whtTaxName,
+      ppn: 0,
+      bankCharge: 0,
+      noUrut: currentUrut,
+      status: 'PENDING_SM'
+    });
+  }
+
+  // 3. Bank Charge child transaction: outflow (flow: 'OUT')
+  // Child voucher: (parentVoucher)_BC
+  if (bankChargeAmt > 0) {
+    currentUrut++;
+    newRows.push({
+      ...mainRow,
+      txId: `${baseTxId}_BC`,
+      voucherNo: officialVoucherNo ? `${officialVoucherNo}_BC` : '',
+      costCode: '660303 Financial Expenses-Bank Service Charge/Rounding',
+      description: `${payload.DESCRIPTION} - Bank Charge`,
+      flow: 'OUT',
+      paidIdr: bankChargeAmt,
+      receivedIdr: 0,
+      ppn: 0,
+      wht: 0,
+      whtTaxName: '',
+      bankCharge: bankChargeAmt,
+      simplifiedCategory: '9. Permits, Taxes & Bank Fees',
+      noUrut: currentUrut,
+      status: 'PENDING_SM'
+    });
+  }
+
+  const updatedList = [...newRows, ...all];
+  saveTransactions(updatedList);
+
+  return {
+    success: true,
+    message: `Transaksi berhasil diinput dengan Nomor Urut #${nextNoUrut} (Voucher: ${officialVoucherNo}). Nomor urut berlanjut dari total semua transaksi database. Voucher langsung siap dicetak.`,
+    txId: baseTxId,
+    voucherNo: officialVoucherNo,
+    rowsWritten: newRows.length
+  };
+}
+
+export function processApproval(
+  txId: string,
+  action: 'approve' | 'reject',
+  note: string,
+  user: UserProfile
+): { success: boolean; message: string; newStatus: string } {
+  const all = getTransactions();
+  const target = all.find(t => t.txId === txId);
+
+  if (!target) {
+    return { success: false, message: `Transaksi ${txId} tidak ditemukan`, newStatus: '' };
+  }
+
+  // Role verification for Site Manager, Project Manager, and Admin
+  const isSiteMgr = user.role === 'SITE_MANAGER' || user.role === 'APPROVER_L1';
+  const isProjMgr = user.role === 'PROJECT_MANAGER' || user.role === 'APPROVER_L2';
+  const isAdmin = user.role === 'ADMIN';
+
+  if (!isAdmin && !isSiteMgr && !isProjMgr) {
+    return { success: false, message: 'Role Anda tidak memiliki wewenang untuk melakukan persetujuan.', newStatus: target.status };
+  }
+
+  // Reject early if transaction is already in a final state
+  if (target.status !== 'PENDING_SM' && target.status !== 'PENDING_PM') {
+    return {
+      success: false,
+      message: `Transaksi ${target.voucherNo || txId} sudah berada pada status final (${target.status}) dan tidak dapat diubah lagi.`,
+      newStatus: target.status
+    };
+  }
+
+  const now = new Date();
+  const dateFmt = formatDateTimeID(now);
+  let newStatus: Transaction['status'] = target.status;
+
+  // Helper to assign official voucher number and update child tax sub-rows
+  const finalizeVoucherAndChildren = () => {
+    let realVoucher = target.voucherNo;
+    const pCode = (target.projectCode || 'PROJ').trim().toUpperCase();
+    if (!realVoucher || isUnnumberedVoucherPlaceholder(realVoucher) || (target.noUrut && realVoucher.endsWith(String(target.noUrut).padStart(3, '0')))) {
+      realVoucher = generateProjectVoucherNo(
+        all.filter(c => c.txId !== target.txId && !isUnnumberedVoucherPlaceholder(c.voucherNo)),
+        pCode,
+        target.txDate,
+        target.flow === 'IN'
+      );
+      target.voucherNo = realVoucher;
+    }
+
+    all.filter(c => c.txId.startsWith(txId + '_')).forEach(child => {
+      if (child.txId.endsWith('_PPN') || child.txId.includes('_PPN')) {
+        child.voucherNo = `${realVoucher}_VAT`;
+      } else if (child.txId.endsWith('_WHT') || child.txId.includes('_WHT')) {
+        child.voucherNo = `${realVoucher}_WHT`;
+      } else if (child.txId.endsWith('_BC') || child.txId.includes('_BC')) {
+        child.voucherNo = `${realVoucher}_BC`;
+      } else {
+        child.voucherNo = realVoucher;
+      }
+      child.status = 'APPROVED';
+      child.approvalSm = target.approvalSm;
+      child.smApproveTime = target.smApproveTime;
+      child.approvalPm = target.approvalPm;
+      child.pmApproveTime = target.pmApproveTime;
+    });
+  };
+
+  if (target.status === 'PENDING_SM') {
+    if (!isAdmin && !isSiteMgr) {
+      return { success: false, message: 'Tahap 1 hanya dapat disetujui atau ditolak oleh Site Manager.', newStatus: target.status };
+    }
+    if (action === 'approve') {
+      if (isAdmin) {
+        // ADMIN DIRECT APPROVE: Approve L1 and L2 simultaneously directly into APPROVED
+        newStatus = 'APPROVED';
+        target.approvalSm = target.approvalSm || `${user.name || user.email} (Admin Bypass)`;
+        target.smApproveTime = target.smApproveTime || dateFmt;
+        target.approvalPm = user.name || user.email;
+        target.pmApproveTime = dateFmt;
+        finalizeVoucherAndChildren();
+      } else {
+        // Site Manager standard: forwards to PM
+        newStatus = 'PENDING_PM';
+        target.approvalSm = user.name || user.email;
+        target.smApproveTime = dateFmt;
+        // Forward child transactions to PENDING_PM as well
+        all.filter(c => c.txId.startsWith(txId + '_')).forEach(child => {
+          child.status = 'PENDING_PM';
+          child.approvalSm = target.approvalSm;
+          child.smApproveTime = target.smApproveTime;
+        });
+      }
+    } else {
+      newStatus = 'REJECT_SM';
+      target.rejectReason = note;
+    }
+  } else if (target.status === 'PENDING_PM') {
+    if (!isAdmin && !isProjMgr) {
+      return { success: false, message: 'Tahap 2 hanya dapat disetujui atau ditolak oleh Project Manager.', newStatus: target.status };
+    }
+    if (action === 'approve') {
+      newStatus = 'APPROVED';
+      target.approvalPm = user.name || user.email;
+      target.pmApproveTime = dateFmt;
+      finalizeVoucherAndChildren();
+    } else {
+      newStatus = 'REJECT_PM';
+      target.rejectReason = note;
+    }
+  }
+
+  target.status = newStatus;
+  target.updatedAt = dateFmt;
+
+  // Update children status if rejected
+  if (action === 'reject') {
+    all.filter(c => c.txId.startsWith(txId + '_')).forEach(child => {
+      child.status = newStatus;
+      child.rejectReason = note;
+    });
+  }
+
+  saveTransactions([...all]);
+
+  let msg = '';
+  if (action === 'approve') {
+    if (newStatus === 'APPROVED') {
+      msg = isAdmin
+        ? 'Disetujui langsung L1 & L2 oleh Administrator (APPROVED). Nomor voucher resmi diterbitkan.'
+        : 'Disetujui penuh oleh Project Manager (APPROVED). Nomor voucher resmi diterbitkan.';
+    } else {
+      msg = 'Disetujui oleh Site Manager & diteruskan ke antrian Project Manager.';
+    }
+  } else {
+    msg = newStatus === 'REJECT_SM'
+      ? 'Transaksi ditolak oleh Site Manager.'
+      : 'Transaksi ditolak oleh Project Manager.';
+  }
+
+  return {
+    success: true,
+    message: msg,
+    newStatus
+  };
+}
+
+export function recordPrintVoucher(voucherIds: string[], userEmail: string): boolean {
+  const all = getTransactions();
+  const now = new Date().toISOString().replace('T', ' ').slice(0, 16);
+
+  all.forEach(t => {
+    if (voucherIds.includes(t.txId)) {
+      t.printCount = (t.printCount || 0) + 1;
+      t.printedAt = now;
+      t.printedBy = userEmail;
+    }
+  });
+
+  saveTransactions([...all]);
+  return true;
+}
+
+export function processBulkApproval(
+  txIds: string[],
+  action: 'approve' | 'reject',
+  note: string,
+  user: UserProfile,
+  fallbackList?: Transaction[]
+): { success: boolean; message: string; processedCount: number; skippedCount: number } {
+  if (!txIds.length) {
+    return { success: false, message: 'Tidak ada transaksi yang dipilih', processedCount: 0, skippedCount: 0 };
+  }
+
+  // Unify transactions from localStorage and in-memory fallback list to ensure all records exist
+  const stored = getTransactions();
+  const txMap = new Map<string, Transaction>();
+  stored.forEach(t => txMap.set(t.txId, t));
+  if (fallbackList && fallbackList.length > 0) {
+    fallbackList.forEach(t => txMap.set(t.txId, t));
+  }
+  const all = Array.from(txMap.values());
+
+  const isSiteMgr = user.role === 'SITE_MANAGER' || user.role === 'APPROVER_L1';
+  const isProjMgr = user.role === 'PROJECT_MANAGER' || user.role === 'APPROVER_L2';
+  const isAdmin = user.role === 'ADMIN';
+
+  if (!isAdmin && !isSiteMgr && !isProjMgr) {
+    return { success: false, message: 'Role Anda tidak memiliki wewenang untuk persetujuan transaksi.', processedCount: 0, skippedCount: txIds.length };
+  }
+
+  const now = new Date();
+  const dateFmt = formatDateTimeID(now);
+  let processedCount = 0;
+  let alreadyApprovedCount = 0;
+  let skippedCount = 0;
+
+  txIds.forEach(id => {
+    const target = all.find(t => t.txId === id);
+    if (!target) {
+      skippedCount++;
+      return;
+    }
+
+    // If transaction is already approved, track it and don't re-approve
+    if (action === 'approve' && (target.status === 'APPROVED' || target.status === 'REIMBURSED')) {
+      alreadyApprovedCount++;
+      return;
+    }
+
+    const pCode = (target.projectCode || 'PROJ').trim().toUpperCase();
+    let realVoucher = target.voucherNo;
+    if (!realVoucher || isUnnumberedVoucherPlaceholder(realVoucher) || (target.noUrut && realVoucher.endsWith(String(target.noUrut).padStart(3, '0')))) {
+      realVoucher = generateProjectVoucherNo(
+        all.filter(c => c.txId !== target.txId && !isUnnumberedVoucherPlaceholder(c.voucherNo)),
+        pCode,
+        target.txDate,
+        target.flow === 'IN'
+      );
+      target.voucherNo = realVoucher;
+    }
+
+    // Check authority per target status
+    if (target.status === 'PENDING_SM') {
+      if (!isAdmin && !isSiteMgr) {
+        skippedCount++;
+        return;
+      }
+      if (action === 'approve') {
+        if (isAdmin) {
+          // ADMIN: Approve straight to APPROVED
+          target.status = 'APPROVED';
+          target.approvalSm = target.approvalSm || `${user.name || user.email} (Admin Direct)`;
+          target.smApproveTime = target.smApproveTime || dateFmt;
+          target.approvalPm = user.name || user.email;
+          target.pmApproveTime = dateFmt;
+          target.voucherNo = realVoucher;
+
+          all.filter(c => c.txId.startsWith(id + '_')).forEach(child => {
+            if (child.txId.endsWith('_PPN') || child.txId.includes('_PPN')) {
+              child.voucherNo = `${realVoucher}_VAT`;
+            } else if (child.txId.endsWith('_WHT') || child.txId.includes('_WHT')) {
+              child.voucherNo = `${realVoucher}_WHT`;
+            } else if (child.txId.endsWith('_BC') || child.txId.includes('_BC')) {
+              child.voucherNo = `${realVoucher}_BC`;
+            } else {
+              child.voucherNo = realVoucher;
+            }
+            child.status = 'APPROVED';
+            child.approvalSm = target.approvalSm;
+            child.smApproveTime = target.smApproveTime;
+            child.approvalPm = target.approvalPm;
+            child.pmApproveTime = target.pmApproveTime;
+          });
+        } else {
+          // SITE MANAGER: advances to Project Manager queue (PENDING_PM)
+          target.status = 'PENDING_PM';
+          target.approvalSm = user.name || user.email;
+          target.smApproveTime = dateFmt;
+
+          all.filter(c => c.txId.startsWith(id + '_')).forEach(child => {
+            child.status = 'PENDING_PM';
+            child.approvalSm = target.approvalSm;
+            child.smApproveTime = target.smApproveTime;
+          });
+        }
+      } else {
+        target.status = 'REJECT_SM';
+        target.rejectReason = note || 'Ditolak massal';
+        all.filter(c => c.txId.startsWith(id + '_')).forEach(child => {
+          child.status = 'REJECT_SM';
+          child.rejectReason = note || 'Ditolak massal';
+        });
+      }
+      target.updatedAt = dateFmt;
+      processedCount++;
+    } else if (target.status === 'PENDING_PM') {
+      if (!isAdmin && !isProjMgr) {
+        skippedCount++;
+        return;
+      }
+      if (action === 'approve') {
+        target.status = 'APPROVED';
+        target.approvalPm = user.name || user.email;
+        target.pmApproveTime = dateFmt;
+        target.voucherNo = realVoucher;
+
+        all.filter(c => c.txId.startsWith(id + '_')).forEach(child => {
+          if (child.txId.endsWith('_PPN') || child.txId.includes('_PPN')) {
+            child.voucherNo = `${realVoucher}_VAT`;
+          } else if (child.txId.endsWith('_WHT') || child.txId.includes('_WHT')) {
+            child.voucherNo = `${realVoucher}_WHT`;
+          } else if (child.txId.endsWith('_BC') || child.txId.includes('_BC')) {
+            child.voucherNo = `${realVoucher}_BC`;
+          } else {
+            child.voucherNo = realVoucher;
+          }
+          child.status = 'APPROVED';
+          child.approvalSm = target.approvalSm;
+          child.smApproveTime = target.smApproveTime;
+          child.approvalPm = target.approvalPm;
+          child.pmApproveTime = target.pmApproveTime;
+        });
+      } else {
+        target.status = 'REJECT_PM';
+        target.rejectReason = note || 'Ditolak massal';
+        all.filter(c => c.txId.startsWith(id + '_')).forEach(child => {
+          child.status = 'REJECT_PM';
+          child.rejectReason = note || 'Ditolak massal';
+        });
+      }
+      target.updatedAt = dateFmt;
+      processedCount++;
+    } else {
+      skippedCount++;
+    }
+  });
+
+  saveTransactions([...all]);
+
+  let message = '';
+  if (processedCount > 0) {
+    message = `${processedCount} transaksi berhasil di-${action === 'approve' ? (isAdmin || isProjMgr ? 'setujui langsung (APPROVED)' : 'setujui SM') : 'tolak'}${alreadyApprovedCount > 0 ? ` (${alreadyApprovedCount} sudah berstatus disetujui)` : ''}.`;
+  } else if (alreadyApprovedCount > 0 && skippedCount === 0) {
+    message = `Seluruh ${alreadyApprovedCount} transaksi yang dipilih sudah disetujui sebelumnya.`;
+  } else {
+    message = 'Tidak ada transaksi pending yang dapat diproses sesuai kewenangan Anda.';
+  }
+
+  return {
+    success: processedCount > 0 || alreadyApprovedCount > 0,
+    message,
+    processedCount,
+    skippedCount
+  };
+}
+
+/**
+ * Updates the attachment URL and/or attachment IDs of a specific transaction and persists to storage.
+ */
+export function updateTransactionAttachment(txId: string, attachmentUrl: string, attachmentIds?: string): boolean {
+  const all = getTransactions();
+  const target = all.find(t => t.txId === txId);
+  if (target) {
+    target.attachmentUrls = attachmentUrl;
+    if (attachmentIds) {
+      target.attachmentIds = attachmentIds;
+    }
+    saveTransactions([...all]);
+    return true;
+  }
+  return false;
+}
+
+export function updateTransactionAttachmentIds(txId: string, attachmentIds: string): boolean {
+  const all = getTransactions();
+  const target = all.find(t => t.txId === txId);
+  if (target) {
+    target.attachmentIds = attachmentIds;
+    saveTransactions([...all]);
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Returns all local transactions that are pending sync to Google Sheets.
+ */
+export function getPendingSyncTransactions(): Transaction[] {
+  const all = getTransactions();
+  return all.filter(t => t.syncStatus === 'pending_sync');
+}
+
+/**
+ * Marks specified transactions as synced in local storage.
+ */
+export function markTransactionsSynced(txIds: string[]): void {
+  const all = getTransactions();
+  const idSet = new Set(txIds);
+  let changed = false;
+  all.forEach(t => {
+    if (idSet.has(t.txId)) {
+      t.syncStatus = 'synced';
+      changed = true;
+    }
+  });
+  if (changed) {
+    saveTransactions([...all]);
+  }
+}
+
+/**
+ * Merges freshly pulled Google Sheets transactions with local un-synced/pending transactions.
+ * IDEMPOTENT: Prevents duplicate rows when transactions have already landed in the sheet.
+ */
+export function mergeSheetWithLocalPending(sheetTxs: Transaction[]): Transaction[] {
+  const local = getTransactions();
+  const sheetTxIdSet = new Set(sheetTxs.map(s => s.txId).filter(Boolean));
+  const sheetVoucherSet = new Set(sheetTxs.map(s => s.voucherNo).filter(Boolean));
+
+  // If local transactions have landed in the Google Sheet, mark them synced
+  local.forEach(l => {
+    if ((l.txId && sheetTxIdSet.has(l.txId)) || (l.voucherNo && sheetVoucherSet.has(l.voucherNo))) {
+      l.syncStatus = 'synced';
+    }
+  });
+
+  // Find local transactions that are genuinely pending sync AND not yet present in the sheet
+  const pendingLocal = local.filter(l => {
+    if (l.txId && sheetTxIdSet.has(l.txId)) return false;
+    if (l.voucherNo && sheetVoucherSet.has(l.voucherNo)) return false;
+    return l.syncStatus === 'pending_sync' || l.source === 'webapp';
+  });
+
+  // Combine and deduplicate strictly by txId
+  const map = new Map<string, Transaction>();
+  for (const s of sheetTxs) {
+    if (s.txId) map.set(s.txId, s);
+  }
+  for (const p of pendingLocal) {
+    if (p.txId && !map.has(p.txId)) {
+      map.set(p.txId, p);
+    }
+  }
+
+  const combined = Array.from(map.values());
+  saveTransactions(combined);
+  return combined;
+}
+
+/**
+ * Updates transaction data (Vendor, Description, Amount, Date, InvNo, Category, etc.)
+ * Authorized for Super Admin anytime, or for the Maker while still in PENDING status.
+ */
+export function updateTransactionData(
+  txId: string,
+  updates: Partial<Transaction>,
+  user: UserProfile
+): { success: boolean; message: string; updatedTx?: Transaction; affectedTxIds: string[] } {
+  const all = getTransactions();
+  const idx = all.findIndex(t => t.txId === txId);
+  if (idx === -1) {
+    return { success: false, message: `Transaksi ${txId} tidak ditemukan.`, affectedTxIds: [] };
+  }
+  const current = all[idx];
+  const isSuperAdmin = user.role === 'ADMIN';
+  const isCreator = current.createdBy === user.email;
+  const isPending = (current.status || '').startsWith('PENDING');
+
+  if (!isSuperAdmin && (!isCreator || !isPending)) {
+    return {
+      success: false,
+      message: 'Hanya Super Admin atau staf pembuat (selama status Menunggu) yang dapat mengedit transaksi ini.',
+      affectedTxIds: []
+    };
+  }
+
+  const updated: Transaction = {
+    ...current,
+    ...updates,
+    syncStatus: 'pending_sync'
+  };
+  all[idx] = updated;
+
+  // v3.12.13: Any edit to a non-pending transaction resets status
+  // to PENDING_SM so it must flow through approval chain again.
+  const wasApproved = !(current.status || '').startsWith('PENDING');
+  if (wasApproved) {
+    all[idx] = { ...updated, status: 'PENDING_SM' as const };
+  }
+
+  const affectedTxIds = [txId];
+
+  // If voucherNo changed on parent transaction, update linked PPN/WHT child voucher numbers
+  if (updates.voucherNo && updates.voucherNo !== current.voucherNo) {
+    all.forEach((t, i) => {
+      if (t.txId === `${txId}_PPN`) {
+        all[i] = { ...t, voucherNo: `${updates.voucherNo}_VAT`, syncStatus: 'pending_sync' };
+        affectedTxIds.push(t.txId);
+      }
+      if (t.txId === `${txId}_WHT`) {
+        all[i] = { ...t, voucherNo: `${updates.voucherNo}_WHT`, syncStatus: 'pending_sync' };
+        affectedTxIds.push(t.txId);
+      }
+      if (t.txId === `${txId}_BC`) {
+        all[i] = { ...t, voucherNo: `${updates.voucherNo}_BC`, syncStatus: 'pending_sync' };
+        affectedTxIds.push(t.txId);
+      }
+    });
+  }
+
+  // v3.12.12: Sync tax child rows (_PPN, _WHT) when PPN, WHT, whtTaxName,
+  // Tanpa NPWP, or parent paidIdr changes. For each tax type:
+  //   - create (old=0, new>0): create new child row
+  //   - delete (old>0, new=0): remove child row
+  //   - update (old>0, new>0): update child row (amount, description, COA, status)
+  const settings = getSettings();
+  const allTx = all;
+
+  // ---- PPN ------------------------------------------------------------
+  const oldPpn = Number(current.ppn) || 0;
+  let newPpn: number;
+  if (updates.ppn !== undefined) {
+    newPpn = Number(updates.ppn) || 0;
+  } else if (updates.paidIdr !== undefined && updates.paidIdr !== current.paidIdr && oldPpn > 0) {
+    const pct = Math.round((oldPpn / (current.paidIdr || 1)) * 100) || 11;
+    newPpn = Math.round(Number(updates.paidIdr) * (pct / 100));
+    all[idx].ppn = newPpn;
+    updated.ppn = newPpn;
+  } else {
+    newPpn = oldPpn;
+  }
+
+  const ppnChildIdx = allTx.findIndex(t => t.txId === `${txId}_PPN`);
+  if (newPpn > 0 && oldPpn > 0 && ppnChildIdx >= 0) {
+    // Update existing _PPN child
+    const cur = allTx[ppnChildIdx];
+    const baseDpp = Math.max(1, (updates.paidIdr ?? current.paidIdr ?? 0) - newPpn + (updates.wht ?? current.wht ?? 0));
+    const pct = Math.round((newPpn / baseDpp) * 100) || 11;
+    allTx[ppnChildIdx] = {
+      ...cur,
+      status: wasApproved ? ('PENDING_SM' as const) : cur.status,
+      paidIdr: newPpn,
+      ppn: newPpn,
+      description: `${updates.description ?? current.description} - VAT ${pct}%`,
+      voucherNo: current.voucherNo ? `${current.voucherNo}_VAT` : cur.voucherNo,
+      syncStatus: 'pending_sync'
+    };
+    affectedTxIds.push(cur.txId);
+  } else if (newPpn > 0 && oldPpn === 0) {
+    // Create new _PPN child
+    const lastUrut = Math.max(0, ...allTx.filter(t => t.projectCode === current.projectCode).map(t => t.noUrut || 0));
+    allTx.push({
+      ...updated,
+      txId: `${txId}_PPN`,
+      voucherNo: current.voucherNo ? `${current.voucherNo}_VAT` : '',
+      costCode: settings.COA_PPN_IN,
+      description: `${updates.description ?? current.description} - VAT`,
+      flow: 'OUT',
+      paidIdr: newPpn,
+      receivedIdr: 0,
+      ppn: newPpn,
+      wht: 0,
+      whtTaxName: '',
+      noUrut: lastUrut + 1,
+      status: wasApproved ? ('PENDING_SM' as const) : (current.status || 'PENDING_SM'),
+      syncStatus: 'pending_sync'
+    });
+    affectedTxIds.push(`${txId}_PPN`);
+  } else if (newPpn === 0 && oldPpn > 0 && ppnChildIdx >= 0) {
+    // Delete _PPN child
+    affectedTxIds.push(allTx[ppnChildIdx].txId);
+    allTx.splice(ppnChildIdx, 1);
+  }
+
+  // ---- WHT ------------------------------------------------------------
+  const oldWht = Number(current.wht) || 0;
+  let newWht: number;
+  if (updates.wht !== undefined) {
+    newWht = Number(updates.wht) || 0;
+  } else if (updates.paidIdr !== undefined && updates.paidIdr !== current.paidIdr && oldWht > 0) {
+    const pct = Math.round((oldWht / (current.paidIdr || 1)) * 100) || 2;
+    newWht = Math.round(Number(updates.paidIdr) * (pct / 100));
+    all[idx].wht = newWht;
+    updated.wht = newWht;
+  } else {
+    newWht = oldWht;
+  }
+
+  const newWhtTaxName = updates.whtTaxName !== undefined ? String(updates.whtTaxName || '') : (current.whtTaxName || '');
+  const newTanpaNpwp = updates.tanpaNpwp !== undefined ? !!updates.tanpaNpwp : !!current.tanpaNpwp;
+  const whtChildIdx = allTx.findIndex(t => t.txId === `${txId}_WHT`);
+
+  const whtCoaForName = (n: string): string => {
+    if (n === 'PPh 21') return settings.COA_PPH21;
+    if (n === 'PPh 4(2)' || n === 'PPh 42') return settings.COA_PPH42;
+    return settings.COA_PPH23;
+  };
+  const tanpaNpwpNote = newTanpaNpwp ? ' - No NPWP' : '';
+  const whtDescription = (n: string, amt: number, dpp: number) => {
+    const pct = dpp > 0 ? Math.round((amt / dpp) * 100) : 0;
+    return `${updates.description ?? current.description} - WHT (${n}) ${pct}%${tanpaNpwpNote}`;
+  };
+
+  if (newWht > 0 && oldWht > 0 && whtChildIdx >= 0) {
+    // Update existing _WHT child
+    const cur = allTx[whtChildIdx];
+    const baseDpp = Math.max(1, (updates.paidIdr ?? current.paidIdr ?? 0) - (newPpn) + newWht);
+    allTx[whtChildIdx] = {
+      ...cur,
+      status: wasApproved ? ('PENDING_SM' as const) : cur.status,
+      receivedIdr: newWht,
+      wht: newWht,
+      whtTaxName: newWhtTaxName,
+      costCode: whtCoaForName(newWhtTaxName),
+      description: whtDescription(newWhtTaxName, newWht, baseDpp),
+      voucherNo: current.voucherNo ? `${current.voucherNo}_WHT` : cur.voucherNo,
+      syncStatus: 'pending_sync'
+    };
+    affectedTxIds.push(cur.txId);
+  } else if (newWht > 0 && oldWht === 0) {
+    // Create new _WHT child
+    const lastUrut = Math.max(0, ...allTx.filter(t => t.projectCode === current.projectCode).map(t => t.noUrut || 0));
+    const baseDpp = Math.max(1, (updates.paidIdr ?? current.paidIdr ?? 0) - newPpn + newWht);
+    allTx.push({
+      ...updated,
+      txId: `${txId}_WHT`,
+      voucherNo: current.voucherNo ? `${current.voucherNo}_WHT` : '',
+      costCode: whtCoaForName(newWhtTaxName),
+      description: whtDescription(newWhtTaxName, newWht, baseDpp),
+      flow: 'IN',
+      receivedIdr: newWht,
+      paidIdr: 0,
+      wht: newWht,
+      whtTaxName: newWhtTaxName,
+      ppn: 0,
+      noUrut: lastUrut + 1,
+      status: wasApproved ? ('PENDING_SM' as const) : (current.status || 'PENDING_SM'),
+      syncStatus: 'pending_sync'
+    });
+    affectedTxIds.push(`${txId}_WHT`);
+  } else if (newWht === 0 && oldWht > 0 && whtChildIdx >= 0) {
+    // Delete _WHT child
+    affectedTxIds.push(allTx[whtChildIdx].txId);
+    allTx.splice(whtChildIdx, 1);
+  } else if (newWht > 0 && (newWhtTaxName !== current.whtTaxName || newTanpaNpwp !== !!current.tanpaNpwp)) {
+    // Same WHT amount but tax-name or Tanpa-NPWP changed → update description & costCode
+    const cur = allTx[whtChildIdx];
+    if (whtChildIdx >= 0) {
+      const baseDpp = Math.max(1, (updates.paidIdr ?? current.paidIdr ?? 0) - newPpn + newWht);
+      allTx[whtChildIdx] = {
+        ...cur,
+        whtTaxName: newWhtTaxName,
+        costCode: whtCoaForName(newWhtTaxName),
+        description: whtDescription(newWhtTaxName, newWht, baseDpp),
+        syncStatus: 'pending_sync'
+      };
+      affectedTxIds.push(cur.txId);
+    }
+  }
+
+  // ---- Bank Charge ----------------------------------------------------
+  const oldBc = Number(current.bankCharge) || 0;
+  let newBc: number;
+  if (updates.bankCharge !== undefined) {
+    newBc = Number(updates.bankCharge) || 0;
+  } else {
+    newBc = oldBc;
+  }
+
+  const bcChildIdx = allTx.findIndex(t => t.txId === `${txId}_BC`);
+  if (newBc > 0 && oldBc > 0 && bcChildIdx >= 0) {
+    // Update existing _BC child
+    const cur = allTx[bcChildIdx];
+    allTx[bcChildIdx] = {
+      ...cur,
+      status: wasApproved ? ('PENDING_SM' as const) : cur.status,
+      paidIdr: newBc,
+      bankCharge: newBc,
+      description: `${updates.description ?? current.description} - Bank Charge`,
+      voucherNo: current.voucherNo ? `${current.voucherNo}_BC` : cur.voucherNo,
+      syncStatus: 'pending_sync'
+    };
+    affectedTxIds.push(cur.txId);
+  } else if (newBc > 0 && oldBc === 0) {
+    // Create new _BC child
+    const lastUrut = Math.max(0, ...allTx.filter(t => t.projectCode === current.projectCode).map(t => t.noUrut || 0));
+    allTx.push({
+      ...updated,
+      txId: `${txId}_BC`,
+      voucherNo: current.voucherNo ? `${current.voucherNo}_BC` : '',
+      costCode: '660303 Financial Expenses-Bank Service Charge/Rounding',
+      description: `${updates.description ?? current.description} - Bank Charge`,
+      flow: 'OUT',
+      paidIdr: newBc,
+      receivedIdr: 0,
+      ppn: 0,
+      wht: 0,
+      whtTaxName: '',
+      bankCharge: newBc,
+      simplifiedCategory: '9. Permits, Taxes & Bank Fees',
+      noUrut: lastUrut + 1,
+      status: wasApproved ? ('PENDING_SM' as const) : (current.status || 'PENDING_SM'),
+      syncStatus: 'pending_sync'
+    });
+    affectedTxIds.push(`${txId}_BC`);
+  } else if (newBc === 0 && oldBc > 0 && bcChildIdx >= 0) {
+    // Delete _BC child
+    affectedTxIds.push(allTx[bcChildIdx].txId);
+    allTx.splice(bcChildIdx, 1);
+  }
+
+  saveTransactions(all);
+  return {
+    success: true,
+    message: `Transaksi ${current.voucherNo || txId} berhasil diperbarui${newPpn !== oldPpn || newWht !== oldWht || newBc !== oldBc ? ' (baris pajak/biaya _VAT / _WHT / _BC ikut diselaraskan)' : ''}!`,
+    updatedTx: updated,
+    affectedTxIds
+  };
+}
+
+/**
+ * Deletes a transaction and its associated tax child rows (_PPN, _WHT).
+ * Authorized for Super Admin anytime, or for the Maker while in PENDING status.
+ */
+export function deleteTransactionData(
+  txId: string,
+  user: UserProfile
+): { success: boolean; message: string; deletedTxIds: string[] } {
+  const all = getTransactions();
+  const target = all.find(t => t.txId === txId);
+  if (!target) {
+    return { success: false, message: `Transaksi ${txId} tidak ditemukan.`, deletedTxIds: [] };
+  }
+  const isSuperAdmin = user.role === 'ADMIN';
+  const isCreator = target.createdBy === user.email;
+  const isPending = (target.status || '').startsWith('PENDING');
+
+  if (!isSuperAdmin && (!isCreator || !isPending)) {
+    return {
+      success: false,
+      message: 'Hanya Super Admin atau staf pembuat transaksi (sebelum disetujui) yang dapat menghapus transaksi ini.',
+      deletedTxIds: []
+    };
+  }
+
+  const toDeleteIds = all.filter(t => t.txId === txId || t.txId.startsWith(`${txId}_`)).map(t => t.txId);
+  // SOFT DELETE: Tandai status sebagai DELETED (audit trail terpelihara di spreadsheet)
+  const updatedAll = all.map(t => {
+    if (toDeleteIds.includes(t.txId)) {
+      return { ...t, status: 'DELETED' as const, syncStatus: 'pending_sync' as const };
+    }
+    return t;
+  });
+  saveTransactions(updatedAll);
+
+  return {
+    success: true,
+    message: `Transaksi ${target.voucherNo || txId} (${toDeleteIds.length} baris) berhasil ditandai DELETED (soft delete).`,
+    deletedTxIds: toDeleteIds
+  };
+}
+
+

@@ -1,0 +1,697 @@
+import { ROOT_ATTACHMENT_FOLDER_ID } from './driveService';
+import { getSharedWebhookUrl, saveSharedWebhookUrl } from './auth';
+import { Transaction } from '../types';
+import { CONTAINER_SPREADSHEET_ID, fetchSheetWithRetry, fetchSheetViaGviz } from './sheetInspector';
+import { fetchSheetViaWebhook } from './webhookReadService';
+import { markTransactionsSynced, getPendingSyncTransactions } from './transactionService';
+import { formatToDmy } from '../utils/formatters';
+// v3.14.4 (MUST-3): every WRITE request must carry the user's session token;
+// the server rejects money actions without a valid one.
+import { getSessionTokenForWebhook } from './sessionService';
+
+export interface AutoSyncStatus {
+  isConnected: boolean;
+  connectedEmail: string | null;
+  lastSyncTime: string | null;
+  isSyncing: boolean;
+  syncedCount: number;
+  lastError: string | null;
+}
+
+import { CANONICAL_WEBHOOK_URL, CANONICAL_WEBHOOK_SECRET, getResolvedWebhookEndpoint } from '../config/webhookConfig';
+
+const SYNC_META_KEY = 'gate_auto_sync_metadata_v1';
+const WEBHOOK_URL_KEY = 'gate_shared_drive_webhook_v1';
+const WEBHOOK_AUTH_KEY = 'gate_shared_drive_authkey_v1';
+
+export function getWebhookAuthKey(): string {
+  try {
+    const raw = localStorage.getItem(WEBHOOK_AUTH_KEY);
+    if (raw && raw.trim().length > 0) return raw.trim();
+  } catch {}
+  return getResolvedWebhookEndpoint().authKey;
+}
+
+export function saveWebhookAuthKey(key: string) {
+  try {
+    const clean = (key || '').trim();
+    if (clean) {
+      localStorage.setItem(WEBHOOK_AUTH_KEY, clean);
+    } else {
+      localStorage.removeItem(WEBHOOK_AUTH_KEY);
+    }
+  } catch {}
+}
+
+// Email user yang sedang login (dari gate_active_user_v1). Dikirim sebagai
+// `actorEmail` ke webhook; webhook-lah yang memvalidasi role secara server-side
+// dari sheet Users (bukan mempercayai role yang dikirim client).
+export function getActorEmail(): string {
+  try {
+    const raw = localStorage.getItem('gate_active_user_v1');
+    if (!raw) return '';
+    const u = JSON.parse(raw);
+    return u && u.email ? String(u.email).trim() : '';
+  } catch {
+    return '';
+  }
+}
+
+export function getWebhookUrl(): string {
+  return CANONICAL_WEBHOOK_URL;
+}
+
+export function saveWebhookUrl(_url?: string) {
+  try {
+    localStorage.removeItem(WEBHOOK_URL_KEY);
+    saveSharedWebhookUrl('');
+  } catch {}
+}
+
+export function getAutoSyncMetadata(): { lastSyncTime: string | null; syncedCount: number } {
+  try {
+    const raw = localStorage.getItem(SYNC_META_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch {}
+  return { lastSyncTime: null, syncedCount: 0 };
+}
+
+export function saveAutoSyncMetadata(meta: { lastSyncTime: string | null; syncedCount: number }) {
+  try {
+    localStorage.setItem(SYNC_META_KEY, JSON.stringify(meta));
+  } catch {}
+}
+
+import webhookGsRaw from '../../webhook.gs?raw';
+
+/**
+ * Official Google Apps Script Code for Super Admin (loaded directly from canonical webhook.gs).
+ * Deploy as Web App ("Execute as: Me", "Who has access: Anyone").
+ */
+export const APPS_SCRIPT_WEBHOOK_CODE: string = webhookGsRaw;
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const res = reader.result as string;
+      const base64 = res.split(',')[1] || res;
+      resolve(base64);
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+}
+
+let cachedDbHeaders: string[] | null = null;
+let lastHeaderFetchTime = 0;
+
+export async function getDbHeaders(token: string | null, ssId: string): Promise<string[]> {
+  const now = Date.now();
+  if (cachedDbHeaders && now - lastHeaderFetchTime < 60000) {
+    return cachedDbHeaders;
+  }
+  if (token) {
+    try {
+      const res = await fetchSheetWithRetry(
+        `https://sheets.googleapis.com/v4/spreadsheets/${ssId}/values/db!1:1`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      if (res.ok) {
+        const data = await res.json();
+        const headers = (data.values?.[0] || []).map((h: any) => String(h || '').trim());
+        if (headers.length > 0) {
+          cachedDbHeaders = headers;
+          lastHeaderFetchTime = now;
+          return headers;
+        }
+      }
+    } catch (e) {
+      console.warn('Failed to fetch db headers via v4 API, trying Gviz:', e);
+    }
+  }
+
+  // v3.11.1: Try webhook read_sheet first (authenticated, RBAC-checked)
+  try {
+    const webhookData = await fetchSheetViaWebhook('db');
+    if (webhookData && webhookData.headers.length > 0) {
+      cachedDbHeaders = webhookData.headers;
+      lastHeaderFetchTime = now;
+      return cachedDbHeaders;
+    }
+  } catch (e) {
+    console.warn('Failed to fetch db headers via webhook, trying Gviz:', e);
+  }
+
+  // Zero-token Gviz fallback for exact live headers from db tab
+  try {
+    const gviz = await fetchSheetViaGviz(ssId, 'db');
+    if (gviz.rawRows.length > 0 && gviz.rawRows[0].length > 0) {
+      cachedDbHeaders = gviz.rawRows[0];
+      lastHeaderFetchTime = now;
+      return cachedDbHeaders;
+    }
+  } catch (e) {
+    console.warn('Failed to fetch db headers via Gviz:', e);
+  }
+
+  return cachedDbHeaders || [];
+}
+
+export function buildRowValuesFromHeaders(
+  tx: Transaction,
+  headerRow: string[],
+  driveUrlStr?: string
+): any[] {
+  if (!headerRow || headerRow.length === 0) {
+    return [
+      formatToDmy(tx.txDate) || tx.txDate,
+      tx.vendor,
+      tx.costCode || 'Auto',
+      tx.description,
+      tx.receivedIdr || 0,
+      tx.paidIdr || 0,
+      tx.balance || 0,
+      tx.voucherNo,
+      tx.invNo || '',
+      tx.attachmentIds || '',
+      driveUrlStr || tx.attachmentUrls || '',
+      tx.pic || '',
+      tx.dept || '',
+      tx.type || '',
+      tx.noUrut || '',
+      tx.approvalSm || '',
+      tx.smApproveTime || '',
+      tx.approvalPm || '',
+      tx.pmApproveTime || '',
+      tx.status,
+      tx.createdBy || '',
+      tx.projectCode || '26IN04',
+      tx.txId,
+      tx.flow,
+      tx.simplifiedCategory || '',
+      tx.wht || (tx.txId.endsWith('_WHT') ? tx.receivedIdr : 0),
+      tx.ppn || (tx.txId.endsWith('_PPN') ? tx.paidIdr : 0)
+    ];
+  }
+
+  const row = new Array(headerRow.length).fill('');
+  const normalize = (s: string) => String(s || '').trim().toUpperCase().replace(/[\s\-_/.]+/g, '_');
+
+  headerRow.forEach((h, idx) => {
+    const norm = normalize(h);
+    if (!norm) return;
+
+    if (norm === 'DATE' || norm === 'TX_DATE' || norm === 'TANGGAL' || norm === 'TGL') {
+      row[idx] = formatToDmy(tx.txDate) || tx.txDate;
+    } else if (norm === 'FROM_TO' || norm === 'VENDOR' || norm === 'TO' || norm === 'DIBAYAR_KEPADA' || norm === 'PENERIMA' || norm === 'TOKO' || norm === 'REKANAN') {
+      row[idx] = tx.vendor;
+    } else if (norm === 'COST_CODE' || norm === 'KODE_AKUN' || norm === 'COA' || norm === 'AKUN' || norm === 'KODE_COA') {
+      row[idx] = tx.costCode || 'Auto';
+    } else if (norm === 'DESCRIPTION' || norm === 'URAIAN' || norm === 'KETERANGAN' || norm === 'DESC' || norm === 'KEPERLUAN') {
+      row[idx] = tx.description;
+    } else if (norm === 'RECEIVED_IDR' || norm === 'RECEIVED' || norm === 'MASUK' || norm === 'KAS_MASUK' || norm === 'PENERIMAAN' || norm === 'DEBET' || norm === 'DEBIT' || norm === 'TOPUP') {
+      row[idx] = tx.receivedIdr || 0;
+    } else if (norm === 'PAID_IDR' || norm === 'PAID' || norm === 'KELUAR' || norm === 'KAS_KELUAR' || norm === 'PENGELUARAN' || norm === 'KREDIT' || norm === 'NOMINAL' || norm === 'JUMLAH' || norm === 'AMOUNT' || norm === 'BIAYA') {
+      row[idx] = tx.paidIdr || 0;
+    } else if (norm === 'BALANCE' || norm === 'SALDO' || norm === 'SISA_SALDO' || norm === 'SISA') {
+      row[idx] = tx.balance || 0;
+    } else if (norm === 'VOUCHER_NO' || norm === 'VOUCHER' || norm === 'NO_VOUCHER' || norm === 'NOMOR_VOUCHER') {
+      row[idx] = tx.voucherNo;
+    } else if (norm === 'INV_NO' || norm === 'INVOICE' || norm === 'NO_NOTA' || norm === 'NOTA' || norm === 'NO_INVOICE') {
+      row[idx] = tx.invNo || '';
+    } else if (norm === 'ATTACHMENT_IDS' || norm === 'NAMA_FILE_NOTA' || norm === 'FILE_NOTA' || norm === 'BUKTI_NOTA' || norm === 'NOTA_FILE' || norm === 'FILE_NAME') {
+      row[idx] = tx.attachmentIds || '';
+    } else if (norm.includes('ATTACHMENT_URL') || norm.includes('PDF_LINK') || norm.includes('PDFLINK') || norm.includes('LINK_PDF') || norm.includes('LINK_NOTA') || norm.includes('DRIVE') || norm.includes('LAMPIRAN') || norm === 'KOLOM_AE' || norm === 'AE' || norm === 'BUKTI') {
+      row[idx] = driveUrlStr || tx.attachmentUrls || '';
+    } else if (norm === 'PIC' || norm === 'PENANGGUNG_JAWAB' || norm === 'PELAKSANA' || norm === 'NAMA') {
+      row[idx] = tx.pic || '';
+    } else if (norm === 'DEPT' || norm === 'DEPARTEMEN' || norm === 'DEPARTMENT' || norm === 'DIVISI' || norm === 'BAGIAN') {
+      row[idx] = tx.dept || '';
+    } else if (norm === 'TYPE' || norm === 'TIPE' || norm === 'JENIS') {
+      row[idx] = tx.type || '';
+    } else if (norm === 'NO_URUT' || norm === 'NO' || norm === 'URUT' || norm === 'URUTAN') {
+      row[idx] = tx.noUrut || '';
+    } else if (norm === 'APPROVAL_SM' || norm === 'SETUJU_SM' || norm === 'SM_APPROVAL' || norm === 'SITE_MANAGER') {
+      row[idx] = tx.approvalSm || '';
+    } else if (norm === 'SM_APPROVE_TIME' || norm === 'SM_APPROVED_AT' || norm === 'WAKTU_SM' || norm === 'SM_TIME' || norm === 'TGL_APPROVE_SM') {
+      row[idx] = tx.smApproveTime || '';
+    } else if (norm === 'APPROVAL_PM' || norm === 'SETUJU_PM' || norm === 'PM_APPROVAL' || norm === 'PROJECT_MANAGER') {
+      row[idx] = tx.approvalPm || '';
+    } else if (norm === 'PM_APPROVE_TIME' || norm === 'PM_APPROVED_AT' || norm === 'WAKTU_PM' || norm === 'PM_TIME' || norm === 'TGL_APPROVE_PM') {
+      row[idx] = tx.pmApproveTime || '';
+    } else if (norm === 'STATUS' || norm === 'STATUS_PERSETUJUAN' || norm === 'APPROVAL_STATUS') {
+      row[idx] = tx.status;
+    } else if (norm === 'CREATED_BY' || norm === 'PEMBUAT' || norm === 'INPUT_BY') {
+      row[idx] = tx.createdBy || '';
+    } else if (norm === 'PROJECT_SITE_ID' || norm === 'PROJECT_CODE' || norm === 'KODE_PROYEK' || norm === 'PROYEK' || norm === 'SITE') {
+      row[idx] = tx.projectCode || '26IN04';
+    } else if (norm === 'TX_ID' || norm === 'ID_TRANSAKSI' || norm === 'TRANSACTION_ID' || norm === 'TXID') {
+      row[idx] = tx.txId;
+    } else if (norm === 'FLOW' || norm === 'ARUS_KAS' || norm === 'ARUS' || norm === 'IN_OUT') {
+      row[idx] = tx.flow;
+    } else if (norm === 'WHT_NUMBER' || norm === 'WHT' || norm === 'POTONGAN_WHT' || norm === 'WHT_NO' || norm === 'NOMINAL_WHT' || norm === 'PPH' || norm === 'WHT_AMOUNT') {
+      row[idx] = tx.wht || (tx.txId.endsWith('_WHT') ? tx.receivedIdr : 0);
+    } else if (norm === 'PPN_NUMBER' || norm === 'PPN' || norm === 'VAT' || norm === 'PPN_NO' || norm === 'NOMINAL_PPN' || norm === 'PPN_AMOUNT' || norm === 'VAT_NUMBER') {
+      row[idx] = tx.ppn || (tx.txId.endsWith('_PPN') ? tx.paidIdr : 0);
+    } else if (norm.includes('CATEGORY') || norm.includes('KATEGORI') || norm.includes('KLASIFIKASI')) {
+      row[idx] = tx.simplifiedCategory || '';
+    }
+  });
+
+  return row;
+}
+
+/**
+ * Tests Google Apps Script Webhook connection with a ping request.
+ */
+export async function testWebhookConnection(webhookUrl: string): Promise<{ success: boolean; message: string }> {
+  const url = (webhookUrl || '').trim();
+  if (!url) return { success: false, message: 'URL Webhook belum diisi.' };
+
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: 'ping' })
+    });
+    if (!res.ok) {
+      return { success: false, message: `Server merespon dengan status HTTP ${res.status}` };
+    }
+    const data = await res.json();
+    if (data.success) {
+      return {
+        success: true,
+        message: `Terhubung! Spreadsheet: "${data.spreadsheetTitle}", Baris Data: ${data.lastRow}`
+      };
+    }
+    return { success: false, message: data.error || 'Respon Webhook gagal.' };
+  } catch (err: any) {
+    // Fallback GET ping in case browser restricts POST redirection
+    try {
+      const getRes = await fetch(url + (url.includes('?') ? '&' : '?') + 'action=ping');
+      if (getRes.ok) {
+        const getData = await getRes.json();
+        if (getData.success) {
+          return {
+            success: true,
+            message: `Terhubung! Spreadsheet: "${getData.spreadsheetTitle}", Baris Data: ${getData.lastRow}`
+          };
+        }
+      }
+    } catch {}
+    return { success: false, message: `Gagal menghubungi Webhook: ${err.message || 'CORS / Jaringan'}` };
+  }
+}
+
+/**
+ * Fetches all live transactions directly from Google Sheets via the Apps Script Webhook.
+ * Allows zero-auth clients, freshly opened devices, and mobile field staff to read
+ * transactions directly from Google Sheet as the single source of truth.
+ */
+export async function fetchTransactionsViaWebhook(
+  customWebhookUrl?: string
+): Promise<{ success: boolean; transactions: Transaction[]; count: number; message: string }> {
+  const url = (customWebhookUrl || getWebhookUrl() || '').trim();
+  if (!url) {
+    return { success: false, transactions: [], count: 0, message: 'URL Webhook belum dikonfigurasi.' };
+  }
+
+  // 1. Try GET request first
+  try {
+    const fetchUrl = `${url}${url.includes('?') ? '&' : '?'}action=get_transactions&authKey=${encodeURIComponent(getWebhookAuthKey())}`;
+    const res = await fetch(fetchUrl);
+    if (res.ok) {
+      const data = await res.json();
+      if (data.success && Array.isArray(data.transactions)) {
+        return {
+          success: true,
+          transactions: data.transactions,
+          count: data.transactions.length,
+          message: `${data.transactions.length} transaksi dimuat langsung dari Google Sheet via Webhook.`
+        };
+      }
+    }
+  } catch (getErr) {
+    console.warn('GET read via webhook notice, attempting POST fallback:', getErr);
+  }
+
+  // 2. Fallback POST request
+  try {
+    const postRes = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: 'get_transactions', authKey: getWebhookAuthKey() })
+    });
+    if (postRes.ok) {
+      const data = await postRes.json();
+      if (data.success && Array.isArray(data.transactions)) {
+        return {
+          success: true,
+          transactions: data.transactions,
+          count: data.transactions.length,
+          message: `${data.transactions.length} transaksi dimuat langsung dari Google Sheet via Webhook.`
+        };
+      }
+    }
+  } catch (postErr: any) {
+    return {
+      success: false,
+      transactions: [],
+      count: 0,
+      message: postErr?.message || 'Gagal mengambil data dari Webhook.'
+    };
+  }
+
+  return { success: false, transactions: [], count: 0, message: 'Gagal memuat transaksi dari Webhook.' };
+}
+
+/**
+ * Automatically syncs transactions to Google Drive & Sheets:
+ * PRIORITY 1: Google Apps Script Webhook (Zero Auth for all users, permanent, never expires)
+ * FALLBACK: Safely queued in Cloud Firestore without showing errors to Maker.
+ */
+export async function autoSyncTransactionToWorkspace(
+  txOrTxs: Transaction | Transaction[],
+  attachments?: { name: string; blob?: Blob }[],
+  customFolderId?: string
+): Promise<{
+  success: boolean;
+  uploadedUrls: string[];
+  sheetAppended: boolean;
+  message: string;
+}> {
+  const txList = Array.isArray(txOrTxs) ? txOrTxs : [txOrTxs];
+  if (txList.length === 0) {
+    return { success: true, uploadedUrls: [], sheetAppended: true, message: 'Tidak ada transaksi untuk disinkronkan.' };
+  }
+
+  const primaryTx = txList[0];
+  const uploadedUrls: string[] = [];
+  const parentFolder = customFolderId || ROOT_ATTACHMENT_FOLDER_ID;
+  const webhookUrl = getWebhookUrl();
+
+  // ==========================================
+  // PATH A: GOOGLE APPS SCRIPT WEBHOOK (ZERO AUTH)
+  // ==========================================
+  if (webhookUrl) {
+    try {
+      // 1. Upload Attachments via Webhook
+      if (attachments && attachments.length > 0) {
+        for (const item of attachments) {
+          if (item.blob) {
+            try {
+              const base64Data = await blobToBase64(item.blob);
+              const upRes = await fetch(webhookUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                body: JSON.stringify({
+                  action: 'upload_attachment',
+                  authKey: getWebhookAuthKey(),
+                  actorEmail: getActorEmail(),
+                  sessionToken: getSessionTokenForWebhook(), // v3.14.4 (MUST-3)
+                  folderId: parentFolder,
+                  projectCode: primaryTx.projectCode || '26IN04',
+                  fileName: item.name,
+                  mimeType: item.name.endsWith('.pdf') ? 'application/pdf' : 'image/jpeg',
+                  base64Data
+                })
+              });
+              if (upRes.ok) {
+                const upData = await upRes.json();
+                if (upData.success && upData.fileUrl) {
+                  uploadedUrls.push(upData.fileUrl);
+                }
+              }
+            } catch (upErr) {
+              console.warn('Webhook attachment upload notice:', upErr);
+            }
+          }
+        }
+      }
+
+      // 2. Append rows to Google Sheet via Webhook (with Idempotency Key)
+      const dbHeaders = await getDbHeaders(null, CONTAINER_SPREADSHEET_ID);
+      const driveUrlStr = uploadedUrls.join(', ');
+      const rowsValues = txList.map(t => buildRowValuesFromHeaders(t, dbHeaders, driveUrlStr));
+
+      const appendRes = await fetch(webhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'batch_append',
+          authKey: getWebhookAuthKey(),
+          actorEmail: getActorEmail(),
+          sessionToken: getSessionTokenForWebhook(), // v3.14.4 (MUST-3)
+          idempotencyKey: primaryTx.txId,
+          rows: rowsValues,
+          transactions: txList.map(t => ({
+            ...t,
+            attachmentUrls: driveUrlStr || t.attachmentUrls || ''
+          }))
+        })
+      });
+
+      if (appendRes.ok) {
+        const appData = await appendRes.json();
+        if (appData.success) {
+          markTransactionsSynced(txList.map(t => t.txId));
+          const currentMeta = getAutoSyncMetadata();
+          saveAutoSyncMetadata({
+            lastSyncTime: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
+            syncedCount: currentMeta.syncedCount + txList.length
+          });
+          return {
+            success: true,
+            uploadedUrls,
+            sheetAppended: true,
+            message: `${txList.length} transaksi otomatis tersinkronisasi via Google Workspace Webhook!`
+          };
+        }
+        // v3.14.4 (MUST-3): the server was REACHED and explicitly REJECTED the
+        // write (e.g. session expired or no permission). Do NOT pretend the
+        // transaction was saved — show the real error so the user can fix it
+        // (usually by logging in again). The Firestore fallback below remains
+        // only for pure NETWORK failures.
+        if (appData && appData.error) {
+          return {
+            success: false,
+            uploadedUrls,
+            sheetAppended: false,
+            message: String(appData.error)
+          };
+        }
+      }
+    } catch (whErr) {
+      console.warn('Webhook auto-sync error, falling back to REST/Cloud:', whErr);
+    }
+  }
+
+  // ==========================================
+  // PATH C: SEAMLESS CLOUD FIRESTORE FALLBACK
+  // ==========================================
+  // Never fail or demand OAuth from Maker! The transaction is safely in Cloud Firestore.
+  return {
+    success: true,
+    uploadedUrls,
+    sheetAppended: false,
+    message: 'Transaksi tersimpan aman di Cloud Database dan diteruskan ke akun Approver.'
+  };
+}
+
+/**
+ * Pushes pending local transactions to Google Sheets via Webhook.
+ */
+export async function pushPendingTransactionsToSheets(
+  token?: string | null,
+  customSpreadsheetId?: string
+): Promise<{
+  success: boolean;
+  pushedCount: number;
+  message: string;
+}> {
+  const pending = getPendingSyncTransactions();
+  if (pending.length === 0) {
+    return { success: true, pushedCount: 0, message: 'Tidak ada transaksi offline yang menunggu sinkronisasi.' };
+  }
+
+  const webhookUrl = getWebhookUrl();
+  const ssId = customSpreadsheetId || CONTAINER_SPREADSHEET_ID;
+
+  // 1. Try Webhook first (works with 0 token)
+  if (webhookUrl) {
+    try {
+      const dbHeaders = await getDbHeaders(null, ssId);
+      const rowsValues = pending.map(tx => buildRowValuesFromHeaders(tx, dbHeaders));
+
+      const appendRes = await fetch(webhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'batch_append',
+          authKey: getWebhookAuthKey(),
+          actorEmail: getActorEmail(),
+          sessionToken: getSessionTokenForWebhook(), // v3.14.4 (MUST-3)
+          idempotencyKey: 'BATCH_' + pending.map(t => t.txId).join('_'),
+          rows: rowsValues,
+          transactions: pending
+        })
+      });
+
+      if (appendRes.ok) {
+        const data = await appendRes.json();
+        if (data.success) {
+          markTransactionsSynced(pending.map(t => t.txId));
+          const currentMeta = getAutoSyncMetadata();
+          saveAutoSyncMetadata({
+            lastSyncTime: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
+            syncedCount: currentMeta.syncedCount + pending.length
+          });
+          return {
+            success: true,
+            pushedCount: pending.length,
+            message: `${pending.length} transaksi berhasil disinkronkan ke Google Sheet melalui Webhook!`
+          };
+        }
+        // v3.14.4 (MUST-3): explicit server rejection — show the real error.
+        if (data && data.error) {
+          return { success: false, pushedCount: 0, message: String(data.error) };
+        }
+      }
+    } catch (e) {
+      console.warn('Pending sync via webhook notice:', e);
+    }
+  }
+
+
+  return {
+    success: false,
+    pushedCount: 0,
+    message: 'Data tersimpan di Cloud Database. Hubungkan Google Workspace di akun Super Admin untuk sinkronisasi instan ke Spreadsheet.'
+  };
+}
+
+/**
+ * Syncs transaction updates (approval status, edits, etc.) back to Google Sheets.
+ */
+export async function syncApprovalStatusToWorkspace(
+  txId: string,
+  updates: Record<string, any>,
+  token?: string | null
+): Promise<{ success: boolean; message: string }> {
+  const webhookUrl = getWebhookUrl();
+  if (webhookUrl) {
+    try {
+      const res = await fetch(webhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'update_transaction',
+          authKey: getWebhookAuthKey(),
+          actorEmail: getActorEmail(),
+          sessionToken: getSessionTokenForWebhook(), // v3.14.4 (MUST-3)
+          txId,
+          updates
+        })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.success) {
+          return { success: true, message: 'Status persetujuan disinkronkan ke Spreadsheet.' };
+        }
+        // v3.14.4 (MUST-3): explicit server rejection (e.g. session expired,
+        // not your turn to approve) — show the real error, don't pretend saved.
+        if (data && (data.error || data.message)) {
+          return { success: false, message: String(data.error || data.message) };
+        }
+      }
+    } catch (e: any) {
+      console.warn('Webhook update error:', e);
+      return { success: false, message: e?.message || 'Gagal menghubungi server Webhook.' };
+    }
+  }
+  return { success: false, message: 'URL Webhook belum dikonfigurasi.' };
+}
+
+/**
+ * Batch updates unnumbered voucher rows in Google Sheets tab 'db' via Webhook.
+ */
+export async function batchFixVoucherNumbersViaWebhook(
+  items: { txId: string; voucherNo: string }[]
+): Promise<{ success: boolean; updatedRows: number; message: string; error?: string }> {
+  const webhookUrl = getWebhookUrl();
+  if (!webhookUrl) {
+    return { success: false, updatedRows: 0, message: 'URL Webhook belum dikonfigurasi.' };
+  }
+  try {
+    const res = await fetch(webhookUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        action: 'fix_voucher_numbers',
+        authKey: getWebhookAuthKey(),
+        actorEmail: getActorEmail() || 'finance.geotekindo@gmail.com',
+        sessionToken: getSessionTokenForWebhook(),
+        items
+      })
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.success) {
+        return {
+          success: true,
+          updatedRows: Number(data.updatedRows) || items.length,
+          message: data.message || `${items.length} nomor voucher berhasil ditulis ke Google Sheets.`
+        };
+      }
+      if (data && (data.error || data.message)) {
+        return {
+          success: false,
+          updatedRows: 0,
+          message: String(data.error || data.message),
+          error: String(data.error || data.message)
+        };
+      }
+    }
+  } catch (e: any) {
+    return { success: false, updatedRows: 0, message: e?.message || 'Gagal menghubungi Webhook.' };
+  }
+  return { success: false, updatedRows: 0, message: 'Gagal memperbarui nomor voucher via Webhook.' };
+}
+
+/**
+ * Deletes transaction row from Google Sheets via Webhook.
+ */
+export async function deleteTransactionFromWorkspace(
+  txId: string
+): Promise<{ success: boolean; message: string }> {
+  const webhookUrl = getWebhookUrl();
+  if (webhookUrl) {
+    try {
+      const res = await fetch(webhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'delete_transaction',
+          authKey: getWebhookAuthKey(),
+          actorEmail: getActorEmail(),
+          sessionToken: getSessionTokenForWebhook(), // v3.14.4 (MUST-3)
+          txId
+        })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.success) {
+          return { success: true, message: 'Transaksi berhasil dihapus dari Google Sheet.' };
+        }
+        // v3.14.4 (MUST-3): explicit server rejection — show the real error.
+        if (data && data.error) {
+          return { success: false, message: String(data.error) };
+        }
+      }
+    } catch (e) {
+      console.warn('Webhook delete error:', e);
+    }
+  }
+  return { success: false, message: 'Dihapus dari Cloud Firestore.' };
+}

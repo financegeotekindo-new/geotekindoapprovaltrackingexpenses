@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#00204A" />
+    <meta name="apple-mobile-web-app-title" content="GATE Petty" />
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+    <meta http-equiv="Pragma" content="no-cache" />
+    <meta http-equiv="Expires" content="0" />
+    <script>
+      // Automatically unregister all legacy Service Workers to ensure live webpage delivery
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.getRegistrations().then(function(registrations) {
+          for (var i = 0; i < registrations.length; i++) {
+            registrations[i].unregister().catch(function() {});
+          }
+        }).catch(function() {});
+      }
+      // Purge stale CacheStorage (workbox, pwa precache)
+      if ('caches' in window) {
+        caches.keys().then(function(names) {
+          for (var j = 0; j < names.length; j++) {
+            caches.delete(names[j]).catch(function() {});
+          }
+        }).catch(function() {});
+      }
+      // Single source of truth enforcement: purge any stale local webhook overrides
+      try {
+        localStorage.removeItem('gate_shared_drive_webhook_v1');
+        localStorage.setItem('gate_shared_drive_authkey_v1', 'gate-geotekindo-2026-!');
+      } catch (e) {}
+    </script>
+    <link rel="icon" type="image/png" href="/logogate.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:ital,wght@0,300..800;1,300..800&display=swap" rel="stylesheet" />
+    <title>GATE - Geotekindo Approval Tracking Expenses</title>
+    <meta name="description" content="Geotekindo Approval Tracking Expenses" />
+    <meta property="og:title" content="GATE" />
+    <meta property="og:description" content="Geotekindo Approval Tracking Expenses" />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

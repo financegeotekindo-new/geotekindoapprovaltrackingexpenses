@@ -1,0 +1,6 @@
+{
+  "summary": "Implementation plan to eliminate browser service worker caching, enforce live network asset fetching, add automatic service worker and cache purge scripts, and establish cloud-first state synchronization so all devices and incognito windows see the latest published webpage.",
+  "updatedAt": "2026-10-16T16:17:56.664077677Z",
+  "requestFeedback": true,
+  "userFacing": true
+}
