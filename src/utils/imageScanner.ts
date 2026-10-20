@@ -361,6 +361,14 @@ export function autoDetectReceiptQuad(
         lftH >= h * 0.35 &&
         rgtH >= h * 0.35
       ) {
+        if (image instanceof HTMLCanvasElement) {
+          return {
+            tl: snapPointToEdge(image, detected.tl),
+            tr: snapPointToEdge(image, detected.tr),
+            br: snapPointToEdge(image, detected.br),
+            bl: snapPointToEdge(image, detected.bl)
+          };
+        }
         return detected;
       }
     }
@@ -399,6 +407,14 @@ export function autoDetectReceiptQuad(
     const br = scanDiagonal(thumbW - 7, thumbH - 7, -0.75, -0.75);
     const bl = scanDiagonal(6, thumbH - 7, 0.75, -0.75);
 
+    if (image instanceof HTMLCanvasElement) {
+      return {
+        tl: snapPointToEdge(image, tl),
+        tr: snapPointToEdge(image, tr),
+        br: snapPointToEdge(image, br),
+        bl: snapPointToEdge(image, bl)
+      };
+    }
     return { tl, tr, br, bl };
   } catch (e) {
     console.warn('FairScan auto detect quad failed, using default inset:', e);
@@ -407,57 +423,68 @@ export function autoDetectReceiptQuad(
 }
 
 /**
- * Magnetically snaps a point to the nearest contrast/edge gradient peak within a given radius.
- * Gives that responsive, crisp FairScan feel on mobile devices when dragging corner dots.
+ * Magnetically snaps a point to the nearest paper corner/edge gradient peak within a resolution-scaled radius.
+ * Active both during live dragging and on pointer release for responsive FairScan corner snapping.
  */
 export function snapPointToEdge(
   canvas: HTMLCanvasElement,
   pt: Point,
-  searchRadius = 18
+  searchRadius?: number
 ): Point {
   try {
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     if (!ctx) return pt;
 
-    const startX = Math.max(0, pt.x - searchRadius);
-    const startY = Math.max(0, pt.y - searchRadius);
-    const boxW = Math.min(canvas.width - startX, searchRadius * 2);
-    const boxH = Math.min(canvas.height - startY, searchRadius * 2);
+    const minDim = Math.min(canvas.width, canvas.height);
+    const effectiveRadius = searchRadius ?? Math.max(20, Math.round(minDim * 0.032));
+    const step = effectiveRadius > 36 ? 2 : 1;
 
-    if (boxW < 4 || boxH < 4) return pt;
+    const startX = Math.max(0, Math.round(pt.x - effectiveRadius));
+    const startY = Math.max(0, Math.round(pt.y - effectiveRadius));
+    const boxW = Math.min(canvas.width - startX, effectiveRadius * 2);
+    const boxH = Math.min(canvas.height - startY, effectiveRadius * 2);
+
+    if (boxW < 6 || boxH < 6) return pt;
 
     const imgData = ctx.getImageData(startX, startY, boxW, boxH);
     const d = imgData.data;
 
-    let maxGrad = -1;
+    let maxScore = -1;
     let bestX = pt.x;
     let bestY = pt.y;
 
-    for (let y = 1; y < boxH - 1; y++) {
-      for (let x = 1; x < boxW - 1; x++) {
-        const idx = (y * boxW + x) * 4;
-        const lumRight = 0.299 * d[idx + 4] + 0.587 * d[idx + 5] + 0.114 * d[idx + 6];
-        const lumLeft = 0.299 * d[idx - 4] + 0.587 * d[idx - 3] + 0.114 * d[idx - 2];
-        const lumDown = 0.299 * d[idx + boxW * 4] + 0.587 * d[idx + boxW * 4 + 1] + 0.114 * d[idx + boxW * 4 + 2];
-        const lumUp = 0.299 * d[idx - boxW * 4] + 0.587 * d[idx - boxW * 4 + 1] + 0.114 * d[idx - boxW * 4 + 2];
+    for (let y = step; y < boxH - step; y += step) {
+      for (let x = step; x < boxW - step; x += step) {
+        const idxRight = (y * boxW + (x + step)) * 4;
+        const idxLeft = (y * boxW + (x - step)) * 4;
+        const idxDown = ((y + step) * boxW + x) * 4;
+        const idxUp = ((y - step) * boxW + x) * 4;
 
-        const gx = lumRight - lumLeft;
-        const gy = lumDown - lumUp;
-        const g = Math.sqrt(gx * gx + gy * gy);
+        const lumRight = 0.299 * d[idxRight] + 0.587 * d[idxRight + 1] + 0.114 * d[idxRight + 2];
+        const lumLeft = 0.299 * d[idxLeft] + 0.587 * d[idxLeft + 1] + 0.114 * d[idxLeft + 2];
+        const lumDown = 0.299 * d[idxDown] + 0.587 * d[idxDown + 1] + 0.114 * d[idxDown + 2];
+        const lumUp = 0.299 * d[idxUp] + 0.587 * d[idxUp + 1] + 0.114 * d[idxUp + 2];
 
-        // Distance penalty so it favors points closer to where user placed the dot
+        const gx = Math.abs(lumRight - lumLeft);
+        const gy = Math.abs(lumDown - lumUp);
+        const gradMag = Math.sqrt(gx * gx + gy * gy);
+        // Bonus when both horizontal and vertical edges meet (true paper corner vertex)
+        const cornerBonus = Math.min(gx, gy) * 0.65;
+        const totalEdge = gradMag + cornerBonus;
+
         const dist = Math.sqrt((x + startX - pt.x) ** 2 + (y + startY - pt.y) ** 2);
-        const score = g - dist * 1.5;
+        const normDist = (dist / effectiveRadius) * 28;
+        const score = totalEdge - normDist;
 
-        if (score > maxGrad && g > 30) {
-          maxGrad = score;
+        if (score > maxScore && gradMag > 26) {
+          maxScore = score;
           bestX = x + startX;
           bestY = y + startY;
         }
       }
     }
 
-    if (maxGrad > 0) {
+    if (maxScore > 0) {
       return { x: bestX, y: bestY };
     }
   } catch {
@@ -564,18 +591,24 @@ export function rotateCanvas(canvas: HTMLCanvasElement, degrees: number): HTMLCa
 }
 
 /**
- * Applies CamScanner-style Auto-Contrast, Magic Color, B&W, or Original document filters
+ * Automatic Smart Color-Preserving Document Enhancement:
+ * - Automatically lifts brightness (+brightness) and softens harsh lighting contrast (-contrast)
+ * - Estimates local paper background illumination so white paper looks clean white (#FFFFFF) even under shadows
+ * - Anchors dark ink/text so receipt writing stays crisp and legible ("tulisan tetap nyata")
+ * - Preserves full chromaticity so stamps, signatures, logos, and colored ink stay vivid ("jangan hilangkan warna")
  */
 export function applyScanFilter(
   sourceCanvas: HTMLCanvasElement,
-  preset: FilterPreset,
-  brightness = 0, // -100 to 100
-  contrast = 0    // -100 to 100
+  preset: FilterPreset = 'auto-contrast',
+  brightness = 0,
+  contrast = 0
 ): HTMLCanvasElement {
+  const w = sourceCanvas.width;
+  const h = sourceCanvas.height;
   const canvas = document.createElement('canvas');
-  canvas.width = sourceCanvas.width;
-  canvas.height = sourceCanvas.height;
-  const ctx = canvas.getContext('2d');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return sourceCanvas;
 
   ctx.drawImage(sourceCanvas, 0, 0);
@@ -584,75 +617,180 @@ export function applyScanFilter(
     return canvas;
   }
 
-  const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const imgData = ctx.getImageData(0, 0, w, h);
   const d = imgData.data;
 
-  // Factor calculations
+  // Build fast 24x24 local paper illumination grid to remove uneven table/hand shadows
+  const gridW = 24;
+  const gridH = 24;
+  const rawGrid = new Float32Array(gridW * gridH);
+  const cellW = w / gridW;
+  const cellH = h / gridH;
+
+  let globalLumSum = 0;
+  let globalSamples = 0;
+
+  for (let gy = 0; gy < gridH; gy++) {
+    const y0 = Math.floor(gy * cellH);
+    const y1 = Math.min(h, Math.floor((gy + 1) * cellH));
+    const stepY = Math.max(1, Math.floor((y1 - y0) / 8));
+
+    for (let gx = 0; gx < gridW; gx++) {
+      const x0 = Math.floor(gx * cellW);
+      const x1 = Math.min(w, Math.floor((gx + 1) * cellW));
+      const stepX = Math.max(1, Math.floor((x1 - x0) / 8));
+
+      const samples: number[] = [];
+      for (let y = y0; y < y1; y += stepY) {
+        const rowIdx = y * w;
+        for (let x = x0; x < x1; x += stepX) {
+          const idx = (rowIdx + x) * 4;
+          const lum = 0.299 * d[idx] + 0.587 * d[idx + 1] + 0.114 * d[idx + 2];
+          samples.push(lum);
+          globalLumSum += lum;
+          globalSamples++;
+        }
+      }
+
+      if (samples.length > 0) {
+        samples.sort((a, b) => a - b);
+        // 85th percentile represents local paper surface brightness
+        const p85 = samples[Math.min(samples.length - 1, Math.floor(samples.length * 0.85))];
+        rawGrid[gy * gridW + gx] = p85;
+      } else {
+        rawGrid[gy * gridW + gx] = 210;
+      }
+    }
+  }
+
+  const avgGlobalLum = globalSamples > 0 ? globalLumSum / globalSamples : 185;
+  const minPaperRef = Math.max(135, avgGlobalLum * 0.82);
+
+  // Smooth the illumination grid (2-pass 3x3 box blur) so lighting transitions are seamless
+  const smoothGrid = new Float32Array(gridW * gridH);
+  const tempGrid = new Float32Array(gridW * gridH);
+  for (let i = 0; i < rawGrid.length; i++) {
+    tempGrid[i] = Math.max(minPaperRef, rawGrid[i]);
+  }
+
+  for (let pass = 0; pass < 2; pass++) {
+    const src = pass === 0 ? tempGrid : smoothGrid;
+    const dst = pass === 0 ? smoothGrid : tempGrid;
+    for (let gy = 0; gy < gridH; gy++) {
+      for (let gx = 0; gx < gridW; gx++) {
+        let sum = 0;
+        let cnt = 0;
+        for (let dy = -1; dy <= 1; dy++) {
+          const ny = gy + dy;
+          if (ny < 0 || ny >= gridH) continue;
+          for (let dx = -1; dx <= 1; dx++) {
+            const nx = gx + dx;
+            if (nx < 0 || nx >= gridW) continue;
+            sum += src[ny * gridW + nx];
+            cnt++;
+          }
+        }
+        dst[gy * gridW + gx] = sum / cnt;
+      }
+    }
+  }
+  const bgGrid = tempGrid;
+
   const bOffset = (brightness / 100) * 80;
   const cFactor = (contrast + 100) / 100;
 
-  for (let i = 0; i < d.length; i += 4) {
-    let r = d[i];
-    let g = d[i + 1];
-    let b = d[i + 2];
+  for (let y = 0; y < h; y++) {
+    const gyPos = (y / h) * (gridH - 1);
+    const gy0 = Math.floor(gyPos);
+    const gy1 = Math.min(gridH - 1, gy0 + 1);
+    const fy = gyPos - gy0;
+    const rowOffset = y * w;
 
-    if (preset === 'auto-contrast') {
-      // CamScanner Document Filter: Whitens paper, crisps ink
-      const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-      let factor = 1.0;
-      if (lum > 115) {
-        // Smoothly boost paper to crisp white
-        factor = 1.0 + ((lum - 115) / 140) * 0.4;
-      } else {
-        // Crisp ink slightly
-        factor = 0.85 + (lum / 115) * 0.15;
+    for (let x = 0; x < w; x++) {
+      const gxPos = (x / w) * (gridW - 1);
+      const gx0 = Math.floor(gxPos);
+      const gx1 = Math.min(gridW - 1, gx0 + 1);
+      const fx = gxPos - gx0;
+
+      // Bilinearly interpolated local paper brightness
+      const topBg = bgGrid[gy0 * gridW + gx0] * (1 - fx) + bgGrid[gy0 * gridW + gx1] * fx;
+      const botBg = bgGrid[gy1 * gridW + gx0] * (1 - fx) + bgGrid[gy1 * gridW + gx1] * fx;
+      const localPaperLum = topBg * (1 - fy) + botBg * fy;
+
+      const i = (rowOffset + x) * 4;
+      let r = d[i];
+      let g = d[i + 1];
+      let b = d[i + 2];
+
+      if (preset === 'auto-contrast' || preset === 'magic-color') {
+        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        const maxC = Math.max(r, g, b);
+        const minC = Math.min(r, g, b);
+        const chroma = maxC - minC;
+        const sat = maxC > 0 ? chroma / maxC : 0;
+
+        // Chromatic offsets from luminance (preserves exact RGB hue & color)
+        const dr = r - lum;
+        const dg = g - lum;
+        const db = b - lum;
+
+        // Normalized luminance relative to local paper background (0 = black ink, 1 = paper white)
+        const whitePoint = Math.max(135, localPaperLum * 0.95);
+        const normLum = Math.min(1.0, lum / whitePoint);
+
+        let targetLum: number;
+        if (normLum >= 0.78) {
+          // Paper background zone: lift brightness to crisp white (246..255) with soft transition
+          const t = (normLum - 0.78) / 0.22;
+          targetLum = 236 + t * 19;
+        } else if (normLum >= 0.44) {
+          // Midtone & shadow zone: raise brightness & lower harsh contrast so shadows fade into bright paper
+          const t = (normLum - 0.44) / 0.34;
+          // Softened gamma curve (lifts midtones smoothly)
+          const softT = Math.pow(t, 0.78);
+          targetLum = 92 + softT * 144;
+        } else {
+          // Dark ink / text zone ("tulisan tetap nyata"): keep text solid, dark, and clearly legible
+          const t = normLum / 0.44;
+          targetLum = Math.pow(t, 1.08) * 92;
+        }
+
+        // Preserve color ("jangan hilangkan warna, warna tetap terlihat warna"):
+        // - If pixel is neutral paper in the bright zone (low saturation), reduce warm indoor yellow cast so paper looks pure white
+        // - If pixel has color (stamps, signatures, logos, colored text/paper), keep and gently enrich its natural color
+        let chromaScale = 1.0;
+        if (normLum >= 0.78 && sat < 0.14) {
+          // Neutralize yellowish/grayish cast on white paper
+          chromaScale = 0.25 + (sat / 0.14) * 0.65;
+        } else if (sat >= 0.12) {
+          // Keep true colors vibrant against the brightened paper
+          chromaScale = 1.15;
+        } else {
+          chromaScale = 0.95;
+        }
+
+        r = targetLum + dr * chromaScale;
+        g = targetLum + dg * chromaScale;
+        b = targetLum + db * chromaScale;
+      } else if (preset === 'bw') {
+        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        const v = lum > localPaperLum * 0.68 ? 255 : 25;
+        r = v;
+        g = v;
+        b = v;
       }
 
-      r = Math.min(255, Math.max(0, r * factor));
-      g = Math.min(255, Math.max(0, g * factor));
-      b = Math.min(255, Math.max(0, b * factor));
-    } else if (preset === 'magic-color') {
-      // Color Document Filter: Keeps ink stamps (blue/red/green) while whitening paper
-      const maxC = Math.max(r, g, b);
-      const minC = Math.min(r, g, b);
-      const sat = maxC > 0 ? (maxC - minC) / maxC : 0;
-
-      if (sat < 0.15 && minC > 110) {
-        // Neutral background paper -> whiten
-        r = Math.min(255, r * 1.25);
-        g = Math.min(255, g * 1.25);
-        b = Math.min(255, b * 1.25);
-      } else if (sat >= 0.15) {
-        // Colorful stamp / logo -> boost color saturation
-        r = Math.min(255, r * 1.15);
-        g = Math.min(255, g * 1.15);
-        b = Math.min(255, b * 1.15);
-      } else {
-        // Text ink -> deepen
-        r = r * 0.9;
-        g = g * 0.9;
-        b = b * 0.9;
+      if (brightness !== 0 || contrast !== 0) {
+        r = (r - 128) * cFactor + 128 + bOffset;
+        g = (g - 128) * cFactor + 128 + bOffset;
+        b = (b - 128) * cFactor + 128 + bOffset;
       }
-    } else if (preset === 'bw') {
-      // High contrast B&W Document
-      const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-      const v = lum > 130 ? 255 : 20;
-      r = v;
-      g = v;
-      b = v;
-    }
 
-    // Apply manual brightness & contrast adjustments
-    if (brightness !== 0 || contrast !== 0) {
-      r = (r - 128) * cFactor + 128 + bOffset;
-      g = (g - 128) * cFactor + 128 + bOffset;
-      b = (b - 128) * cFactor + 128 + bOffset;
+      d[i] = Math.min(255, Math.max(0, Math.round(r)));
+      d[i + 1] = Math.min(255, Math.max(0, Math.round(g)));
+      d[i + 2] = Math.min(255, Math.max(0, Math.round(b)));
+      d[i + 3] = 255;
     }
-
-    d[i] = Math.min(255, Math.max(0, Math.round(r)));
-    d[i + 1] = Math.min(255, Math.max(0, Math.round(g)));
-    d[i + 2] = Math.min(255, Math.max(0, Math.round(b)));
-    d[i + 3] = 255; // Always guarantee full opacity
   }
 
   ctx.putImageData(imgData, 0, 0);

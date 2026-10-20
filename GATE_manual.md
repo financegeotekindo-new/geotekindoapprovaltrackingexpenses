@@ -1,7 +1,7 @@
 # GATE — Petty Cash Management System
 
 > **Dokumen Panduan Lengkap** — untuk handover antar AI dan referensi user.
-> **Versi:** v3.15.1 (Oktober 2026)
+> **Versi:** v3.15.5 (Oktober 2026)
 > **Repo:** `financegeotekindo-new/GATE`
 
 ---
@@ -27,6 +27,9 @@
 17. [v3.14.0 — Persistent Session & Deployment](#17-v3140--persistent-session--deployment)
 18. [v3.15.0 — Audit UI/UX User-Centric & Penataan Kepadatan Tombol](#18-v3150--audit-uiux-user-centric--penataan-kepadatan-tombol)
 19. [v3.15.1 — Tambah & Susulkan Lampiran Nota di Edit Transaksi (Mobile & Lintas Status)](#19-v3151--tambah--susulkan-lampiran-nota-di-edit-transaksi-mobile--lintas-status)
+20. [v3.15.2 — Perbaikan Intent Mobile: Scan Kamera vs Pilih File](#20-v3152--perbaikan-intent-mobile-scan-kamera-vs-pilih-file)
+21. [v3.15.3 — Simplifikasi Scan Kamera: FairScan Magnetic Snap & Auto White Paper True Color](#21-v3153--simplifikasi-scan-kamera-fairscan-magnetic-snap--auto-white-paper-true-color)
+22. [v3.15.4 & v3.15.5 — Percepatan Akses Mobile & Perbaikan Hang Splash Screen "Memverifikasi Akun..."](#22-v3154--v3155--percepatan-akses-mobile--perbaikan-hang-splash-screen-memverifikasi-akun)
 
 ---
 
@@ -541,7 +544,7 @@ Setiap transaksi pengeluaran (`flow: 'OUT'`) yang memiliki PPN, PPh, atau Bank C
 
 ### 11.1 Alur Upload (Input Baru & Edit Transaksi)
 
-1. User pilih file (`Upload File / Foto`) atau gunakan `Scan Kamera` di form **Input Transaksi** maupun di modal **Edit Transaksi** (`EditTransactionModal.tsx`).
+1. User menekan **`Scan Kamera`** (langsung membuka App Kamera HP via `accept="image/*" capture="environment"`, lalu masuk ke `ReceiptScannerModal` dengan fitur **4-Dot FairScan Magnetic Snap** aktif dan pemrosesan otomatis **Kertas Putih + Teks Nyata + Warna Asli + Auto PDF**) atau menekan **`Pilih File`** (langsung membuka File Manager dokumen tanpa memicu akses App Kamera) di form **Input Transaksi**, modal **Edit Transaksi** (`EditTransactionModal.tsx`), maupun **Detail Transaksi**.
 2. Frontend me-rename file sesuai nomor voucher standar (`{cleanVoucher}_NOTA.pdf`) dan menyimpan salinan lokal di IndexedDB (`saveAttachmentLocal`).
 3. Frontend convert file ke base64 dan kirim ke webhook via `upload_attachment` action (`uploadAttachmentsForTransaction`).
 4. Webhook decode base64, simpan ke Google Drive, dan return `fileId` + `fileUrl`.
@@ -760,6 +763,10 @@ Untuk changelog lengkap, lihat file **[CHANGELOG.md](./CHANGELOG.md)** di repo.
 
 | Versi | Tanggal | Perubahan Utama |
 |---|---|---|
+| **v3.15.5** | Okt 2026 | **Restorasi Penuh GateSplashScreen Tanpa Bug Hang**: mengaktifkan kembali *splash screen* kebanggaan GATE (`isGateOpening = true`, durasi animasi *shining beam* `1.8s` + *fade-out* `350ms`, teks `"Memverifikasi Akun..."`) saat *startup* & *login*, dengan penguncian `onFinishRef = useRef(onFinish)` sehingga *re-render* latar belakang `App.tsx` tidak pernah me-reset progres dan layar selalu selesai mulus dalam 1,8 detik. Lihat [Section 22](#22-v3154--v3155--percepatan-akses-mobile--perbaikan-hang-splash-screen-memverifikasi-akun). |
+| **v3.15.4** | Okt 2026 | **Percepatan Akses Mobile & Perbaikan Hang "Memverifikasi Akun..."**: memperbaiki *bug* reset `useEffect` di `GateSplashScreen.tsx`; memangkas ukuran `logoData.ts` + `public/logogate.png` sebesar **>5,1 MB (90%+)**; menunda *auto-sync* 4 tab Google Sheet hingga sesudah login agar tidak menyumbat antrean Apps Script saat proses masuk; menambahkan *timeout* `AbortController` 6,5 detik pada login & 2–2,5 detik pada Firestore. Lihat [Section 22](#22-v3154--v3155--percepatan-akses-mobile--perbaikan-hang-splash-screen-memverifikasi-akun). |
+| **v3.15.3** | Okt 2026 | **Simplifikasi Scan Kamera (FairScan Magnetic Snap + Auto White Paper & True Color)**: penghapusan tahap manual pilih kontras/slider; begitu 4 titik sudut selesai disesuaikan (dengan *live magnetic corner snapping* & *2.5x Loupe*), sistem otomatis menaikkan *brightness*, melunakkan kontras bayangan sehingga kertas putih terlihat putih bersih, tulisan tetap nyata, dan warna asli (stempel/logo/tanda tangan) tetap terlihat warna, lalu langsung menghasilkan PDF. Lihat [Section 21](#21-v3153--simplifikasi-scan-kamera-fairscan-magnetic-snap--auto-white-paper-true-color). |
+| **v3.15.2** | Okt 2026 | **Perbaikan Intent Mobile (`Scan Kamera` vs `Pilih File`)**: tombol **Scan Kamera** kini menggunakan `accept="image/*" capture="environment"` yang langsung meluncurkan **App Kamera HP** pada ketukan pertama lalu memuat foto ke `ReceiptScannerModal`; tombol **Pilih File** dihapus dari wildcard `image/*` agar langsung membuka **File Manager** tanpa memunculkan prompt akses App Kamera. Lihat [Section 20](#20-v3152--perbaikan-intent-mobile-scan-kamera-vs-pilih-file). |
 | **v3.15.1** | Okt 2026 | **Tambah & Susulkan Lampiran Nota di Edit Transaksi (Mobile & Lintas Status)**: fitur **Upload File / Foto**, **Scan Kamera**, dan **Link Google Drive** langsung di dalam `EditTransactionModal.tsx`; tombol **Edit** & pintasan **Upload / Scan File** tersedia untuk semua status (`PENDING_SM`, `PENDING_PM`, `APPROVED`) di Mobile & Desktop; menambah/mengganti lampiran tanpa mengubah nominal uang **tidak mereset** status persetujuan (`PENDING_PM` / `APPROVED` tetap aman). Lihat [Section 19](#19-v3151--tambah--susulkan-lampiran-nota-di-edit-transaksi-mobile--lintas-status). |
 | **v3.15.0** | Okt 2026 | **Audit UI/UX User-Centric & Penataan Kepadatan Tombol**: form input transaksi difokuskan ke 5 kolom inti + accordion pajak opsional; konsolidasi tombol di Header, Sidebar Footer, Kartu Proyek, Daftar Transaksi, Antrian Persetujuan, dan Pengaturan Admin. Lihat [Section 18](#18-v3150--audit-uiux-user-centric--penataan-kepadatan-tombol). |
 | **v3.14.9** | Okt 2026 | **Dashboard Zero-Flicker Architecture**: state transaksi diinisialisasi langsung dari cache lokal (`getTransactions()`), single-flight sync ke Google Sheet saat muat awal, penghapusan polling 12 detik yang menyebabkan angka melompat. |
@@ -888,6 +895,68 @@ Sebelumnya, pengguna di perangkat **Mobile** (maupun Desktop) tidak dapat menamb
      - Jika nominal finansial (`paidIdr`, `receivedIdr`, `ppnAmt`, `whtAmt`, `bankCharge`) diubah pada transaksi yang sudah lewat tahap awal, status otomatis direset ke `PENDING_SM` agar diverifikasi ulang.
 3. **Sinkronisasi Otomatis ke Google Drive & Sheets**:
    - Saat menekan **Simpan Perubahan**, file baru disimpan ke cache lokal IndexedDB dan langsung diunggah ke Google Drive via action webhook `upload_attachment` (`uploadAttachmentsForTransaction`), lalu URL Drive diperbarui ke kolom `ATTACHMENT_URLS` & `ATTACHMENT_IDS` pada baris induk dan baris anak pajak (`_VAT`, `_WHT`, `_BC`).
+
+---
+
+## 20. v3.15.2 — Perbaikan Intent Mobile: Scan Kamera vs Pilih File
+
+### 20.1 Penyebab Masalah di Perangkat Mobile (Android & iOS)
+1. **Mengapa `Pilih File` memunculkan akses App Kamera?**
+   - Pada versi sebelumnya, input `Pilih File` menggunakan `accept="image/*,application/pdf"`.
+   - Di Android Chrome/WebView (`SelectFileDialog.java`), pencampuran `image/*` dan `application/pdf` dalam satu elemen `<input type="file">` membuat browser gagal menggunakan *Photo Picker* dan beralih ke *Intent Chooser* lama yang secara otomatis menyuntikkan intent `MediaStore.ACTION_IMAGE_CAPTURE` (sehingga memunculkan permintaan izin akses Kamera / opsi App Kamera).
+2. **Mengapa `Scan Kamera` malah membuka Galeri, bukan App Kamera?**
+   - Pada versi sebelumnya, input di dalam `ReceiptScannerModal.tsx` hanya menggunakan `<input type="file" accept="image/*" />` **tanpa** atribut `capture="environment"`.
+   - Di Android 13+ dan iOS, `<input type="file" accept="image/*" />` tanpa `capture` selalu diarahkan ke **Photo Picker / Galeri Foto** (`ACTION_PICK_IMAGES`), bukan ke aplikasi Kamera.
+
+### 20.2 Solusi di v3.15.2
+1. **Tombol `Scan Kamera` (`accept="image/*" capture="environment"`)**:
+   - Menekan tombol **Scan Kamera** di **Input Transaksi Baru** (`App.tsx`), **Edit Transaksi** (`EditTransactionModal.tsx`), **Detail Transaksi** (`AttachmentPreviewSection`), maupun di dalam **Receipt Scanner Studio** (`ReceiptScannerModal.tsx`) kini langsung memicu `<input type="file" accept="image/*" capture="environment" />`.
+   - Sistem operasi ponsel langsung membuka **App Kamera belakang**. Setelah foto diambil, file otomatis diteruskan melalui prop `initialFile` ke `ReceiptScannerModal` untuk perataan 4 sudut (*Auto Deskew*), *Auto Contrast*, dan konversi *Auto PDF*.
+2. **Tombol `Pilih File` (Tanpa Wildcard `image/*`)**:
+   - Menggunakan `accept="application/pdf,.pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/plain,text/csv"`.
+   - Karena tidak mengandung wildcard `image/*` dan tanpa atribut `capture`, Android & iOS langsung membuka **File Manager / Dokumen** tanpa pernah meminta izin kamera atau menampilkan opsi App Kamera.
+
+---
+
+## 21. v3.15.3 — Simplifikasi Scan Kamera: FairScan Magnetic Snap & Auto White Paper True Color
+
+### 21.1 Alur Cepat Tanpa Tahap Manual Kontras
+- Sebelumnya, `ReceiptScannerModal.tsx` mengharuskan pengguna melewati 3 tahap (*1. Deskew 4-Dot → 2. Pilih Kontras/Brightness Manual → 3. Auto PDF*).
+- Mulai **v3.15.3**, tahap manual pemilihan filter/kontras dihapus dan diotomatiskan sepenuhnya:
+  1. **Tahap 1 — Sesuaikan 4 Sudut (`Magnetic Snap` Aktif)**:
+     - Saat foto kamera dimuat, `autoDetectReceiptQuad` mendeteksi 4 sudut nota dan langsung menguncinya ke tepi kertas menggunakan `snapPointToEdge`.
+     - Saat pengguna menggeser salah satu dari 4 titik sudut, **Live FairScan Magnetic Corner Snapping** secara aktif menarik titik ke sudut/tepi kertas terdekat (dengan indikator **`🧲 SNAP`** hijau pada kaca pembesar *2.5x Loupe*).
+  2. **Otomatisasi Pasca 4-Dot (1-Klik)**:
+     - Pengguna dapat langsung menekan **`Proses & Langsung Lampirkan PDF →`** (1-klik selesai dan kembali ke form) atau **`Preview PDF`** untuk melihat hasil dokumen PDF terlebih dahulu.
+
+### 21.2 Algoritma Otomatis: Kertas Putih, Tulisan Nyata, Warna Tetap Terlihat Warna
+- Fungsi `applyScanFilter` di `src/utils/imageScanner.ts` menggunakan **24×24 Local Paper Illumination Grid** (estimasi pencahayaan kertas lokal dengan *box-blur smoothing* 2-pass):
+  - **Naik Brightness & Turunkan Kontras Bayangan**: Bayangan tangan/meja atau pencahayaan ruangan yang tidak merata pada kertas diangkat secara halus (*softened midtone gamma curve*) tanpa *clipping* kasar.
+  - **Kertas Putih Terlihat Putih**: Area kertas (`normLum >= 0.78`) dinormalisasi menuju putih bersih (`236..255`) dan *color cast* kuning/abu-abu lampu ruangan dinetralkan.
+  - **Tulisan Tetap Nyata**: Area tinta/tulisan (`normLum < 0.44`) dipertahankan kepekatannya agar huruf struk thermal maupun tulisan pulpen tetap tajam dan jelas terbaca.
+  - **Warna Tetap Terlihat Warna**: Komponen kromatisitas RGB (`dr = r - lum`, `dg = g - lum`, `db = b - lum`) dipertahankan sepenuhnya dengan penguatan saturasi halus (`1.15x` pada area berwarna), sehingga cap stempel basah, tanda tangan biru, dan logo berwarna tetap tampil hidup di atas kertas putih.
+
+---
+
+## 22. v3.15.4 & v3.15.5 — Percepatan Akses Mobile & Perbaikan Hang Splash Screen "Memverifikasi Akun..."
+
+### 22.1 Akar Masalah Hang di Perangkat Mobile
+1. **Loop Reset pada `GateSplashScreen.tsx` (`"Memverifikasi Akun..."`)**:
+   - Komponen `GateSplashScreen.tsx` menampilkan teks `"Memverifikasi Akun..."` dan sebelumnya memasukkan prop `onFinish` ke dalam *dependency array* `useEffect([minDurationMs, onFinish])`.
+   - Karena `App.tsx` melewatkan fungsi *inline* `onFinish={() => setIsGateOpening(false)}`, setiap kali `App.tsx` mengalami *re-render* saat *startup* (dipicu oleh pembacaan *cloud workspace*, sinkronisasi proyek, transaksi, dll.), `useEffect` di `GateSplashScreen` terus-menerus membatalkan interval dan mengulang timer dari `0%`.
+2. **Beban Unduhan Awal ~5,7 MB (`logoData.ts` + `public/logogate.png`) Tanpa Cache**:
+   - File `src/constants/logoData.ts` menyimpan string Base64 mentah sebesar **3,45 MB** dan favicon `public/logogate.png` sebesar **2,23 MB**, ditambah skrip di `index.html` yang menghapus `CacheStorage` di setiap kunjungan. Pada jaringan seluler, peramban harus mengunduh ulang hampir 6 MB aset gambar di setiap pembukaan halaman.
+3. **Antrean Ganda ke Google Apps Script Saat Login**:
+   - Sebelum pengguna masuk, `App.tsx` dan `LoginPage.tsx` langsung menjalankan `autoSyncAllConnectedSheetData()` (4 request paralel ke Google Sheets/Webhook), sehingga saat pengguna menekan tombol **Masuk**, request `login` tertahan di belakang antrean pembacaan sheet.
+4. **URL Akses AI Studio di Perangkat Mobile (`ais-dev` vs `ais-pre`)**:
+   - Jika membuka tautan internal `https://ais-dev-...run.app` di ponsel, proxy Google AI Studio juga melakukan verifikasi akun sesi developer yang sering tertahan oleh pemblokiran *third-party cookie* di Safari/Chrome HP. Untuk akses di ponsel, gunakan **Shared App URL (`https://ais-pre-...run.app`)** atau deploy langsung ke Cloud Run / Vercel.
+
+### 22.2 Solusi di v3.15.4 & v3.15.5
+- **Splash Screen Orisinal Tetap Aktif & Bebas Hang (`isGateOpening = true` + `onFinishRef`)**:
+  - Desain **GateSplashScreen** (`"Memverifikasi Akun..."`, animasi *shining light beam* `1.8s`, *ambient glow orbs*, dan *fade-out* `350ms`) tetap ditampilkan dengan utuh saat pertama kali membuka aplikasi maupun sesudah login.
+  - Callback `onFinish` kini disimpan di dalam `useRef(onFinish)` (bukan di *dependency array* timer `useEffect`) ditambah *failsafe timer* (`minDurationMs + 600ms`), sehingga *re-render* `App.tsx` tidak pernah lagi me-*reset* progres dan splash screen dijamin selesai tepat waktu (**1,8 detik**).
+- **Pemangkasan >5,1 MB Aset Logo**: `src/constants/logoData.ts` dikompresi dari **3,45 MB → 399 KB** dan `public/logogate.png` dari **2,23 MB → 173 KB** dengan tetap mempertahankan kualitas visual logo asli.
+- **Penundaan Auto-Sync Pra-Login & Fast Timeout**: Sinkronisasi 4 sheet hanya dijalankan setelah pengguna terautentikasi (`currentUser !== null`), dan proses login dilengkapi `AbortController` timeout **6,5 detik** (serta **2–2,5 detik** untuk Firestore) agar tidak pernah menggantung di jaringan seluler.
 
 ---
 

@@ -372,6 +372,7 @@ export default function App() {
     previewUrl?: string;
   }[]>([]);
   const [showScannerModal, setShowScannerModal] = useState(false);
+  const [scannerInitialFile, setScannerInitialFile] = useState<File | null>(null);
   const [previewPdfModalUrl, setPreviewPdfModalUrl] = useState<string | null>(null);
   const [isSubmittingForm, setIsSubmittingForm] = useState(false);
 
@@ -601,12 +602,14 @@ export default function App() {
           displayName: 'Google Workspace Geotekindo'
         });
       }
-      // Auto-sync ALL connected Google Sheet data (Cash on Hand, Projects, Users, Transactions)
-      autoSyncAllConnectedSheetData({
-        token: cloudSession?.token,
-        sheetId: CONTAINER_SPREADSHEET_ID,
-        silent: true
-      }).catch(e => console.warn('Background all sheets auto-sync notice:', e));
+      // Auto-sync connected Google Sheet data only if user is already logged in
+      if (localStorage.getItem('gate_active_user_v1')) {
+        autoSyncAllConnectedSheetData({
+          token: cloudSession?.token,
+          sheetId: CONTAINER_SPREADSHEET_ID,
+          silent: true
+        }).catch(e => console.warn('Background all sheets auto-sync notice:', e));
+      }
     }).catch(e => console.warn('Cloud workspace fetch notice:', e));
 
     // 3. Test & Connect to Cloud Firestore
@@ -634,12 +637,14 @@ export default function App() {
             displayName: 'Google Workspace Geotekindo'
           });
         }
-        // Auto-refresh ALL connected Google Sheet data on workspace update
-        autoSyncAllConnectedSheetData({
-          token: cloudSession.token,
-          sheetId: CONTAINER_SPREADSHEET_ID,
-          silent: true
-        }).catch(e => console.warn('Workspace all sheets sync notice:', e));
+        // Auto-refresh connected Google Sheet data on workspace update only when logged in
+        if (localStorage.getItem('gate_active_user_v1')) {
+          autoSyncAllConnectedSheetData({
+            token: cloudSession.token,
+            sheetId: CONTAINER_SPREADSHEET_ID,
+            silent: true
+          }).catch(e => console.warn('Workspace all sheets sync notice:', e));
+        }
       } else {
         // Disconnected by Super Admin
         setWebhookUrlState(null);
@@ -688,10 +693,10 @@ export default function App() {
     };
   }, []);
 
-  // Guaranteed Auto-Sync for ALL connected Google Sheet data (Cash on Hand, Projects, Users, Transactions):
-  // Works seamlessly on Mount for ANY device (Phone, Tablet, Laptop, New Browser, Incognito):
+  // Guaranteed Auto-Sync for ALL connected Google Sheet data once authenticated
   const [hasInitialSheetSync, setHasInitialSheetSync] = useState(false);
   useEffect(() => {
+    if (!currentUser) return;
     if (!hasInitialSheetSync) {
       setHasInitialSheetSync(true);
       autoSyncAllConnectedSheetData({
@@ -702,7 +707,7 @@ export default function App() {
         console.warn('Initial background all-sheet auto-sync notice:', err);
       });
     }
-  }, [googleToken, hasInitialSheetSync, sheetIdInput]);
+  }, [currentUser, googleToken, hasInitialSheetSync, sheetIdInput]);
 
   // Synchronize state when custom broadcast events are received:
   useEffect(() => {
@@ -2469,12 +2474,13 @@ export default function App() {
               </p>
             </div>
             <div className="flex items-center justify-center gap-2 flex-wrap">
-              <label className="px-4 py-2 bg-[#0F9E8E] hover:bg-[#0C8678] text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-xs transition cursor-pointer">
-                <Paperclip className="w-4 h-4" />
-                <span>Pilih &amp; Lampirkan Nota</span>
+              <label className="px-4 py-2 bg-[#00204A] hover:bg-[#002B7F] text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-xs transition cursor-pointer">
+                <Camera className="w-4 h-4 text-teal-300" />
+                <span>Scan Kamera</span>
                 <input
                   type="file"
-                  accept="image/*,application/pdf"
+                  accept="image/*"
+                  capture="environment"
                   className="hidden"
                   onChange={async e => {
                     const file = e.target.files?.[0];
@@ -2485,7 +2491,39 @@ export default function App() {
                           txId: tx.txId,
                           voucherNo: tx.voucherNo,
                           fileName: file.name,
-                          mimeType: file.type || (file.name.endsWith('.pdf') ? 'application/pdf' : 'image/jpeg'),
+                          mimeType: file.type || 'image/jpeg',
+                          size: file.size,
+                          dataUrl,
+                          blob: file,
+                          updatedAt: Date.now()
+                        });
+                        updateTransactionAttachment(tx.txId, '', file.name);
+                        showToast(`Foto kamera ${file.name} berhasil dilampirkan!`, 'ok');
+                      } catch (uploadErr) {
+                        showToast('Gagal memproses foto kamera', 'err');
+                      }
+                    }
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+              <label className="px-4 py-2 bg-[#0F9E8E] hover:bg-[#0C8678] text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-xs transition cursor-pointer">
+                <Paperclip className="w-4 h-4" />
+                <span>Pilih File</span>
+                <input
+                  type="file"
+                  accept="application/pdf,.pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/plain,text/csv"
+                  className="hidden"
+                  onChange={async e => {
+                    const file = e.target.files?.[0];
+                    if (file) {
+                      try {
+                        const dataUrl = await blobToDataUrl(file);
+                        await saveStoredAttachment({
+                          txId: tx.txId,
+                          voucherNo: tx.voucherNo,
+                          fileName: file.name,
+                          mimeType: file.type || (file.name.endsWith('.pdf') ? 'application/pdf' : 'application/octet-stream'),
                           size: file.size,
                           dataUrl,
                           blob: file,
@@ -2497,6 +2535,7 @@ export default function App() {
                         showToast('Gagal memproses file nota', 'err');
                       }
                     }
+                    e.target.value = '';
                   }}
                 />
               </label>
@@ -3597,23 +3636,38 @@ export default function App() {
                       </div>
 
                       <div className="flex items-center gap-2">
+                        <input
+                          type="file"
+                          id="notaCameraCapture"
+                          accept="image/*"
+                          capture="environment"
+                          className="hidden"
+                          onChange={e => {
+                            const file = e.target.files?.[0];
+                            if (file) {
+                              setScannerInitialFile(file);
+                              setShowScannerModal(true);
+                            }
+                            e.target.value = '';
+                          }}
+                        />
                         <button
                           type="button"
-                          onClick={() => setShowScannerModal(true)}
+                          onClick={() => document.getElementById('notaCameraCapture')?.click()}
                           className="flex-1 sm:flex-initial px-3.5 py-2 rounded-lg bg-[#00204A] hover:bg-[#002B7F] text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition shadow-xs"
                         >
                           <Camera className="w-3.5 h-3.5 text-teal-400" />
-                          <span>Scan Nota</span>
+                          <span>Scan Kamera</span>
                         </button>
 
                         <input
                           type="file"
                           id="notaUploadManual"
                           multiple
-                          accept="image/*,application/pdf"
+                          accept="application/pdf,.pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/plain,text/csv"
                           className="hidden"
                           onChange={e => {
-                            if (e.target.files) {
+                            if (e.target.files && e.target.files.length > 0) {
                               const newFiles = Array.from(e.target.files).map(f => ({
                                 name: f.name,
                                 size: `${(f.size / 1024).toFixed(0)} KB`,
@@ -3622,6 +3676,7 @@ export default function App() {
                               }));
                               setFormFiles(prev => [...prev, ...newFiles]);
                               showToast(`${newFiles.length} file dilampirkan`, 'ok');
+                              e.target.value = '';
                             }
                           }}
                         />
@@ -6426,9 +6481,14 @@ export default function App() {
       {/* RECEIPT SCANNER & AUTO PDF STUDIO MODAL */}
       <ReceiptScannerModal
         isOpen={showScannerModal}
-        onClose={() => setShowScannerModal(false)}
+        initialFile={scannerInitialFile}
+        onClose={() => {
+          setShowScannerModal(false);
+          setScannerInitialFile(null);
+        }}
         onAttachFile={attached => {
           setFormFiles(prev => [...prev, attached]);
+          setScannerInitialFile(null);
           showToast(`File ${attached.name} (${attached.size}) berhasil dilampirkan!`, 'ok');
         }}
         transactionContext={{

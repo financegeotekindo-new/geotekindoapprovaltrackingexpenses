@@ -8,7 +8,6 @@ import { verifyUserPasswordViaWebhook, changePasswordViaWebhook } from '../servi
 import { storeLocalSession } from '../services/sessionService';
 import { getWebhookUrl, saveWebhookUrl, saveWebhookAuthKey } from '../services/autoSyncService';
 import { subscribeToSharedWorkspace, fetchSharedWorkspaceFromCloud } from '../services/firestoreService';
-import { autoSyncAllConnectedSheetData } from '../services/unifiedSheetSyncService';
 import { resetAllLocalCacheAndReload } from '../config/webhookConfig';
 
 interface LoginPageProps {
@@ -23,9 +22,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, webhookUrl
 
   useEffect(() => {
     let isMounted = true;
-
-    // Background warm-up & auto-sync of connected sheet data
-    autoSyncAllConnectedSheetData({ silent: true }).catch(() => {});
 
     if (webhookUrl && webhookUrl.trim().length > 0) {
       setHasWebhook(true);

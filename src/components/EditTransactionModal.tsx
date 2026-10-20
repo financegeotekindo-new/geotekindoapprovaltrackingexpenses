@@ -56,8 +56,10 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
   const [showDriveLinkInput, setShowDriveLinkInput] = useState(false);
   const [newFiles, setNewFiles] = useState<EditAttachedFile[]>([]);
   const [showScannerModal, setShowScannerModal] = useState(false);
+  const [scannerInitialFile, setScannerInitialFile] = useState<File | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
 
   // Mother transaction nominal in db tab is ALWAYS the DPP (Dasar Pengenaan Pajak)!
   // For OUT transactions, tx.paidIdr represents DPP. For IN transactions, tx.receivedIdr.
@@ -115,6 +117,15 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
       setNewFiles(prev => [...prev, ...selected]);
       e.target.value = '';
     }
+  };
+
+  const handleCameraCapture = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      setScannerInitialFile(file);
+      setShowScannerModal(true);
+    }
+    e.target.value = '';
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -255,11 +266,19 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                 </div>
               )}
 
-              {/* Action Buttons: Scan Kamera, Pilih File/Foto HP, Link Drive */}
+              {/* Action Buttons: Scan Kamera (Direct Camera App), Pilih File (Direct File Manager), Link Drive */}
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                <input
+                  ref={cameraInputRef}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  className="hidden"
+                  onChange={handleCameraCapture}
+                />
                 <button
                   type="button"
-                  onClick={() => setShowScannerModal(true)}
+                  onClick={() => cameraInputRef.current?.click()}
                   className="px-3 py-2.5 rounded-xl bg-[#00204A] hover:bg-[#002B7F] text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition shadow-2xs"
                 >
                   <Camera className="w-3.5 h-3.5 text-teal-300 flex-shrink-0" />
@@ -270,7 +289,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                   ref={fileInputRef}
                   type="file"
                   multiple
-                  accept="image/*,application/pdf"
+                  accept="application/pdf,.pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/plain,text/csv"
                   className="hidden"
                   onChange={handleFileChange}
                 />
@@ -280,7 +299,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                   className="px-3 py-2.5 rounded-xl bg-[#0F9E8E] hover:bg-[#0C8678] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition shadow-2xs"
                 >
                   <Paperclip className="w-3.5 h-3.5 flex-shrink-0" />
-                  <span>Pilih File / Foto</span>
+                  <span>Pilih File</span>
                 </button>
 
                 <button
@@ -644,9 +663,14 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
       {/* Camera / Receipt Scanner Modal for Edit Transaction */}
       <ReceiptScannerModal
         isOpen={showScannerModal}
-        onClose={() => setShowScannerModal(false)}
+        initialFile={scannerInitialFile}
+        onClose={() => {
+          setShowScannerModal(false);
+          setScannerInitialFile(null);
+        }}
         onAttachFile={attached => {
           setNewFiles(prev => [...prev, attached]);
+          setScannerInitialFile(null);
         }}
         transactionContext={{
           vendor,

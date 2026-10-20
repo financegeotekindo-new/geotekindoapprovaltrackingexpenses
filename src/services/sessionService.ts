@@ -127,19 +127,24 @@ export function getSessionTokenForWebhook(): string {
 // Webhook transport (pola sama dengan passwordService / autoSyncService)
 // ---------------------------------------------------------------------------
 
-async function postWebhook(payload: Record<string, unknown>): Promise<any | null> {
+async function postWebhook(payload: Record<string, unknown>, timeoutMs = 5000): Promise<any | null> {
   const url = getWebhookUrl();
   if (!url) return null;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ authKey: getWebhookAuthKey(), ...payload })
+      body: JSON.stringify({ authKey: getWebhookAuthKey(), ...payload }),
+      signal: controller.signal
     });
     if (!res.ok) return null;
     return await res.json();
   } catch {
     return null;
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
 
@@ -229,8 +234,11 @@ export async function restoreSessionFromFirestore(): Promise<RestoredSession | n
   try {
     const sessionsRef = collection(db, 'users', encodeURIComponent(rememberedEmail), 'sessions');
     const q = query(sessionsRef, where('isActive', '==', true));
-    const snap = await getDocs(q);
-    if (snap.empty) return null;
+    const snap = await Promise.race([
+      getDocs(q),
+      new Promise<null>(resolve => setTimeout(() => resolve(null), 2500))
+    ]);
+    if (!snap || snap.empty) return null;
 
     // Pilih sesi dengan lastActivity terbaru
     let best: { sessionId: string; token: string; lastActivity: string } | null = null;

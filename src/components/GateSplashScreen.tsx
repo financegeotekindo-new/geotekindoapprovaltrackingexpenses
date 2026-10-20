@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { GATE_LOGO_BASE64 } from '../constants/logoData';
 
 interface GateSplashScreenProps {
@@ -12,9 +12,30 @@ export const GateSplashScreen: React.FC<GateSplashScreenProps> = ({
 }) => {
   const [progress, setProgress] = useState(0);
   const [isFadingOut, setIsFadingOut] = useState(false);
+  const onFinishRef = useRef(onFinish);
+  const finishedRef = useRef(false);
+
+  // Keep latest callback in ref so parent re-renders never reset the splash timer
+  useEffect(() => {
+    onFinishRef.current = onFinish;
+  }, [onFinish]);
 
   useEffect(() => {
     const startTime = Date.now();
+    let fadeTimeout: ReturnType<typeof setTimeout> | null = null;
+
+    const triggerFinish = () => {
+      if (finishedRef.current) return;
+      finishedRef.current = true;
+      setProgress(100);
+      setIsFadingOut(true);
+      fadeTimeout = setTimeout(() => {
+        if (onFinishRef.current) {
+          onFinishRef.current();
+        }
+      }, 350);
+    };
+
     const interval = setInterval(() => {
       const elapsed = Date.now() - startTime;
       const pct = Math.min(100, Math.floor((elapsed / minDurationMs) * 100));
@@ -22,19 +43,26 @@ export const GateSplashScreen: React.FC<GateSplashScreenProps> = ({
 
       if (elapsed >= minDurationMs) {
         clearInterval(interval);
-        setIsFadingOut(true);
-        setTimeout(() => {
-          if (onFinish) onFinish();
-        }, 350);
+        triggerFinish();
       }
     }, 30);
 
-    return () => clearInterval(interval);
-  }, [minDurationMs, onFinish]);
+    // Failsafe so mobile timer throttling never leaves the splash screen stuck
+    const failsafe = setTimeout(() => {
+      clearInterval(interval);
+      triggerFinish();
+    }, minDurationMs + 600);
+
+    return () => {
+      clearInterval(interval);
+      clearTimeout(failsafe);
+      if (fadeTimeout) clearTimeout(fadeTimeout);
+    };
+  }, [minDurationMs]);
 
   return (
     <div
-      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center bg-gradient-to-br from-[#001129] via-[#00204A] to-[#000d20] text-white transition-opacity duration-400 ease-out select-none overflow-hidden ${
+      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center bg-gradient-to-br from-[#001129] via-[#00204A] to-[#000d20] text-white transition-opacity duration-350 ease-out select-none overflow-hidden ${
         isFadingOut ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
     >
@@ -110,3 +138,5 @@ export const GateSplashScreen: React.FC<GateSplashScreenProps> = ({
     </div>
   );
 };
+
+

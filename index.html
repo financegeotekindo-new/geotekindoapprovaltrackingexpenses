@@ -5,23 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#00204A" />
     <meta name="apple-mobile-web-app-title" content="GATE Petty" />
-    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
-    <meta http-equiv="Pragma" content="no-cache" />
-    <meta http-equiv="Expires" content="0" />
     <script>
-      // Automatically unregister all legacy Service Workers to ensure live webpage delivery
+      // Automatically unregister legacy Service Workers
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker.getRegistrations().then(function(registrations) {
           for (var i = 0; i < registrations.length; i++) {
             registrations[i].unregister().catch(function() {});
-          }
-        }).catch(function() {});
-      }
-      // Purge stale CacheStorage (workbox, pwa precache)
-      if ('caches' in window) {
-        caches.keys().then(function(names) {
-          for (var j = 0; j < names.length; j++) {
-            caches.delete(names[j]).catch(function() {});
           }
         }).catch(function() {});
       }

@@ -254,18 +254,23 @@ export async function verifyUserPasswordViaWebhook(
   let { url, authKey } = getWebhookEndpoint();
 
   const attemptLogin = async (targetUrl: string, keyToUse: string): Promise<any> => {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 6500);
     try {
       const passwordHash = await gateHashPassword(normEmail, pass);
       const res = await fetch(targetUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action: 'login', email: normEmail, passwordHash, authKey: keyToUse })
+        body: JSON.stringify({ action: 'login', email: normEmail, passwordHash, authKey: keyToUse }),
+        signal: controller.signal
       });
       if (res.ok) {
         return await res.json();
       }
     } catch (e) {
       console.warn(`[Login] Endpoint unreachable (${targetUrl.slice(0, 45)}...):`, e);
+    } finally {
+      clearTimeout(timeoutId);
     }
     return null;
   };
@@ -277,13 +282,16 @@ export async function verifyUserPasswordViaWebhook(
     data = await attemptLogin(activeUrl, authKey);
   }
 
-  // If primary URL was unreachable, try Firestore and candidate deployments before failing
+  // If primary URL was unreachable, try Firestore (bounded to 2s) and candidate deployments before failing
   if (!data) {
     const candidates: string[] = [];
 
-    // 1. Try Firestore shared workspace configuration
+    // 1. Try Firestore shared workspace configuration (max 2000ms wait)
     try {
-      const cloudSession = await fetchSharedWorkspaceFromCloud();
+      const cloudSession = await Promise.race([
+        fetchSharedWorkspaceFromCloud(),
+        new Promise<null>(resolve => setTimeout(() => resolve(null), 2000))
+      ]);
       if (cloudSession?.webhookUrl) {
         const cleanCloud = sanitizeWebhookUrl(cloudSession.webhookUrl);
         if (cleanCloud && cleanCloud !== activeUrl && !candidates.includes(cleanCloud)) {

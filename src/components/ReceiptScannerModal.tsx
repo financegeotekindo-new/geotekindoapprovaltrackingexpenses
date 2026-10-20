@@ -3,31 +3,24 @@ import {
   Camera,
   Crop,
   RotateCw,
-  Sliders,
   FileText,
   Download,
   CheckCircle,
   X,
   RefreshCw,
   Sparkles,
-  Sun,
-  Eye,
-  Maximize2,
-  AlertCircle,
   FileCheck
 } from 'lucide-react';
 import {
   Quad,
-  Point,
-  FilterPreset,
-  getQuadDimensions,
   warpPerspective,
   autoDetectReceiptQuad,
   snapPointToEdge,
   detectAutoDeskewAngle,
   rotateCanvas,
   applyScanFilter,
-  generateScannedReceiptPdf
+  generateScannedReceiptPdf,
+  distance
 } from '../utils/imageScanner';
 import { formatToDmy, parseSheetDate } from '../utils/formatters';
 
@@ -35,6 +28,7 @@ interface ReceiptScannerModalProps {
   isOpen: boolean;
   onClose: () => void;
   onAttachFile: (file: { name: string; size: string; blob: Blob; previewUrl: string }) => void;
+  initialFile?: File | null;
   transactionContext?: {
     vendor?: string;
     projectCode?: string;
@@ -50,14 +44,15 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
   isOpen,
   onClose,
   onAttachFile,
+  initialFile = null,
   transactionContext = {}
 }) => {
-  // Steps: 'crop' (Deskew with 4 corner dot line) -> 'enhance' (Auto Contrast) -> 'export' (Auto PDF)
-  const [activeStep, setActiveStep] = useState<'crop' | 'enhance' | 'export'>('crop');
+  // Streamlined 2-Step Workflow:
+  // 'crop' (4-Dot FairScan Magnetic Corner Snapping) -> 'export' (Auto Color-Preserving Enhancement + Auto PDF)
+  const [activeStep, setActiveStep] = useState<'crop' | 'export'>('crop');
 
   // Images state
   const [rawImageCanvas, setRawImageCanvas] = useState<HTMLCanvasElement | null>(null);
-  const [warpedCanvas, setWarpedCanvas] = useState<HTMLCanvasElement | null>(null);
   const [filteredCanvas, setFilteredCanvas] = useState<HTMLCanvasElement | null>(null);
 
   // 4 Corner Control Points for Manual Perspective Deskew
@@ -71,6 +66,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
   // Dragging corner & midpoint state
   type DragTarget = keyof Quad | 'mid_top' | 'mid_right' | 'mid_bottom' | 'mid_left';
   const [activeDragTarget, setActiveDragTarget] = useState<DragTarget | null>(null);
+  const [isMagneticSnapped, setIsMagneticSnapped] = useState(false);
   const [lastPointerCoord, setLastPointerCoord] = useState<{ x: number; y: number } | null>(null);
   const [loupeScreenPos, setLoupeScreenPos] = useState<{ x: number; y: number } | null>(null);
   const [isScanningBeam, setIsScanningBeam] = useState(false);
@@ -79,10 +75,6 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
   const loupeCanvasRef = useRef<HTMLCanvasElement>(null);
   const [displayScale, setDisplayScale] = useState(1);
 
-  // Enhancement controls
-  const [filterPreset, setFilterPreset] = useState<FilterPreset>('auto-contrast');
-  const [brightness, setBrightness] = useState(0);
-  const [contrast, setContrast] = useState(0);
   const [isProcessing, setIsProcessing] = useState(false);
   const [previewDataUrl, setPreviewDataUrl] = useState<string>('');
 
@@ -94,16 +86,12 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
   // Toast status inside modal
   const [statusMsg, setStatusMsg] = useState<{ text: string; ok: boolean } | null>(null);
 
-  const showStatus = (text: string, ok = true) => {
+  const showStatus = useCallback((text: string, ok = true) => {
     setStatusMsg({ text, ok });
     setTimeout(() => setStatusMsg(null), 3000);
-  };
+  }, []);
 
-  // Handle uploaded image file
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
+  const loadFileToCanvas = useCallback((file: File) => {
     const reader = new FileReader();
     reader.onload = event => {
       const img = new Image();
@@ -118,11 +106,26 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
         const detected = autoDetectReceiptQuad(c);
         setQuad(detected);
         setActiveStep('crop');
-        showStatus('Foto nota berhasil dimuat. Siap di-deskew!');
+        showStatus('4 sudut nota otomatis terkunci (FairScan Magnetic aktif)');
       };
       img.src = event.target?.result as string;
     };
     reader.readAsDataURL(file);
+  }, [showStatus]);
+
+  // Automatically load initialFile captured from native Camera app when modal opens
+  useEffect(() => {
+    if (isOpen && initialFile) {
+      loadFileToCanvas(initialFile);
+    }
+  }, [isOpen, initialFile, loadFileToCanvas]);
+
+  // Handle uploaded/captured image file
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    loadFileToCanvas(file);
+    e.target.value = '';
   };
 
   // Draw raw image on display canvas
@@ -171,11 +174,12 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
     };
   }, [rawImageCanvas, activeStep]);
 
-  // Handle Corner & Midpoint Dragging with FairScan Mobile Loupe
+  // Handle Corner & Midpoint Dragging with Live FairScan Magnetic Corner Snapping & Loupe
   const handlePointerDown = (target: DragTarget) => (e: React.PointerEvent) => {
     e.preventDefault();
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
     setActiveDragTarget(target);
+    setIsMagneticSnapped(false);
 
     if (containerRef.current) {
       const rect = containerRef.current.getBoundingClientRect();
@@ -198,33 +202,24 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
     const realX = Math.round(Math.max(0, Math.min(rawImageCanvas.width, clientX / displayScale)));
     const realY = Math.round(Math.max(0, Math.min(rawImageCanvas.height, clientY / displayScale)));
 
-    // Update FairScan Zoom Loupe Canvas (2.5x magnification with crosshairs)
-    if (loupeCanvasRef.current) {
-      const lCtx = loupeCanvasRef.current.getContext('2d');
-      if (lCtx) {
-        lCtx.imageSmoothingEnabled = false; // Crisp sub-pixels
-        lCtx.clearRect(0, 0, 96, 96);
-        const sampleRadius = Math.round(96 / (2.5 * 2));
-        lCtx.drawImage(
-          rawImageCanvas,
-          realX - sampleRadius,
-          realY - sampleRadius,
-          sampleRadius * 2,
-          sampleRadius * 2,
-          0,
-          0,
-          96,
-          96
-        );
-      }
-    }
+    let targetX = realX;
+    let targetY = realY;
 
     if (activeDragTarget === 'tl' || activeDragTarget === 'tr' || activeDragTarget === 'br' || activeDragTarget === 'bl') {
+      // Active Live FairScan Magnetic Corner Snapping while dragging
+      const rawPt = { x: realX, y: realY };
+      const snappedPt = snapPointToEdge(rawImageCanvas, rawPt);
+      const snapDist = distance(rawPt, snappedPt);
+      setIsMagneticSnapped(snapDist >= 1.5);
+      targetX = snappedPt.x;
+      targetY = snappedPt.y;
+
       setQuad(prev => ({
         ...prev,
-        [activeDragTarget]: { x: realX, y: realY }
+        [activeDragTarget]: { x: targetX, y: targetY }
       }));
     } else if (lastPointerCoord) {
+      setIsMagneticSnapped(false);
       // Midpoint dragging: moves entire edge parallelly
       const deltaX = Math.round((clientX - lastPointerCoord.x) / displayScale);
       const deltaY = Math.round((clientY - lastPointerCoord.y) / displayScale);
@@ -256,6 +251,27 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
       }
       setLastPointerCoord({ x: clientX, y: clientY });
     }
+
+    // Update FairScan Zoom Loupe Canvas (2.5x magnification centered on snapped point)
+    if (loupeCanvasRef.current) {
+      const lCtx = loupeCanvasRef.current.getContext('2d');
+      if (lCtx) {
+        lCtx.imageSmoothingEnabled = false;
+        lCtx.clearRect(0, 0, 96, 96);
+        const sampleRadius = Math.round(96 / (2.5 * 2));
+        lCtx.drawImage(
+          rawImageCanvas,
+          targetX - sampleRadius,
+          targetY - sampleRadius,
+          sampleRadius * 2,
+          sampleRadius * 2,
+          0,
+          0,
+          96,
+          96
+        );
+      }
+    }
   };
 
   const handlePointerUp = (e: React.PointerEvent) => {
@@ -266,7 +282,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
         // Safe ignore
       }
 
-      // FairScan Magnetic Edge Snap on release
+      // Final FairScan Magnetic Edge Snap on release
       if (
         rawImageCanvas &&
         (activeDragTarget === 'tl' ||
@@ -276,7 +292,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
       ) {
         const corner = activeDragTarget;
         setQuad(prev => {
-          const snapped = snapPointToEdge(rawImageCanvas, prev[corner], 20);
+          const snapped = snapPointToEdge(rawImageCanvas, prev[corner]);
           return {
             ...prev,
             [corner]: snapped
@@ -285,19 +301,19 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
       }
 
       setActiveDragTarget(null);
+      setIsMagneticSnapped(false);
       setLastPointerCoord(null);
       setLoupeScreenPos(null);
     }
   };
 
-  // FEATURE 1: FAIRSCAN AUTO PAPER EDGE DETECTION
+  // FEATURE 1: FAIRSCAN AUTO PAPER EDGE DETECTION + MAGNETIC SNAP
   const handleAutoDeskew = () => {
     if (!rawImageCanvas) return;
     setIsProcessing(true);
     setIsScanningBeam(true);
 
     setTimeout(() => {
-      // 1. Detect rotation skew angle
       const angle = detectAutoDeskewAngle(rawImageCanvas);
       let workingCanvas = rawImageCanvas;
       if (Math.abs(angle) > 1) {
@@ -305,13 +321,12 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
         setRawImageCanvas(workingCanvas);
       }
 
-      // 2. Intelligent FairScan boundary edge detection
       const detectedQuad = autoDetectReceiptQuad(workingCanvas);
       setQuad(detectedQuad);
       setIsProcessing(false);
       setIsScanningBeam(false);
-      showStatus(`FairScan: 4 sudut nota terkunci otomatis! (Rotasi ${angle.toFixed(1)}°)`);
-    }, 450);
+      showStatus(`FairScan Magnetic: 4 sudut nota terkunci otomatis!`);
+    }, 300);
   };
 
   // Rotate 90 degrees
@@ -331,12 +346,12 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
     const padX = Math.round(w * 0.12);
     const padY = Math.round(h * 0.08);
     setQuad({
-      tl: { x: padX, y: padY },
-      tr: { x: w - padX, y: padY },
-      br: { x: w - padX, y: h - padY },
-      bl: { x: padX, y: h - padY }
+      tl: snapPointToEdge(rawImageCanvas, { x: padX, y: padY }),
+      tr: snapPointToEdge(rawImageCanvas, { x: w - padX, y: padY }),
+      br: snapPointToEdge(rawImageCanvas, { x: w - padX, y: h - padY }),
+      bl: snapPointToEdge(rawImageCanvas, { x: padX, y: h - padY })
     });
-    showStatus('Format nota kasir (proporsional 3:4) diterapkan');
+    showStatus('Format nota 3:4 diterapkan dengan Magnetic Snap');
   };
 
   // Reset corners to whole boundary (100% full frame)
@@ -353,42 +368,23 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
     showStatus('Sudut di-reset ke batas penuh frame');
   };
 
-  // FEATURE 2: EXECUTE MANUAL DESKEW (PERSPECTIVE QUAD WARP)
-  const handleApplyPerspectiveWarp = () => {
+  // AUTOMATIC ONE-STEP PIPELINE:
+  // 4-Corner Perspective Warp -> Auto Brightness Up & Soft Contrast (White Paper, Sharp Text, True Color) -> Auto PDF
+  const runAutoProcessPipeline = (autoAttach = false) => {
     if (!rawImageCanvas) return;
     setIsProcessing(true);
 
     setTimeout(() => {
-      // Warp quad to flat orthogonal rectangle
+      // 1. Warp 4-corner perspective to flat orthogonal rectangle
       const warped = warpPerspective(rawImageCanvas, quad);
-      setWarpedCanvas(warped);
 
-      // Immediately compute default Auto-Contrast filter
-      const filtered = applyScanFilter(warped, filterPreset, brightness, contrast);
-      setFilteredCanvas(filtered);
-      setPreviewDataUrl(filtered.toDataURL('image/jpeg', 0.95));
+      // 2. Automatically apply Color-Preserving Document Enhancement
+      // (Lifts brightness, lowers harsh shadow contrast, whitens paper, keeps text solid, preserves full color)
+      const enhanced = applyScanFilter(warped, 'auto-contrast', 0, 0);
+      setFilteredCanvas(enhanced);
+      setPreviewDataUrl(enhanced.toDataURL('image/jpeg', 0.95));
 
-      setIsProcessing(false);
-      setActiveStep('enhance');
-      showStatus('Manual Deskew berhasil! Gambar nota telah diratakan secara ortogonal.');
-    }, 100);
-  };
-
-  // FEATURE 3: AUTO CONTRAST & ENHANCEMENT
-  const handleFilterChange = (preset: FilterPreset, b = brightness, c = contrast) => {
-    if (!warpedCanvas) return;
-    setFilterPreset(preset);
-    const filtered = applyScanFilter(warpedCanvas, preset, b, c);
-    setFilteredCanvas(filtered);
-    setPreviewDataUrl(filtered.toDataURL('image/jpeg', 0.95));
-  };
-
-  // Step 2 -> Step 3: AUTO PDF
-  const handleProceedToExport = () => {
-    if (!filteredCanvas) return;
-    setIsProcessing(true);
-
-    setTimeout(() => {
+      // 3. Automatically generate official A4 PDF attachment
       const rawDate = transactionContext.date || new Date().toISOString().slice(0, 10);
       const parsedD = parseSheetDate(rawDate);
       const ymStr = parsedD ? (String(parsedD.getMonth() + 1).padStart(2, '0') + String(parsedD.getFullYear()).slice(-2)) : '1026';
@@ -396,7 +392,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
         transactionContext.projectCode ? `${transactionContext.projectCode}/${ymStr}/-` : '-'
       );
 
-      const { pdfBlob: blob, fileName } = generateScannedReceiptPdf(filteredCanvas, {
+      const { pdfBlob: blob, fileName } = generateScannedReceiptPdf(enhanced, {
         vendor: transactionContext.vendor || '',
         projectCode: transactionContext.projectCode || '26IN04',
         date: rawDate,
@@ -411,9 +407,24 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
       setPdfUrl(url);
       setPdfFileName(fileName);
       setIsProcessing(false);
-      setActiveStep('export');
-      showStatus('Dokumen PDF Lampiran Nota berhasil dibuat!');
-    }, 150);
+
+      if (autoAttach) {
+        const sizeKb = (blob.size / 1024).toFixed(1) + ' KB';
+        onAttachFile({
+          name: fileName,
+          size: sizeKb,
+          blob,
+          previewUrl: url
+        });
+        showStatus(`Lampiran ${fileName} berhasil disematkan!`);
+        setTimeout(() => {
+          onClose();
+        }, 350);
+      } else {
+        setActiveStep('export');
+        showStatus('Otomatis diratakan, kertas diputihkan (warna & teks tetap tajam), dan PDF siap!');
+      }
+    }, 80);
   };
 
   // Download PDF file
@@ -441,7 +452,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
     showStatus(`Lampiran ${pdfFileName} berhasil disematkan ke form!`);
     setTimeout(() => {
       onClose();
-    }, 500);
+    }, 400);
   };
 
   if (!isOpen) return null;
@@ -451,15 +462,15 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
       <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[95vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden">
         
         {/* Header Bar */}
-        <div className="bg-[#00204A] text-white px-4 sm:px-6 py-3.5 flex items-center justify-between border-b border-blue-950">
+        <div className="bg-[#00204A] text-white px-4 sm:px-6 py-3 flex items-center justify-between border-b border-blue-950">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-xl bg-teal-500/20 text-teal-400 flex items-center justify-center font-bold">
               <Camera className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="font-extrabold text-sm sm:text-base tracking-tight">Receipt Scanner &amp; Auto-PDF Studio</h3>
+              <h3 className="font-extrabold text-sm sm:text-base tracking-tight">Smart Camera Scanner</h3>
               <p className="text-[10px] text-teal-300 font-medium">
-                Auto Deskew • Manual 4-Corner Mesh • Auto Contrast • Auto PDF
+                FairScan 4-Dot Magnetic • Auto White Paper &amp; True Color • Auto PDF
               </p>
             </div>
           </div>
@@ -472,9 +483,9 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
           </button>
         </div>
 
-        {/* Step Progress Tracker */}
-        <div className="bg-slate-50 border-b border-slate-200 px-4 sm:px-6 py-2.5 flex items-center justify-between text-xs">
-          <div className="flex items-center gap-2 sm:gap-4 overflow-x-auto">
+        {/* Streamlined 2-Step Progress Tracker */}
+        <div className="bg-slate-50 border-b border-slate-200 px-4 sm:px-6 py-2 flex items-center justify-between text-xs">
+          <div className="flex items-center gap-2 sm:gap-3 overflow-x-auto">
             <button
               onClick={() => setActiveStep('crop')}
               className={`flex items-center gap-1.5 font-bold px-3 py-1 rounded-lg transition whitespace-nowrap ${
@@ -484,33 +495,20 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
               }`}
             >
               <Crop className="w-3.5 h-3.5" />
-              <span>1. Deskew (4 Corner Dot)</span>
+              <span>1. Sesuaikan 4 Sudut (Magnetic Snap)</span>
             </button>
 
             <button
-              onClick={() => warpedCanvas && setActiveStep('enhance')}
-              disabled={!warpedCanvas}
-              className={`flex items-center gap-1.5 font-bold px-3 py-1 rounded-lg transition whitespace-nowrap ${
-                activeStep === 'enhance'
-                  ? 'bg-[#00204A] text-white shadow-xs'
-                  : warpedCanvas ? 'text-slate-600 hover:bg-slate-200' : 'text-slate-300 cursor-not-allowed'
-              }`}
-            >
-              <Sliders className="w-3.5 h-3.5" />
-              <span>2. Auto Contrast</span>
-            </button>
-
-            <button
-              onClick={() => filteredCanvas && handleProceedToExport()}
-              disabled={!filteredCanvas}
+              onClick={() => rawImageCanvas && runAutoProcessPipeline(false)}
+              disabled={!rawImageCanvas}
               className={`flex items-center gap-1.5 font-bold px-3 py-1 rounded-lg transition whitespace-nowrap ${
                 activeStep === 'export'
                   ? 'bg-[#00204A] text-white shadow-xs'
-                  : filteredCanvas ? 'text-slate-600 hover:bg-slate-200' : 'text-slate-300 cursor-not-allowed'
+                  : rawImageCanvas ? 'text-slate-600 hover:bg-slate-200' : 'text-slate-300 cursor-not-allowed'
               }`}
             >
               <FileText className="w-3.5 h-3.5" />
-              <span>3. Auto PDF</span>
+              <span>2. Hasil Otomatis &amp; PDF</span>
             </button>
           </div>
 
@@ -525,19 +523,18 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
         {/* Modal Main Body */}
         <div className="p-4 sm:p-6 overflow-y-auto flex-1 space-y-4">
 
-          {/* STEP 1: AUTO DESKEW & MANUAL 4-CORNER PERSPECTIVE CROP */}
+          {/* STEP 1: 4-CORNER FAIRSCAN MAGNETIC CROP */}
           {activeStep === 'crop' && (
             <div className="space-y-4">
               {/* Action Toolbar */}
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 p-3 bg-slate-100 rounded-xl border border-slate-200 text-xs">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 p-2.5 bg-slate-100 rounded-xl border border-slate-200 text-xs">
                 <div className="grid grid-cols-2 sm:flex sm:items-center gap-1.5 flex-wrap">
-                  {/* FEATURE 1: FAIRSCAN AUTO PAPER DETECT BUTTON */}
                   <button
                     type="button"
                     onClick={handleAutoDeskew}
-                    disabled={isProcessing}
-                    className="px-3.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-bold transition shadow-xs flex items-center justify-center gap-1.5 text-center"
-                    title="Deteksi otomatis 4 titik sudut nota kertas ala FairScan"
+                    disabled={isProcessing || !rawImageCanvas}
+                    className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-bold transition shadow-xs flex items-center justify-center gap-1.5 text-center disabled:opacity-50"
+                    title="Deteksi otomatis 4 titik sudut nota kertas dengan FairScan Magnetic"
                   >
                     <Sparkles className="w-3.5 h-3.5 text-teal-200 animate-pulse" />
                     <span>Auto 4-Titik</span>
@@ -546,16 +543,17 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
                   <button
                     type="button"
                     onClick={handleFitNota}
-                    className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 font-semibold hover:bg-slate-50 transition flex items-center justify-center gap-1 text-center"
-                    title="Sesuaikan ke rasio nota kasir vertikal standar (3:4)"
+                    disabled={!rawImageCanvas}
+                    className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 font-semibold hover:bg-slate-50 transition flex items-center justify-center gap-1 text-center disabled:opacity-50"
                   >
-                    <span>Fit Nota 3:4</span>
+                    <span>Fit 3:4</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={handleRotate90}
-                    className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 font-semibold hover:bg-slate-50 transition flex items-center justify-center gap-1 text-center"
+                    disabled={!rawImageCanvas}
+                    className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 font-semibold hover:bg-slate-50 transition flex items-center justify-center gap-1 text-center disabled:opacity-50"
                   >
                     <RotateCw className="w-3.5 h-3.5" />
                     <span>Putar 90°</span>
@@ -564,40 +562,40 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
                   <button
                     type="button"
                     onClick={handleResetCorners}
-                    className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 font-semibold hover:bg-slate-50 transition flex items-center justify-center gap-1 text-center"
-                    title="Rentangkan 4 sudut ke seluruh bingkai foto"
+                    disabled={!rawImageCanvas}
+                    className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 font-semibold hover:bg-slate-50 transition flex items-center justify-center gap-1 text-center disabled:opacity-50"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
-                    <span>Batas Penuh</span>
+                    <span>Reset</span>
                   </button>
                 </div>
 
                 <div className="flex items-center gap-2 w-full sm:w-auto">
-                  <span className="hidden lg:inline text-[11px] text-teal-800 font-medium bg-teal-50 px-2 py-1 rounded border border-teal-200">
-                    🔍 FairScan Loupe &amp; Magnetic Snapping Aktif
+                  <span className="hidden lg:inline text-[11px] text-teal-800 font-semibold bg-teal-50 px-2.5 py-1 rounded-lg border border-teal-200">
+                    🧲 FairScan Magnetic Snap Aktif
                   </span>
-                  <label className="cursor-pointer w-full sm:w-auto px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 font-bold hover:bg-blue-100 transition flex items-center justify-center gap-1.5 text-center">
-                    <Camera className="w-3.5 h-3.5" />
-                    <span>Unggah Foto Nota</span>
-                    <input type="file" accept="image/*" onChange={handleFileUpload} className="hidden" />
+                  <label className="cursor-pointer w-full sm:w-auto px-3 py-1.5 rounded-lg bg-[#00204A] text-white font-bold hover:bg-[#002B7F] transition flex items-center justify-center gap-1.5 text-center shadow-2xs">
+                    <Camera className="w-3.5 h-3.5 text-teal-300" />
+                    <span>Foto Ulang</span>
+                    <input type="file" accept="image/*" capture="environment" onChange={handleFileUpload} className="hidden" />
                   </label>
                 </div>
               </div>
 
               {/* Interactive Canvas & 4-Corner Mesh SVG */}
               {!rawImageCanvas ? (
-                <div className="border-2 border-dashed border-slate-300 bg-slate-50/70 hover:bg-slate-50 rounded-2xl p-10 flex flex-col items-center justify-center text-center transition min-h-[380px]">
+                <div className="border-2 border-dashed border-slate-300 bg-slate-50/70 hover:bg-slate-50 rounded-2xl p-8 sm:p-10 flex flex-col items-center justify-center text-center transition min-h-[340px]">
                   <div className="w-16 h-16 rounded-2xl bg-teal-50 border border-teal-200 flex items-center justify-center text-teal-600 mb-4 shadow-xs">
                     <Camera className="w-8 h-8" />
                   </div>
-                  <h4 className="text-base font-bold text-slate-800 mb-1">Unggah Foto Nota atau Kwitansi</h4>
+                  <h4 className="text-base font-bold text-slate-800 mb-1">Ambil Foto Nota dengan Kamera</h4>
                   <p className="text-xs text-slate-500 max-w-md mb-6 leading-relaxed">
-                    Pilih file foto nota dari komputer atau ambil langsung menggunakan kamera ponsel untuk meluruskan dokumen, meningkatkan kontras, dan menyimpan sebagai lampiran PDF resmi.
+                    4 sudut nota akan dikunci otomatis dengan <strong>Magnetic FairScan</strong>, kertas putih dijernihkan otomatis dengan tulisan &amp; warna asli tetap tajam.
                   </p>
                   <label className="cursor-pointer px-5 py-2.5 rounded-xl bg-[#00204A] hover:bg-[#002B7F] text-white font-bold text-xs flex items-center gap-2 shadow-sm transition">
                     <Camera className="w-4 h-4 text-teal-300" />
-                    <span>Pilih Foto Nota / Kamera</span>
-                    <input type="file" accept="image/*" onChange={handleFileUpload} className="hidden" />
+                    <span>Buka Kamera Sekarang</span>
+                    <input type="file" accept="image/*" capture="environment" onChange={handleFileUpload} className="hidden" />
                   </label>
                 </div>
               ) : (
@@ -611,7 +609,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
                     {/* Background raw receipt canvas */}
                     <canvas
                       ref={imageCanvasRef}
-                      className="max-h-[500px] w-auto max-w-full block rounded-lg shadow-lg pointer-events-none"
+                      className="max-h-[480px] w-auto max-w-full block rounded-lg shadow-lg pointer-events-none"
                     />
 
                     {/* FairScan Green Laser Beam Sweep Animation */}
@@ -650,31 +648,27 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
                         filter="url(#neonGlow)"
                       />
 
-                      {/* 4 Midpoint Edge Drag Handles (FairScan Edge Adjusters) */}
+                      {/* 4 Midpoint Edge Drag Handles */}
                       {[
                         {
                           key: 'mid_top' as const,
                           x: (quad.tl.x + quad.tr.x) / 2,
-                          y: (quad.tl.y + quad.tr.y) / 2,
-                          title: 'Tarik Sisi Atas'
+                          y: (quad.tl.y + quad.tr.y) / 2
                         },
                         {
                           key: 'mid_right' as const,
                           x: (quad.tr.x + quad.br.x) / 2,
-                          y: (quad.tr.y + quad.br.y) / 2,
-                          title: 'Tarik Sisi Kanan'
+                          y: (quad.tr.y + quad.br.y) / 2
                         },
                         {
                           key: 'mid_bottom' as const,
                           x: (quad.bl.x + quad.br.x) / 2,
-                          y: (quad.bl.y + quad.br.y) / 2,
-                          title: 'Tarik Sisi Bawah'
+                          y: (quad.bl.y + quad.br.y) / 2
                         },
                         {
                           key: 'mid_left' as const,
                           x: (quad.tl.x + quad.bl.x) / 2,
-                          y: (quad.tl.y + quad.bl.y) / 2,
-                          title: 'Tarik Sisi Kiri'
+                          y: (quad.tl.y + quad.bl.y) / 2
                         }
                       ].map(mid => {
                         const effScale = displayScale > 0.001 ? displayScale : 1;
@@ -710,20 +704,18 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
                         );
                       })}
 
-                      {/* 4 Interactive Corner Control Dots - Substantially enlarged for easy mobile touch & desktop dragging */}
+                      {/* 4 Interactive Corner Control Dots with Magnetic Snap Feedback */}
                       {(
                         [
-                          { key: 'tl', pt: quad.tl, label: 'TL', fullLabel: 'Atas Kiri' },
-                          { key: 'tr', pt: quad.tr, label: 'TR', fullLabel: 'Atas Kanan' },
-                          { key: 'br', pt: quad.br, label: 'BR', fullLabel: 'Bawah Kanan' },
-                          { key: 'bl', pt: quad.bl, label: 'BL', fullLabel: 'Bawah Kiri' }
+                          { key: 'tl', pt: quad.tl, label: 'TL' },
+                          { key: 'tr', pt: quad.tr, label: 'TR' },
+                          { key: 'br', pt: quad.br, label: 'BR' },
+                          { key: 'bl', pt: quad.bl, label: 'BL' }
                         ] as const
                       ).map(c => {
                         const isSelected = activeDragTarget === c.key;
                         const effScale = displayScale > 0.001 ? displayScale : 1;
 
-                        // Substantially enlarged sizing for both mobile (touch thumb/finger) and desktop (mouse)
-                        // Guaranteed to stay comfortable even on high-res camera photos
                         const hitRadius = Math.max(52, Math.round(46 / effScale));
                         const baseOuterRadius = Math.max(26, Math.round(24 / effScale));
                         const baseInnerRadius = Math.max(14, Math.round(13 / effScale));
@@ -732,10 +724,10 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
                         const centerRadius = Math.max(4, Math.round(3.8 / effScale));
                         const strokeWidth = Math.max(2.5, Math.round(2.5 / effScale));
                         const innerStrokeWidth = Math.max(3.5, Math.round(3.5 / effScale));
+                        const activeColor = isSelected && isMagneticSnapped ? '#10B981' : '#0F9E8E';
 
                         return (
                           <g key={c.key} className="cursor-crosshair select-none touch-none group" style={{ touchAction: 'none' }}>
-                            {/* Invisible massive touch/click hit-target for effortless mobile dragging */}
                             <circle
                               cx={c.pt.x}
                               cy={c.pt.y}
@@ -745,41 +737,37 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
                               onPointerDown={handlePointerDown(c.key)}
                             />
 
-                            {/* Outer pulsing glowing touch ring */}
                             <circle
                               cx={c.pt.x}
                               cy={c.pt.y}
                               r={outerRadius}
-                              fill={isSelected ? 'rgba(15, 158, 142, 0.55)' : 'rgba(15, 158, 142, 0.25)'}
-                              stroke="#0F9E8E"
+                              fill={isSelected ? 'rgba(16, 185, 129, 0.55)' : 'rgba(15, 158, 142, 0.25)'}
+                              stroke={activeColor}
                               strokeWidth={strokeWidth}
                               style={{ touchAction: 'none' }}
                               onPointerDown={handlePointerDown(c.key)}
                             />
 
-                            {/* Inner solid high-contrast draggable handle */}
                             <circle
                               cx={c.pt.x}
                               cy={c.pt.y}
                               r={innerRadius}
                               fill="#FFFFFF"
-                              stroke="#0F9E8E"
+                              stroke={activeColor}
                               strokeWidth={innerStrokeWidth}
                               style={{ touchAction: 'none' }}
                               onPointerDown={handlePointerDown(c.key)}
                             />
 
-                            {/* Center precision target point */}
                             <circle
                               cx={c.pt.x}
                               cy={c.pt.y}
                               r={centerRadius}
-                              fill="#0F9E8E"
+                              fill={activeColor}
                               style={{ touchAction: 'none' }}
                               onPointerDown={handlePointerDown(c.key)}
                             />
 
-                            {/* High-visibility corner badge pill (TL, TR, BR, BL) */}
                             <g
                               transform={`translate(${c.pt.x + (c.key.includes('r') ? 14 : -14) / effScale}, ${c.pt.y + (c.key.includes('b') ? 16 : -16) / effScale})`}
                               className="pointer-events-none select-none"
@@ -809,226 +797,80 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
                       })}
                     </svg>
 
-                  {/* FairScan Mobile Floating Loupe / Magnifier (Kaca Pembesar 2.5x) */}
-                  {activeDragTarget && loupeScreenPos && (
-                    <div
-                      className="absolute pointer-events-none z-50 transform -translate-x-1/2 -translate-y-[120%]"
-                      style={{
-                        left: `${loupeScreenPos.x}px`,
-                        top: `${loupeScreenPos.y}px`
-                      }}
-                    >
-                      <div className="relative w-24 h-24 rounded-full border-4 border-emerald-500 bg-slate-900 shadow-2xl overflow-hidden ring-4 ring-black/40">
-                        <canvas
-                          ref={loupeCanvasRef}
-                          width={96}
-                          height={96}
-                          className="w-full h-full block"
-                        />
-                        {/* Precision Crosshair (+) */}
-                        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                          <div className="w-full h-[1px] bg-red-500/90 absolute" />
-                          <div className="h-full w-[1px] bg-red-500/90 absolute" />
-                          <div className="w-3 h-3 rounded-full border border-red-500 absolute" />
-                        </div>
-                        <div className="absolute bottom-1 inset-x-0 text-center">
-                          <span className="text-[9px] font-mono font-bold bg-black/80 text-emerald-300 px-1.5 py-0.5 rounded-full uppercase tracking-widest">
-                            2.5X ZOOM
-                          </span>
+                    {/* FairScan Mobile Floating Loupe / Magnifier (Kaca Pembesar 2.5x + Magnetic Indicator) */}
+                    {activeDragTarget && loupeScreenPos && (
+                      <div
+                        className="absolute pointer-events-none z-50 transform -translate-x-1/2 -translate-y-[120%]"
+                        style={{
+                          left: `${loupeScreenPos.x}px`,
+                          top: `${loupeScreenPos.y}px`
+                        }}
+                      >
+                        <div className={`relative w-24 h-24 rounded-full border-4 ${isMagneticSnapped ? 'border-emerald-400 ring-4 ring-emerald-500/50' : 'border-teal-500 ring-4 ring-black/40'} bg-slate-900 shadow-2xl overflow-hidden transition-colors`}>
+                          <canvas
+                            ref={loupeCanvasRef}
+                            width={96}
+                            height={96}
+                            className="w-full h-full block"
+                          />
+                          <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                            <div className={`w-full h-[1px] ${isMagneticSnapped ? 'bg-emerald-400' : 'bg-red-500/90'} absolute`} />
+                            <div className={`h-full w-[1px] ${isMagneticSnapped ? 'bg-emerald-400' : 'bg-red-500/90'} absolute`} />
+                            <div className={`w-3 h-3 rounded-full border ${isMagneticSnapped ? 'border-emerald-400' : 'border-red-500'} absolute`} />
+                          </div>
+                          <div className="absolute bottom-1 inset-x-0 text-center">
+                            <span className={`text-[8px] font-mono font-bold px-1.5 py-0.5 rounded-full uppercase tracking-wider ${isMagneticSnapped ? 'bg-emerald-600 text-white' : 'bg-black/80 text-emerald-300'}`}>
+                              {isMagneticSnapped ? '🧲 SNAP' : '2.5X'}
+                            </span>
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
 
-              {/* Instructions & Next Button */}
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2">
-                <div className="text-xs text-slate-500">
-                  <span className="font-bold text-slate-700 block">💡 Petunjuk 4-Corner Mesh:</span>
-                  Tarik 4 titik bulat hijau pada setiap sudut nota untuk meratakan orientasi foto yang miring atau terdistorsi perspektif.
+              {/* Fast Action Bar: 1-Click Process & Preview OR Direct Attach */}
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-1">
+                <div className="text-[11px] text-slate-500">
+                  <span className="font-bold text-slate-700">⚡ Otomatis:</span> Setelah 4 titik pas, sistem otomatis mencerahkan kertas putih, menjaga ketajaman tulisan &amp; warna asli, lalu membuat PDF.
                 </div>
 
-                <button
-                  type="button"
-                  onClick={handleApplyPerspectiveWarp}
-                  disabled={isProcessing}
-                  className="w-full sm:w-auto px-6 py-3 rounded-xl bg-[#0F9E8E] hover:bg-[#0C8678] text-white font-bold text-xs shadow-md transition flex items-center justify-center gap-2 flex-shrink-0 text-center"
-                >
-                  <Crop className="w-4 h-4" />
-                  <span>Ratakan &amp; Lanjut ke Auto Contrast →</span>
-                </button>
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 flex-shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => runAutoProcessPipeline(false)}
+                    disabled={isProcessing || !rawImageCanvas}
+                    className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 font-bold text-xs transition flex items-center justify-center gap-1.5 disabled:opacity-50"
+                  >
+                    <FileText className="w-4 h-4 text-teal-700" />
+                    <span>Preview PDF</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => runAutoProcessPipeline(true)}
+                    disabled={isProcessing || !rawImageCanvas}
+                    className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-[#0F9E8E] hover:bg-[#0C8678] text-white font-bold text-xs shadow-md transition flex items-center justify-center gap-2 disabled:opacity-50"
+                  >
+                    <FileCheck className="w-4 h-4" />
+                    <span>Proses &amp; Langsung Lampirkan PDF →</span>
+                  </button>
+                </div>
               </div>
             </div>
           )}
 
-          {/* STEP 2: AUTO CONTRAST & ENHANCEMENT */}
-          {activeStep === 'enhance' && (
-            <div className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                
-                {/* Left: Controls & Preset Buttons */}
-                <div className="space-y-4 bg-slate-50 p-4 rounded-xl border border-slate-200 text-xs">
-                  <div>
-                    <label className="font-bold text-slate-700 block mb-2">Preset Filter Pembersih:</label>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleFilterChange('auto-contrast')}
-                        className={`p-2.5 rounded-xl border text-left font-bold transition flex flex-col gap-1 ${
-                          filterPreset === 'auto-contrast'
-                            ? 'bg-teal-50 border-teal-500 text-teal-900 shadow-xs'
-                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
-                        }`}
-                      >
-                        <div className="flex items-center gap-1.5 text-teal-700">
-                          <Sparkles className="w-3.5 h-3.5" />
-                          <span>Auto Contrast</span>
-                        </div>
-                        <span className="text-[10px] text-slate-500 font-normal">CamScanner dokumen bersih &amp; tajam</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleFilterChange('magic-color')}
-                        className={`p-2.5 rounded-xl border text-left font-bold transition flex flex-col gap-1 ${
-                          filterPreset === 'magic-color'
-                            ? 'bg-blue-50 border-blue-500 text-blue-900 shadow-xs'
-                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
-                        }`}
-                      >
-                        <div className="flex items-center gap-1.5 text-blue-700">
-                          <Sun className="w-3.5 h-3.5" />
-                          <span>Magic Color</span>
-                        </div>
-                        <span className="text-[10px] text-slate-500 font-normal">Cap stempel &amp; tanda tangan tajam</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleFilterChange('bw')}
-                        className={`p-2.5 rounded-xl border text-left font-bold transition flex flex-col gap-1 ${
-                          filterPreset === 'bw'
-                            ? 'bg-slate-800 border-slate-900 text-white shadow-xs'
-                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
-                        }`}
-                      >
-                        <span>Hitam Putih</span>
-                        <span className="text-[10px] opacity-80 font-normal">Monokrom kontras tinggi</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleFilterChange('original')}
-                        className={`p-2.5 rounded-xl border text-left font-bold transition flex flex-col gap-1 ${
-                          filterPreset === 'original'
-                            ? 'bg-amber-50 border-amber-500 text-amber-900 shadow-xs'
-                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
-                        }`}
-                      >
-                        <span>Foto Asli</span>
-                        <span className="text-[10px] text-slate-500 font-normal">Warna natural tanpa filter</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Manual Sliders */}
-                  <div className="space-y-3 pt-3 border-t border-slate-200">
-                    <div>
-                      <div className="flex justify-between font-semibold text-slate-600 mb-1">
-                        <span>Kecerahan (Brightness)</span>
-                        <span className="font-mono">{brightness}</span>
-                      </div>
-                      <input
-                        type="range"
-                        min="-50"
-                        max="50"
-                        value={brightness}
-                        onChange={e => {
-                          const val = Number(e.target.value);
-                          setBrightness(val);
-                          handleFilterChange(filterPreset, val, contrast);
-                        }}
-                        className="w-full accent-teal-600 h-1.5 bg-slate-200 rounded-lg cursor-pointer"
-                      />
-                    </div>
-
-                    <div>
-                      <div className="flex justify-between font-semibold text-slate-600 mb-1">
-                        <span>Kontras (Contrast)</span>
-                        <span className="font-mono">{contrast}</span>
-                      </div>
-                      <input
-                        type="range"
-                        min="-20"
-                        max="80"
-                        value={contrast}
-                        onChange={e => {
-                          const val = Number(e.target.value);
-                          setContrast(val);
-                          handleFilterChange(filterPreset, brightness, val);
-                        }}
-                        className="w-full accent-teal-600 h-1.5 bg-slate-200 rounded-lg cursor-pointer"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="pt-2 text-[11px] text-slate-500">
-                    Kertas struk akan dibersihkan dari bayangan meja, dan tinta struk thermal diperjelas agar siap arsip audit.
-                  </div>
-                </div>
-
-                {/* Right: Flattened & Filtered Canvas Result */}
-                <div className="md:col-span-2 bg-slate-100 rounded-xl p-3 border border-slate-200 flex flex-col items-center justify-center min-h-[380px]">
-                  {previewDataUrl ? (
-                    <img
-                      src={previewDataUrl}
-                      alt="Hasil Deskew & Filter"
-                      className="max-h-[440px] w-auto max-w-full rounded shadow-md border border-white"
-                    />
-                  ) : (
-                    <div className="text-slate-400 text-xs">Memproses gambar...</div>
-                  )}
-                  <p className="text-[11px] text-slate-400 mt-2 font-mono">
-                    Resolusi Hasil: {filteredCanvas?.width} × {filteredCanvas?.height} px
-                  </p>
-                </div>
-              </div>
-
-              {/* Navigation */}
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setActiveStep('crop')}
-                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-xs transition text-center"
-                >
-                  ← Atur Ulang Sudut (Crop)
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleProceedToExport}
-                  disabled={isProcessing}
-                  className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-[#00204A] hover:bg-[#002B7F] text-white font-bold text-xs shadow-md transition flex items-center justify-center gap-2 text-center"
-                >
-                  <FileText className="w-4 h-4 text-teal-400" />
-                  <span>Buat Dokumen PDF (Auto PDF) →</span>
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* STEP 3: AUTO PDF PREVIEW & ATTACH */}
+          {/* STEP 2: AUTO PDF PREVIEW & ATTACH */}
           {activeStep === 'export' && (
             <div className="space-y-4">
-              <div className="bg-emerald-50 border border-emerald-200 p-4 rounded-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
-                <div className="flex items-center gap-2 text-emerald-900">
+              <div className="bg-emerald-50 border border-emerald-200 p-3.5 rounded-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
+                <div className="flex items-center gap-2.5 text-emerald-900">
                   <CheckCircle className="w-5 h-5 text-emerald-600 flex-shrink-0" />
                   <div>
-                    <h4 className="font-bold text-sm">Dokumen Nota Siap Dilampirkan</h4>
+                    <h4 className="font-bold text-sm">Nota Selesai Diproses (Kertas Putih, Teks &amp; Warna Asli Tajam)</h4>
                     <p className="text-[11px] text-emerald-800">
-                      File <strong>{pdfFileName}</strong> (Ukuran: {pdfBlob ? (pdfBlob.size / 1024).toFixed(1) + ' KB' : '-'}) siap disimpan sebagai lampiran.
+                      File <strong>{pdfFileName}</strong> ({pdfBlob ? (pdfBlob.size / 1024).toFixed(1) + ' KB' : '-'}) siap dilampirkan.
                     </p>
                   </div>
                 </div>
@@ -1036,17 +878,16 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
                 <button
                   type="button"
                   onClick={handleDownloadPdf}
-                  className="w-full sm:w-auto px-4 py-2 bg-white border border-emerald-300 text-emerald-800 font-bold rounded-xl shadow-xs hover:bg-emerald-100 transition flex items-center justify-center gap-1.5 flex-shrink-0 text-center"
+                  className="w-full sm:w-auto px-3.5 py-2 bg-white border border-emerald-300 text-emerald-800 font-bold rounded-xl shadow-xs hover:bg-emerald-100 transition flex items-center justify-center gap-1.5 flex-shrink-0 text-center"
                 >
                   <Download className="w-4 h-4" />
                   <span>Unduh PDF</span>
                 </button>
               </div>
 
-              {/* Native Document Layout Preview (100% Chrome Safe - No Iframe Blocking) */}
-              <div className="border border-slate-200 bg-slate-100 rounded-xl p-3 sm:p-5 flex flex-col items-center justify-center min-h-[420px] overflow-auto">
+              {/* Native Document Layout Preview */}
+              <div className="border border-slate-200 bg-slate-100 rounded-xl p-3 sm:p-5 flex flex-col items-center justify-center min-h-[400px] overflow-auto">
                 <div className="bg-white rounded-xl shadow-xl border border-slate-300 w-full max-w-[520px] p-5 sm:p-6 text-xs font-sans space-y-4">
-                  {/* Simplified Header: Proyek, Tanggal, No. Petty Cash di pojok kanan atas - tulisan hitam, tanpa wrapping card */}
                   <div className="flex justify-end text-right text-black pb-1">
                     <div className="text-xs font-normal space-y-0.5 text-black">
                       <div>Proyek: <span className="font-semibold text-black">{transactionContext.projectCode || '26IN04'}</span></div>
@@ -1082,7 +923,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
                   <div className="border-t border-slate-100 pt-2 flex items-center justify-between text-[10px] text-slate-400">
                     <span className="flex items-center gap-1 text-slate-600 font-medium">
                       <FileCheck className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>Lampiran Bukti Nota PDF</span>
+                      <span>Lampiran Bukti Nota PDF ({filteredCanvas?.width}×{filteredCanvas?.height}px)</span>
                     </span>
                     <span className="font-mono text-slate-500">{pdfFileName}</span>
                   </div>
@@ -1093,10 +934,10 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 pt-2">
                 <button
                   type="button"
-                  onClick={() => setActiveStep('enhance')}
+                  onClick={() => setActiveStep('crop')}
                   className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-xs transition text-center"
                 >
-                  ← Koreksi Warna / Kontras
+                  ← Atur Ulang 4 Sudut
                 </button>
 
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
@@ -1126,3 +967,4 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
     </div>
   );
 };
+

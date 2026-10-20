@@ -1,6 +1,47 @@
 # Changelog
 All notable changes to this project will be documented in this file.
 
+## [v3.15.5] - 2026-10-20
+### Restorasi Penuh GateSplashScreen ("Memverifikasi Akun...") Tanpa Bug Hang Mobile
+- **Splash Screen Kembali Aktif Saat Startup & Login (`src/App.tsx`, `src/components/GateSplashScreen.tsx`)**:
+  - Mengaktifkan kembali `isGateOpening = true` saat aplikasi pertama kali dibuka maupun sesudah *login*, lengkap dengan desain orisinal **GateSplashScreen** (animasi *shining light beam* `1.8s`, *ambient glow orbs*, *progress bar* `0% → 100%`, teks `Memverifikasi Akun...`, dan transisi *fade-out* halus `350ms`).
+  - Mempertahankan perbaikan inti anti-*hang* (`onFinishRef = useRef(onFinish)` dan *failsafe timer* `minDurationMs + 600ms`), sehingga *re-render* latar belakang di `App.tsx` tidak pernah lagi me-*reset* progres kembali ke `0%` dan splash screen selalu tuntas tepat **1,8 detik** di perangkat *mobile* maupun *desktop*.
+
+## [v3.15.4] - 2026-10-20
+### Percepatan Akses Mobile & Perbaikan Hang "Memverifikasi Akun..."
+- **Perbaikan Loop Reset Timer pada Splash Screen (`src/components/GateSplashScreen.tsx`)**:
+  - Memperbaiki *bug* di `GateSplashScreen.tsx` di mana *callback* inline `onFinish={() => setIsGateOpening(false)}` pada `useEffect(..., [minDurationMs, onFinish])` terus-menerus me-reset timer progres dari `0%` setiap kali `App.tsx` melakukan *re-render* akibat sinkronisasi latar belakang saat *startup* di perangkat *mobile*.
+- **Kompresi 90%+ Payload Logo & Bundle Awal (`src/constants/logoData.ts`, `public/*.png`)**:
+  - Mengoptimalkan resolusi & kompresi PNG pada `src/constants/logoData.ts` (dari **3,45 MB** turun menjadi **399 KB**) dan `public/logogate.png` (dari **2,23 MB** turun menjadi **173 KB**), memangkas lebih dari **5,1 MB** beban unduhan & *parsing* memori di peramban HP tanpa mengurangi ketajaman visual logo.
+  - Menghapus skrip penghapus `CacheStorage` paksa dan header `no-store` di `index.html` agar peramban *mobile* dapat menyimpan aset statis di *cache* secara optimal.
+- **Pencegahan Antrean Webhook Pra-Login & Fast Timeout (`src/components/LoginPage.tsx`, `src/services/passwordService.ts`, `src/services/sessionService.ts`)**:
+  - Menunda `autoSyncAllConnectedSheetData` (pembacaan 4 tab Google Sheet) hingga pengguna berhasil login (`currentUser !== null`), sehingga permintaan `login` di ponsel tidak lagi mengantre di belakang proses *sync* latar belakang pada Google Apps Script.
+  - Menambahkan batas waktu tegas (`AbortController` **6,5 detik** pada login webhook, **5 detik** pada validasi sesi, dan **2–2,5 detik** pada pembacaan cadangan Firestore) agar jaringan seluler yang lambat tidak pernah membuat proses masuk menggantung.
+
+## [v3.15.3] - 2026-10-20
+### Simplifikasi Scan Kamera: 4-Dot FairScan Magnetic Snap + Otomatis Kertas Putih, Tulisan Nyata & Warna Asli
+- **Alur Cepat Tanpa Tahap Manual Kontras (`ReceiptScannerModal.tsx`)**:
+  - Menghapus tahap manual pemilihan filter/slider kontras (*Step 2 Auto Contrast* lama) sehingga alur pemindaian kamera menjadi jauh lebih cepat dan ringkas.
+  - Begitu pengguna selesai mengecek/menyesuaikan **4 titik sudut nota** di Tahap 1, tersedia tombol 1-klik **`Proses & Langsung Lampirkan PDF →`** (langsung memproses dan melampirkan PDF ke form transaksi) serta **`Preview PDF`** (melihat pratinjau dokumen PDF yang sudah jadi).
+- **Auto Snapping Corner Magnetic FairScan Aktif Saat Geser & Lepas (`imageScanner.ts` & `ReceiptScannerModal.tsx`)**:
+  - Algoritma `snapPointToEdge` kini berskala adaptif terhadap resolusi foto kamera HP dan mendeteksi pertemuan gradien vertikal-horizontal sudut kertas (*corner vertex bonus*).
+  - **Magnetic Snap** aktif secara *real-time* saat titik sudut digeser maupun saat dilepas, dilengkapi indikator visual **`🧲 SNAP`** berwarna hijau zambrud pada kaca pembesar (*2.5x Zoom Loupe*).
+- **Pembersihan Dokumen Otomatis: Kertas Putih Bersih, Tulisan Tetap Nyata, Warna Tetap Terlihat Warna (`applyScanFilter`)**:
+  - Menggunakan *24×24 Local Paper Illumination Grid* yang dihaluskan untuk mengangkat kecerahan (*auto-brightness up*) dan melunakkan kontras bayangan meja/lipatan kertas (*softened contrast*) secara otomatis.
+  - **Kertas Putih Terlihat Putih**: Area latar kertas (termasuk yang terkena bayangan atau lampu ruangan kekuningan) dinormalisasi menjadi putih bersih (`#FFFFFF`).
+  - **Tulisan Tetap Nyata**: Piksel tinta gelap/teks struk thermal dikunci (*dark ink anchoring*) agar tetap kontras, tajam, dan tidak memudar.
+  - **Jangan Hilangkan Warna (True Color Preservation)**: Mempertahankan komponen kromatisitas RGB asli (`dr, dg, db`) dan mempertegas saturasi warna (`sat >= 0.12`) sehingga stempel basah, tanda tangan pulpen biru, logo toko berwarna, dan stabilo tetap terlihat berwarna alami.
+
+## [v3.15.2] - 2026-10-20
+### Fix Pemisahan Intent "Scan Kamera" (Langsung App Kamera) vs "Pilih File" (Langsung File Manager)
+- **Tombol `Scan Kamera` Langsung Membuka App Kamera HP (`capture="environment"`)**:
+  - Sebelumnya, menekan tombol **Scan Kamera** / **Scan Nota** membuka modal kosong dengan input `<input type="file" accept="image/*" />` tanpa atribut `capture="environment"`, sehingga di Android/iOS justru membuka **Galeri Foto** (`ACTION_PICK_IMAGES`) alih-alih membuka aplikasi Kamera.
+  - Kini tombol **Scan Kamera** di **Input Transaksi Baru** (`src/App.tsx`), **Edit Transaksi** (`src/components/EditTransactionModal.tsx`), **Detail Transaksi** (`AttachmentPreviewSection`), dan di dalam **Receipt Scanner Studio** (`src/components/ReceiptScannerModal.tsx`) menggunakan `<input type="file" accept="image/*" capture="environment" />` yang langsung meluncurkan **App Kamera belakang** pada ketukan pertama.
+  - Begitu foto diambil dari App Kamera, file foto otomatis dimuat ke kanvas `ReceiptScannerModal` (`initialFile` prop) untuk proses *Auto 4-Corner Deskew* → *Auto Contrast* → *Auto PDF*.
+- **Tombol `Pilih File` Langsung Membuka File Manager Tanpa Memicu Akses App Kamera**:
+  - Sebelumnya, tombol **Pilih File** menggunakan `accept="image/*,application/pdf"`. Kombinasi wildcard `image/*` dan `application/pdf` pada Android Chrome/WebView (`SelectFileDialog.java`) menonaktifkan Photo Picker dan memaksa *Intent Chooser* sistem menyertakan `MediaStore.ACTION_IMAGE_CAPTURE` (meminta izin akses App Kamera saat pengguna hanya ingin memilih file).
+  - Kini tombol **Pilih File** di `src/App.tsx` dan `src/components/EditTransactionModal.tsx` memisahkan filter dokumen (`accept="application/pdf,.pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/plain,text/csv"`) tanpa wildcard `image/*`, sehingga langsung membuka **File Manager / Dokumen** tanpa memunculkan prompt akses App Kamera.
+
 ## [v3.15.1] - 2026-10-20
 ### Mobile & Post-Approval Attachment Upload in Edit Transaksi
 - **Attachment Upload & Camera Scanner in `EditTransactionModal.tsx`**:
