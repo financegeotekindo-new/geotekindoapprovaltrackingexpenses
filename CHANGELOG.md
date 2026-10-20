@@ -1,6 +1,22 @@
 # Changelog
 All notable changes to this project will be documented in this file.
 
+## [v3.15.1] - 2026-10-20
+### Mobile & Post-Approval Attachment Upload in Edit Transaksi
+- **Attachment Upload & Camera Scanner in `EditTransactionModal.tsx`**:
+  - Added dedicated **Lampiran Bukti / Nota** section inside the **Edit Transaksi** modal supporting **Upload File / Foto** (mobile gallery, camera capture, and PDF files), **Scan Kamera** (`ReceiptScannerModal` integration with voucher-standard naming `{cleanVoucher}_NOTA.pdf`), and manual **Link Google Drive** URL input.
+  - Displays current attachment status, file names, and a direct **Lihat Nota** preview link when a receipt is already attached.
+- **Add/Follow-Up Attachments Across All Statuses (Without Resetting Approval)**:
+  - Enabled **Edit Transaksi** across all active statuses (`PENDING_SM`, `PENDING_PM`, `APPROVED`, `REJECT_SM`, `REJECT_PM`) for all internal non-`VIEWER` roles (`MAKER`, `SITE_MANAGER`, `PROJECT_MANAGER`, `ADMIN`) on both Mobile and Desktop.
+  - Added a direct **Upload / Scan File** shortcut button inside the **Detail Transaksi** attachment preview block (`Daftar Transaksi`, `Persetujuan`, and `Cetak Voucher`).
+  - Updated `updateTransactionData()` in `src/services/transactionService.ts` so that adding/replacing attachments or editing administrative metadata (`invNo`, `vendor`, `description`, etc.) without changing financial amounts (`paidIdr`, `receivedIdr`, `ppnAmt`, `whtAmt`, `bankCharge`) **preserves** the current `PENDING_PM` or `APPROVED` status and approval timestamps. Financial amount edits on non-`PENDING_SM` rows continue to reset status to `PENDING_SM` for re-verification.
+  - Propagates `attachmentUrls` and `attachmentIds` to child tax/fee rows (`_VAT`, `_WHT`, `_BC`).
+- **Webhook Attachment Upload & Canonical Column Sync (`autoSyncService.ts` & `webhook.gs`)**:
+  - Added `uploadAttachmentsForTransaction()` in `src/services/autoSyncService.ts` to upload newly attached blobs to Google Drive via `upload_attachment` and return Drive URLs during transaction edits, with local IndexedDB fallback (`saveAttachmentLocal`) when offline.
+  - Enriched `syncApprovalStatusToWorkspace()` payload with canonical uppercase sheet column keys (`ATTACHMENT_URLS`, `ATTACHMENT_IDS`, `INV_NO`, etc.) and updated `matchHeaderIndex()` in `webhook.gs` to resolve camelCase field names directly.
+  - Updated `checkRbac()` and `checkUpdateRbac()` in `webhook.gs` to permit non-`VIEWER` internal roles to upload attachments and update non-status transaction fields.
+- **Files touched**: `src/components/EditTransactionModal.tsx`, `src/App.tsx`, `src/services/transactionService.ts`, `src/services/autoSyncService.ts`, `webhook.gs`, `src/components/InstructionModal.tsx`, `src/config/version.ts`, `CHANGELOG.md`, `GATE_manual.md`.
+
 ## [v3.15.0] - 2026-10-19
 ### User-Centric UI/UX Audit, Button Density Organization & Streamlined Transaction Input
 - **User-Centric Input Transaksi (Fast & Focused Entry)**:

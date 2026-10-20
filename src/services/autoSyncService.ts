@@ -572,7 +572,70 @@ export async function pushPendingTransactionsToSheets(
 }
 
 /**
- * Syncs transaction updates (approval status, edits, etc.) back to Google Sheets.
+ * Uploads attachment files for an existing transaction via Google Apps Script Webhook.
+ */
+export async function uploadAttachmentsForTransaction(
+  tx: Transaction,
+  attachments: { name: string; blob?: Blob }[],
+  customFolderId?: string
+): Promise<{
+  success: boolean;
+  uploadedUrls: string[];
+  message: string;
+}> {
+  const uploadedUrls: string[] = [];
+  if (!attachments || attachments.length === 0) {
+    return { success: true, uploadedUrls: [], message: 'Tidak ada file baru untuk diunggah.' };
+  }
+
+  const webhookUrl = getWebhookUrl();
+  if (!webhookUrl) {
+    return { success: false, uploadedUrls: [], message: 'URL Webhook belum dikonfigurasi.' };
+  }
+
+  const parentFolder = customFolderId || ROOT_ATTACHMENT_FOLDER_ID;
+  for (const item of attachments) {
+    if (item.blob) {
+      try {
+        const base64Data = await blobToBase64(item.blob);
+        const upRes = await fetch(webhookUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            action: 'upload_attachment',
+            authKey: getWebhookAuthKey(),
+            actorEmail: getActorEmail(),
+            sessionToken: getSessionTokenForWebhook(),
+            folderId: parentFolder,
+            projectCode: tx.projectCode || '26IN04',
+            fileName: item.name,
+            mimeType: item.blob.type || (item.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg'),
+            base64Data
+          })
+        });
+        if (upRes.ok) {
+          const upData = await upRes.json();
+          if (upData.success && upData.fileUrl) {
+            uploadedUrls.push(upData.fileUrl);
+          }
+        }
+      } catch (upErr) {
+        console.warn('Webhook attachment upload notice:', upErr);
+      }
+    }
+  }
+
+  return {
+    success: uploadedUrls.length > 0,
+    uploadedUrls,
+    message: uploadedUrls.length > 0
+      ? `${uploadedUrls.length} file nota berhasil diunggah ke Google Drive.`
+      : 'File nota tersimpan di perangkat lokal.'
+  };
+}
+
+/**
+ * Syncs transaction updates (approval status, edits, attachments, etc.) back to Google Sheets.
  */
 export async function syncApprovalStatusToWorkspace(
   txId: string,
@@ -582,6 +645,21 @@ export async function syncApprovalStatusToWorkspace(
   const webhookUrl = getWebhookUrl();
   if (webhookUrl) {
     try {
+      const normalizedUpdates: Record<string, any> = { ...updates };
+      if (updates.attachmentUrls !== undefined) normalizedUpdates.ATTACHMENT_URLS = updates.attachmentUrls;
+      if (updates.attachmentIds !== undefined) normalizedUpdates.ATTACHMENT_IDS = updates.attachmentIds;
+      if (updates.txDate !== undefined) normalizedUpdates.DATE = formatToDmy(updates.txDate) || updates.txDate;
+      if (updates.vendor !== undefined) normalizedUpdates.VENDOR = updates.vendor;
+      if (updates.description !== undefined) normalizedUpdates.DESCRIPTION = updates.description;
+      if (updates.invNo !== undefined) normalizedUpdates.INV_NO = updates.invNo;
+      if (updates.simplifiedCategory !== undefined) normalizedUpdates.SIMPLIFIED_CATEGORY = updates.simplifiedCategory;
+      if (updates.pic !== undefined) normalizedUpdates.PIC = updates.pic;
+      if (updates.dept !== undefined) normalizedUpdates.DEPT = updates.dept;
+      if (updates.paidIdr !== undefined) normalizedUpdates.PAID_IDR = updates.paidIdr;
+      if (updates.receivedIdr !== undefined) normalizedUpdates.RECEIVED_IDR = updates.receivedIdr;
+      if (updates.ppn !== undefined) normalizedUpdates.PPN = updates.ppn;
+      if (updates.wht !== undefined) normalizedUpdates.WHT = updates.wht;
+
       const res = await fetch(webhookUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -591,13 +669,13 @@ export async function syncApprovalStatusToWorkspace(
           actorEmail: getActorEmail(),
           sessionToken: getSessionTokenForWebhook(), // v3.14.4 (MUST-3)
           txId,
-          updates
+          updates: normalizedUpdates
         })
       });
       if (res.ok) {
         const data = await res.json();
         if (data.success) {
-          return { success: true, message: 'Status persetujuan disinkronkan ke Spreadsheet.' };
+          return { success: true, message: 'Perubahan transaksi disinkronkan ke Spreadsheet.' };
         }
         // v3.14.4 (MUST-3): explicit server rejection (e.g. session expired,
         // not your turn to approve) — show the real error, don't pretend saved.

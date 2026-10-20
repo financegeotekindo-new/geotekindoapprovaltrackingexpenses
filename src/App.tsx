@@ -143,6 +143,7 @@ import {
 } from './services/sheetInspector';
 import {
   autoSyncTransactionToWorkspace,
+  uploadAttachmentsForTransaction,
   pushPendingTransactionsToSheets,
   getWebhookUrl,
   saveWebhookUrl,
@@ -171,7 +172,7 @@ import {
   blobToDataUrl,
   StoredAttachment
 } from './services/attachmentStorage';
-import { EditTransactionModal } from './components/EditTransactionModal';
+import { EditTransactionModal, EditAttachedFile } from './components/EditTransactionModal';
 import { DeleteConfirmationModal } from './components/DeleteConfirmationModal';
 import { LoginPage } from './components/LoginPage';
 import { ReceiptScannerModal } from './components/ReceiptScannerModal';
@@ -904,17 +905,96 @@ export default function App() {
     }
   };
 
-  const handleSaveEditTransaction = async (updates: Partial<Transaction>) => {
+  const handleSaveEditTransaction = async (updates: Partial<Transaction>, newFiles?: EditAttachedFile[]) => {
     if (!editingTx) return;
-    const res = updateTransactionData(editingTx.txId, updates, user);
+    const finalUpdates: Partial<Transaction> = { ...updates };
+
+    // Process and upload newly attached files (camera scan or mobile file upload) if any
+    if (newFiles && newFiles.length > 0) {
+      const rawVoucher = editingTx.voucherNo || editingTx.txId;
+      const parts = rawVoucher.split('/').filter(Boolean);
+      let cleanVoucher: string;
+      if (parts.length >= 3 && /^\d{4}$/.test(parts[parts.length - 2])) {
+        const projectCode = parts[0];
+        const seqStr = parts[parts.length - 1];
+        const ym = parts[parts.length - 2];
+        const mmYY = ym.length === 4 ? `${ym.slice(2)}${ym.slice(0, 2)}` : ym;
+        const hasIN = parts.length === 4 && parts[1].toUpperCase() === 'IN';
+        cleanVoucher = hasIN
+          ? `${projectCode}_IN_${mmYY}_${seqStr}`
+          : `${projectCode}_${mmYY}_${seqStr}`;
+      } else {
+        cleanVoucher = rawVoucher.replace(/[/\\:\s]+/g, '_');
+      }
+
+      const renamedFiles = newFiles.map((f, idx) => {
+        const rawName = f.name || 'nota.pdf';
+        const ext = rawName.includes('.') ? rawName.split('.').pop() : ((f.blob?.type === 'application/pdf') ? 'pdf' : 'jpg');
+        const finalName = newFiles.length > 1
+          ? `${cleanVoucher}_NOTA_${idx + 1}.${ext}`
+          : `${cleanVoucher}_NOTA.${ext}`;
+        const finalBlob = f.blob || new Blob([], { type: 'application/pdf' });
+        return {
+          name: finalName,
+          blob: finalBlob
+        };
+      });
+
+      // Save to local IndexedDB for immediate preview on this device
+      if (renamedFiles.length > 0 && renamedFiles[0].blob) {
+        try {
+          const firstFile = renamedFiles[0];
+          const dataUrl = await blobToDataUrl(firstFile.blob);
+          const stored: StoredAttachment = {
+            txId: editingTx.txId,
+            voucherNo: editingTx.voucherNo,
+            fileName: firstFile.name,
+            mimeType: firstFile.blob.type || (firstFile.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg'),
+            size: firstFile.blob.size,
+            dataUrl,
+            blob: firstFile.blob,
+            updatedAt: Date.now()
+          };
+          await saveStoredAttachment(stored);
+          if (selectedTx && selectedTx.txId === editingTx.txId) {
+            setLocalAttachment(stored);
+          }
+        } catch (attErr) {
+          console.warn('Gagal menyimpan lampiran edit ke IndexedDB:', attErr);
+        }
+      }
+
+      const finalAttachmentIds = renamedFiles.map(rf => rf.name).join(', ');
+      finalUpdates.attachmentIds = finalAttachmentIds;
+
+      try {
+        const uploadRes = await uploadAttachmentsForTransaction(editingTx, renamedFiles, attachmentRootFolderId);
+        if (uploadRes.uploadedUrls && uploadRes.uploadedUrls.length > 0) {
+          finalUpdates.attachmentUrls = uploadRes.uploadedUrls.join(', ');
+        }
+      } catch (upErr) {
+        console.warn('Upload attachment on edit notice:', upErr);
+      }
+    }
+
+    const res = updateTransactionData(editingTx.txId, finalUpdates, user);
     if (res.success) {
       const fresh = getTransactions();
       setTransactions(fresh);
       saveTransactionsToCloud(fresh, true).catch(() => {});
-      showToast(res.message, 'ok');
+      if (selectedTx && selectedTx.txId === editingTx.txId) {
+        const updatedSel = fresh.find(t => t.txId === editingTx.txId);
+        if (updatedSel) setSelectedTx(updatedSel);
+      }
+      showToast(
+        newFiles && newFiles.length > 0
+          ? `${res.message} Lampiran nota (${finalUpdates.attachmentIds}) berhasil disimpan!`
+          : res.message,
+        'ok'
+      );
 
       // Sync update to Webhook / Sheets in background
-      syncApprovalStatusToWorkspace(editingTx.txId, updates, googleToken).catch(() => {});
+      syncApprovalStatusToWorkspace(editingTx.txId, finalUpdates, googleToken).catch(() => {});
       setEditingTx(null);
     } else {
       showToast(res.message, 'err');
@@ -2134,7 +2214,18 @@ export default function App() {
                 <span>Buka di Google Drive</span>
               </a>
             )}
-            <div className="flex items-center gap-1.5 w-full sm:w-auto">
+            <div className="flex items-center gap-1.5 w-full sm:w-auto flex-wrap">
+              {user.role !== 'VIEWER' && (
+                <button
+                  type="button"
+                  onClick={() => setEditingTx(tx)}
+                  className="flex-1 sm:flex-initial px-2.5 py-1.5 bg-[#0F9E8E] hover:bg-[#0C8678] text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition shadow-xs text-center"
+                  title="Upload atau Scan File Nota Baru"
+                >
+                  <Paperclip className="w-3 h-3" />
+                  <span>+ Upload / Scan Nota</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setIsEditingAttachmentUrl(!isEditingAttachmentUrl)}
@@ -4233,25 +4324,25 @@ export default function App() {
                               >
                                 <Printer className="w-3.5 h-3.5" />
                               </button>
+                              {user.role !== 'VIEWER' && (
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingTx(tx)}
+                                  title="Edit Transaksi / Tambah Lampiran Nota"
+                                  className="w-7 h-7 inline-flex items-center justify-center rounded-lg text-amber-600 hover:text-amber-800 hover:bg-amber-50 transition"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
                               {(isSuperAdmin || (tx.createdBy === user.email && (tx.status || '').startsWith('PENDING'))) && (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() => setEditingTx(tx)}
-                                    title="Edit Transaksi"
-                                    className="w-7 h-7 inline-flex items-center justify-center rounded-lg text-amber-600 hover:text-amber-800 hover:bg-amber-50 transition"
-                                  >
-                                    <Edit3 className="w-3.5 h-3.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setDeletingTx(tx)}
-                                    title="Hapus Transaksi"
-                                    className="w-7 h-7 inline-flex items-center justify-center rounded-lg text-rose-500 hover:text-rose-700 hover:bg-rose-50 transition"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                </>
+                                <button
+                                  type="button"
+                                  onClick={() => setDeletingTx(tx)}
+                                  title="Hapus Transaksi"
+                                  className="w-7 h-7 inline-flex items-center justify-center rounded-lg text-rose-500 hover:text-rose-700 hover:bg-rose-50 transition"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
                               )}
                             </div>
                           </td>
@@ -4385,25 +4476,26 @@ export default function App() {
                           <Printer className="w-3 h-3" />
                           <span>{t.printA5}</span>
                         </button>
+                        {user.role !== 'VIEWER' && (
+                          <button
+                            type="button"
+                            onClick={() => setEditingTx(tx)}
+                            title="Edit Transaksi / Tambah Lampiran Nota"
+                            className="h-7 px-2.5 rounded-lg inline-flex items-center justify-center gap-1 bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200 font-semibold text-[11px] transition"
+                          >
+                            <Edit3 className="w-3 h-3" />
+                            <span>Edit / Nota</span>
+                          </button>
+                        )}
                         {(isSuperAdmin || (tx.createdBy === user.email && (tx.status || '').startsWith('PENDING'))) && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => setEditingTx(tx)}
-                              title="Edit Transaksi"
-                              className="h-7 w-7 rounded-lg inline-flex items-center justify-center bg-amber-50 text-amber-700 hover:bg-amber-100 border border-amber-200 transition"
-                            >
-                              <Edit3 className="w-3 h-3" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setDeletingTx(tx)}
-                              title="Hapus Transaksi"
-                              className="h-7 w-7 rounded-lg inline-flex items-center justify-center bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 transition"
-                            >
-                              <Trash2 className="w-3 h-3" />
-                            </button>
-                          </>
+                          <button
+                            type="button"
+                            onClick={() => setDeletingTx(tx)}
+                            title="Hapus Transaksi"
+                            className="h-7 w-7 rounded-lg inline-flex items-center justify-center bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 transition"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
                         )}
                       </div>
                     </div>
@@ -4705,7 +4797,7 @@ export default function App() {
 
                         {/* Single Unified Action Footer */}
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-t border-slate-100 pt-2.5">
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex items-center gap-1.5 flex-wrap">
                             <button
                               type="button"
                               onClick={() => {
@@ -4717,6 +4809,17 @@ export default function App() {
                               <Eye className="w-3.5 h-3.5 text-teal-700" />
                               <span>Periksa Voucher & Nota</span>
                             </button>
+                            {user.role !== 'VIEWER' && (
+                              <button
+                                type="button"
+                                onClick={() => setEditingTx(t)}
+                                className="px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold inline-flex items-center gap-1 transition"
+                                title="Edit Transaksi / Tambah Lampiran Nota"
+                              >
+                                <Edit3 className="w-3.5 h-3.5 text-amber-700" />
+                                <span>Edit / + Nota</span>
+                              </button>
+                            )}
                             {t.attachmentUrls && (
                               <a
                                 href={extractCleanUrl(t.attachmentUrls)}
@@ -6089,6 +6192,16 @@ export default function App() {
                 >
                   Tutup
                 </button>
+                {user.role !== 'VIEWER' && (
+                  <button
+                    type="button"
+                    onClick={() => setEditingTx(selectedTx)}
+                    className="w-full sm:w-auto px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                  >
+                    <Edit3 className="w-3.5 h-3.5 text-amber-700" />
+                    <span>Edit / + Nota</span>
+                  </button>
+                )}
                 {(selectedTx.status === 'PENDING_SM' || selectedTx.status === 'PENDING_PM') && user.role !== 'VIEWER' && (
                   <>
                     <button

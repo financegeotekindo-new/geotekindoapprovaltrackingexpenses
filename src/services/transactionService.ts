@@ -955,12 +955,19 @@ export function processBulkApproval(
  */
 export function updateTransactionAttachment(txId: string, attachmentUrl: string, attachmentIds?: string): boolean {
   const all = getTransactions();
-  const target = all.find(t => t.txId === txId);
-  if (target) {
-    target.attachmentUrls = attachmentUrl;
-    if (attachmentIds) {
-      target.attachmentIds = attachmentIds;
+  let found = false;
+  all.forEach(t => {
+    if (t.txId === txId || t.txId.startsWith(`${txId}_`)) {
+      if (attachmentUrl !== undefined && attachmentUrl !== '') {
+        t.attachmentUrls = attachmentUrl;
+      }
+      if (attachmentIds !== undefined && attachmentIds !== '') {
+        t.attachmentIds = attachmentIds;
+      }
+      found = true;
     }
+  });
+  if (found) {
     saveTransactions([...all]);
     return true;
   }
@@ -969,9 +976,14 @@ export function updateTransactionAttachment(txId: string, attachmentUrl: string,
 
 export function updateTransactionAttachmentIds(txId: string, attachmentIds: string): boolean {
   const all = getTransactions();
-  const target = all.find(t => t.txId === txId);
-  if (target) {
-    target.attachmentIds = attachmentIds;
+  let found = false;
+  all.forEach(t => {
+    if (t.txId === txId || t.txId.startsWith(`${txId}_`)) {
+      t.attachmentIds = attachmentIds;
+      found = true;
+    }
+  });
+  if (found) {
     saveTransactions([...all]);
     return true;
   }
@@ -1044,8 +1056,9 @@ export function mergeSheetWithLocalPending(sheetTxs: Transaction[]): Transaction
 }
 
 /**
- * Updates transaction data (Vendor, Description, Amount, Date, InvNo, Category, etc.)
- * Authorized for Super Admin anytime, or for the Maker while still in PENDING status.
+ * Updates transaction data (Vendor, Description, Amount, Date, InvNo, Category, Attachments, etc.)
+ * Authorized for all internal non-VIEWER roles across pending and approved statuses.
+ * Preserves approval status when only attachments or non-financial metadata are updated.
  */
 export function updateTransactionData(
   txId: string,
@@ -1057,18 +1070,21 @@ export function updateTransactionData(
   if (idx === -1) {
     return { success: false, message: `Transaksi ${txId} tidak ditemukan.`, affectedTxIds: [] };
   }
-  const current = all[idx];
-  const isSuperAdmin = user.role === 'ADMIN';
-  const isCreator = current.createdBy === user.email;
-  const isPending = (current.status || '').startsWith('PENDING');
-
-  if (!isSuperAdmin && (!isCreator || !isPending)) {
+  if (user.role === 'VIEWER') {
     return {
       success: false,
-      message: 'Hanya Super Admin atau staf pembuat (selama status Menunggu) yang dapat mengedit transaksi ini.',
+      message: 'Mode Peninjau (Viewer) tidak dapat mengubah transaksi.',
       affectedTxIds: []
     };
   }
+
+  const current = all[idx];
+  const financialChanged =
+    (updates.paidIdr !== undefined && Number(updates.paidIdr) !== Number(current.paidIdr || 0)) ||
+    (updates.receivedIdr !== undefined && Number(updates.receivedIdr) !== Number(current.receivedIdr || 0)) ||
+    (updates.ppn !== undefined && Number(updates.ppn) !== Number(current.ppn || 0)) ||
+    (updates.wht !== undefined && Number(updates.wht) !== Number(current.wht || 0)) ||
+    (updates.bankCharge !== undefined && Number(updates.bankCharge) !== Number(current.bankCharge || 0));
 
   const updated: Transaction = {
     ...current,
@@ -1077,14 +1093,28 @@ export function updateTransactionData(
   };
   all[idx] = updated;
 
-  // v3.12.13: Any edit to a non-pending transaction resets status
-  // to PENDING_SM so it must flow through approval chain again.
-  const wasApproved = !(current.status || '').startsWith('PENDING');
+  // Reset to PENDING_SM only if a non-pending transaction had its financial amounts modified
+  const wasApproved = !(current.status || '').startsWith('PENDING') && financialChanged;
   if (wasApproved) {
     all[idx] = { ...updated, status: 'PENDING_SM' as const };
   }
 
   const affectedTxIds = [txId];
+
+  // Propagate attachmentUrls / attachmentIds changes to linked child rows (_PPN, _WHT, _BC)
+  if (updates.attachmentUrls !== undefined || updates.attachmentIds !== undefined) {
+    all.forEach((t, i) => {
+      if (t.txId.startsWith(`${txId}_`)) {
+        all[i] = {
+          ...t,
+          ...(updates.attachmentUrls !== undefined ? { attachmentUrls: updates.attachmentUrls } : {}),
+          ...(updates.attachmentIds !== undefined ? { attachmentIds: updates.attachmentIds } : {}),
+          syncStatus: 'pending_sync'
+        };
+        if (!affectedTxIds.includes(t.txId)) affectedTxIds.push(t.txId);
+      }
+    });
+  }
 
   // If voucherNo changed on parent transaction, update linked PPN/WHT child voucher numbers
   if (updates.voucherNo && updates.voucherNo !== current.voucherNo) {

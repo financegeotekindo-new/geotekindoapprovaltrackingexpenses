@@ -1,7 +1,7 @@
 /**
  * GATE APP - CENTRALIZED GOOGLE WORKSPACE BRIDGE (Webhook.gs)
  * PT. GEOTEKINDO - PETTY CASH SYSTEM
- * VERSION: v3.14.3
+ * VERSION: v3.15.1
  * 
  * =========================================================================
  * DAFTAR PERBAIKAN 10 BUG UTAMA, TAB CASHONHAND & FITUR IDEMPOTENCY WAJIB:
@@ -254,8 +254,8 @@ function checkRbac(action, role, data) {
   }
 
   if (RBAC_CREATE_ACTIONS.indexOf(action) !== -1) {
-    if (role === 'ADMIN' || role === 'MAKER') return { allowed: true };
-    return { allowed: false, error: 'Akses ditolak: hanya MAKER/ADMIN yang boleh membuat transaksi (role: ' + role + ').' };
+    if (role !== 'VIEWER') return { allowed: true };
+    return { allowed: false, error: 'Akses ditolak: role VIEWER tidak boleh membuat transaksi atau mengunggah lampiran.' };
   }
 
   if (RBAC_ADMIN_ACTIONS.indexOf(action) !== -1) {
@@ -273,6 +273,9 @@ function checkRbac(action, role, data) {
 
 function checkUpdateRbac(role, data) {
   if (role === 'ADMIN') return { allowed: true };
+  if (role === 'VIEWER') {
+    return { allowed: false, error: 'Akses ditolak: Mode Viewer tidak dapat mengubah transaksi.' };
+  }
   var updates = data && data.updates ? data.updates : {};
   var status = String(updates.status || '').trim().toUpperCase();
   // Allow SITE_MANAGER and PROJECT_MANAGER to repair unnumbered voucher placeholders
@@ -284,8 +287,9 @@ function checkUpdateRbac(role, data) {
   if (isOnlyVoucherFix && (role === 'SITE_MANAGER' || role === 'PROJECT_MANAGER')) {
     return { allowed: true };
   }
-  if (!status) {
-    return { allowed: false, error: 'Akses ditolak: hanya ADMIN yang boleh mengubah transaksi tanpa perubahan status approval.' };
+  // Allow internal roles (MAKER, OPERATOR, SITE_MANAGER, PROJECT_MANAGER) to edit transaction details or attach receipts when not elevating approval status
+  if (!status || status === 'PENDING_SM') {
+    return { allowed: true };
   }
   if (status.indexOf('REIMBURSE') !== -1 || status.indexOf('CAIR') !== -1 || status.indexOf('PAID') !== -1) {
     return { allowed: false, error: 'Akses ditolak: hanya ADMIN (Finance) yang boleh melakukan reimbursement (status ' + status + ').' };
@@ -447,8 +451,16 @@ function matchHeaderIndex(headerRow, targetKey) {
     var hClean = cleanKey(headerRow[i]);
     if (hClean && hClean === targetClean) return i;
   }
-  // 2. Cek alias terdaftar
+  // 2. Cek alias terdaftar (mendukung baik key kanonikal maupun camelCase dari client)
   var aliases = HEADER_ALIASES[targetKey];
+  if (!aliases) {
+    for (var canonicalKey in HEADER_ALIASES) {
+      if (cleanKey(canonicalKey) === targetClean || HEADER_ALIASES[canonicalKey].indexOf(targetClean) !== -1) {
+        aliases = HEADER_ALIASES[canonicalKey];
+        break;
+      }
+    }
+  }
   if (aliases && aliases.length > 0) {
     for (var j = 0; j < headerRow.length; j++) {
       var colClean = cleanKey(headerRow[j]);

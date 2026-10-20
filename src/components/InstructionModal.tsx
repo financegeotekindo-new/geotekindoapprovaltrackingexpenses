@@ -146,9 +146,9 @@ export const InstructionModal: React.FC<InstructionModalProps> = ({
                     3
                   </span>
                   <div>
-                    <strong className="text-slate-900 block">Unggah atau Scan Nota</strong>
+                    <strong className="text-slate-900 block">Unggah, Scan, atau Susulkan Nota via Edit</strong>
                     <span className="text-slate-600">
-                      Klik <strong>Pilih File</strong> atau <strong>Buka Scanner & PDF Studio</strong>, lalu tekan <strong>SUBMIT EXPENSE</strong>.
+                      Klik <strong>Pilih File</strong> atau <strong>Buka Scanner & PDF Studio</strong>, lalu tekan <strong>SUBMIT EXPENSE</strong>. Jika nota fisik baru ada belakangan, Anda dapat menyusulkan foto/PDF kapan saja lewat tombol <strong>Edit</strong> (termasuk setelah transaksi disetujui) tanpa mereset status approval.
                     </span>
                   </div>
                 </div>

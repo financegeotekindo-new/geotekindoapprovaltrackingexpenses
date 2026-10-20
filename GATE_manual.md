@@ -1,7 +1,7 @@
 # GATE — Petty Cash Management System
 
 > **Dokumen Panduan Lengkap** — untuk handover antar AI dan referensi user.
-> **Versi:** v3.15.0 (Oktober 2026)
+> **Versi:** v3.15.1 (Oktober 2026)
 > **Repo:** `financegeotekindo-new/GATE`
 
 ---
@@ -26,6 +26,7 @@
 16. [Changelog](#16-changelog)
 17. [v3.14.0 — Persistent Session & Deployment](#17-v3140--persistent-session--deployment)
 18. [v3.15.0 — Audit UI/UX User-Centric & Penataan Kepadatan Tombol](#18-v3150--audit-uiux-user-centric--penataan-kepadatan-tombol)
+19. [v3.15.1 — Tambah & Susulkan Lampiran Nota di Edit Transaksi (Mobile & Lintas Status)](#19-v3151--tambah--susulkan-lampiran-nota-di-edit-transaksi-mobile--lintas-status)
 
 ---
 
@@ -362,8 +363,9 @@ SHA-256(email.toLowerCase() + ":" + password) → lowercase hex (64 chars)
 |---|---|---|---|---|---|
 | Login | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Read transactions | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Create transaction | ✅ | ❌ | ❌ | ✅ | ❌ |
-| Update (edit fields) | ✅ | ❌ | ❌ | ❌* | ❌ |
+| Create transaction | ✅ | ✅ | ✅ | ✅ | ❌ |
+| Upload / tambah lampiran nota | ✅ | ✅ | ✅ | ✅ | ❌ |
+| Update (edit fields / lampiran) | ✅ | ✅* | ✅* | ✅* | ❌ |
 | Approve L1 (PENDING_SM → PENDING_PM) | ✅ | ❌ | ✅ | ❌ | ❌ |
 | Approve L2 (PENDING_PM → APPROVED) | ✅ | ✅ | ❌ | ❌ | ❌ |
 | Reject L1 | ✅ | ❌ | ✅ | ❌ | ❌ |
@@ -374,7 +376,7 @@ SHA-256(email.toLowerCase() + ":" + password) → lowercase hex (64 chars)
 | Reset passwords | ✅ | ❌ | ❌ | ❌ | ❌ |
 | Init CashOnHand | ✅ | ❌ | ❌ | ❌ | ❌ |
 
-\* MAKER bisa edit transaksi sendiri hanya jika status masih PENDING.
+\* Seluruh role internal non-`VIEWER` dapat membuka **Edit Transaksi** untuk menambahkan/menyusulkan lampiran nota atau melengkapi data administrasi (seperti No. Invoice). Jika hanya lampiran atau info non-nominal yang diubah, status `PENDING_PM` / `APPROVED` tetap terjaga. Jika nominal uang diubah pada transaksi non-`PENDING_SM`, status otomatis kereset ke `PENDING_SM` untuk verifikasi ulang.
 
 ---
 
@@ -422,11 +424,11 @@ Tab **Approval** memiliki dua filter yang bekerja kombinasi (kedua filter harus 
 
 | Status | Keterangan | Bisa diubah oleh |
 |---|---|---|
-| `PENDING_SM` | Menunggu approval Site Manager | SM → approve/reject; MAKER → edit |
-| `PENDING_PM` | Menunggu approval Project Manager | PM → approve/reject |
-| `APPROVED` | Sudah disetujui PM, menunggu pembayaran | ADMIN → mark PAID/REIMBURSED |
-| `REJECT_SM` | Ditolak SM | MAKER → edit & resubmit |
-| `REJECT_PM` | Ditolak PM | MAKER → edit & resubmit |
+| `PENDING_SM` | Menunggu approval Site Manager | SM → approve/reject; Non-VIEWER → edit & tambah lampiran |
+| `PENDING_PM` | Menunggu approval Project Manager | PM → approve/reject; Non-VIEWER → susulkan lampiran (tanpa reset status) atau edit nominal (reset ke `PENDING_SM`) |
+| `APPROVED` | Sudah disetujui PM, menunggu pembayaran | ADMIN → mark PAID/REIMBURSED; Non-VIEWER → susulkan lampiran/no. nota (tanpa reset status) |
+| `REJECT_SM` | Ditolak SM | MAKER / Non-VIEWER → edit & resubmit (otomatis ke `PENDING_SM`) |
+| `REJECT_PM` | Ditolak PM | MAKER / Non-VIEWER → edit & resubmit (otomatis ke `PENDING_SM`) |
 | `DELETED` | Dihapus (soft delete) | ADMIN |
 | `REIMBURSED` / `PAID` | Sudah dibayar | ADMIN |
 
@@ -537,14 +539,13 @@ Setiap transaksi pengeluaran (`flow: 'OUT'`) yang memiliki PPN, PPh, atau Bank C
 
 ## 11. Lampiran & Drive
 
-### 11.1 Alur Upload
+### 11.1 Alur Upload (Input Baru & Edit Transaksi)
 
-1. User pilih file di frontend
-2. Frontend convert ke base64
-3. Kirim ke webhook via `upload_attachment` action
-4. Webhook decode base64, simpan ke Google Drive
-5. Webhook return `fileId` + `fileUrl`
-6. Frontend simpan `attachmentIds` dan `attachmentUrls` di transaksi
+1. User pilih file (`Upload File / Foto`) atau gunakan `Scan Kamera` di form **Input Transaksi** maupun di modal **Edit Transaksi** (`EditTransactionModal.tsx`).
+2. Frontend me-rename file sesuai nomor voucher standar (`{cleanVoucher}_NOTA.pdf`) dan menyimpan salinan lokal di IndexedDB (`saveAttachmentLocal`).
+3. Frontend convert file ke base64 dan kirim ke webhook via `upload_attachment` action (`uploadAttachmentsForTransaction`).
+4. Webhook decode base64, simpan ke Google Drive, dan return `fileId` + `fileUrl`.
+5. Frontend menyimpan `attachmentIds` dan `attachmentUrls` di transaksi induk beserta baris anak (`_VAT`, `_WHT`, `_BC`), lalu menyinkronkannya ke Google Sheets via `update_transaction`.
 
 ### 11.1.1 Penamaan File Mengikuti Nomor Voucher (v3.12.2)
 
@@ -759,6 +760,15 @@ Untuk changelog lengkap, lihat file **[CHANGELOG.md](./CHANGELOG.md)** di repo.
 
 | Versi | Tanggal | Perubahan Utama |
 |---|---|---|
+| **v3.15.1** | Okt 2026 | **Tambah & Susulkan Lampiran Nota di Edit Transaksi (Mobile & Lintas Status)**: fitur **Upload File / Foto**, **Scan Kamera**, dan **Link Google Drive** langsung di dalam `EditTransactionModal.tsx`; tombol **Edit** & pintasan **Upload / Scan File** tersedia untuk semua status (`PENDING_SM`, `PENDING_PM`, `APPROVED`) di Mobile & Desktop; menambah/mengganti lampiran tanpa mengubah nominal uang **tidak mereset** status persetujuan (`PENDING_PM` / `APPROVED` tetap aman). Lihat [Section 19](#19-v3151--tambah--susulkan-lampiran-nota-di-edit-transaksi-mobile--lintas-status). |
+| **v3.15.0** | Okt 2026 | **Audit UI/UX User-Centric & Penataan Kepadatan Tombol**: form input transaksi difokuskan ke 5 kolom inti + accordion pajak opsional; konsolidasi tombol di Header, Sidebar Footer, Kartu Proyek, Daftar Transaksi, Antrian Persetujuan, dan Pengaturan Admin. Lihat [Section 18](#18-v3150--audit-uiux-user-centric--penataan-kepadatan-tombol). |
+| **v3.14.9** | Okt 2026 | **Dashboard Zero-Flicker Architecture**: state transaksi diinisialisasi langsung dari cache lokal (`getTransactions()`), single-flight sync ke Google Sheet saat muat awal, penghapusan polling 12 detik yang menyebabkan angka melompat. |
+| **v3.14.8** | Okt 2026 | **Dashboard Recent Transactions (10 Terbaru)**: pengurutan eksplisit berdasarkan tanggal terbaru (`txDate` desc), `noUrut` desc, dan indeks baris sheet. |
+| **v3.14.7** | Okt 2026 | **Webhook Canonical Migration & Multi-Layer Cache Self-Healing**: sanitasi URL duplikat/spasi (`sanitizeWebhookUrl`), pembersihan cache otomatis pra-bundle & tombol reset cache mandiri di halaman login. |
+| **v3.14.6** | Okt 2026 | **Live Update Smoothing (SWR Pattern)**: caching hasil sinkronisasi di `localStorage` untuk mencegah kedipan visual saat pembaruan latar belakang. |
+| **v3.14.5** | Okt 2026 | **Cleanup Audit (#13, #15, #16)**: penghapusan dependensi tak terpakai, pemindahan skrip logo ke `scripts/`, dan dokumentasi promosi otomatis ADMIN baris pertama. |
+| **v3.14.4** | Okt 2026 | **Security Perimeter (4× MUST-FIX)**: penghapusan fallback Gviz tanpa autentikasi untuk sheet Users, pembersihan kolom PASSWORD dari respons baca, validasi token sesi server-side, dan pemaksaan `PENDING_SM` saat buat transaksi baru. |
+| **v3.14.3** | Okt 2026 | **Security Hardening (3× P0) + Data Freshness Indicator**: perbaikan var-hoisting `update_transaction`, penghapusan fallback secret hardcoded, penguncian write `firestore.rules`, dan banner cek versi baru (`VersionCheckBanner.tsx`). |
 | **v3.14.2** | Okt 2026 | **Webhook-Only Cleanup (penuntasan Methods 2+3 removal)**: dialog koneksi tinggal 1 metode (Webhook) — tab OAuth & Token Manual dihapus total; Cash on Hand (`cashOnHandService.ts`) migrasi penuh ke webhook (`init/get/add_cash_on_hand`) sehingga browser baru/incognito langsung membaca data tanpa OAuth; seluruh mesin OAuth dihapus dari `auth.ts` (`googleSignIn`, `googleSignInWithGis`, `connectWithManualToken`, `refreshGoogleAccessTokenSilently`, `loadGisScript`); pesan error "Gagal membaca spreadsheet" diganti dengan pesan netral webhook. **Tidak perlu redeploy Apps Script** (`webhook.gs` tidak berubah). |
 | **v3.14.1** | Okt 2026 | **Canonical Webhook URL — URL produksi asli di-embed** sebagai fallback bawaan di `src/config/webhookConfig.ts`; browser/incognito/perangkat baru otomatis LIVE tanpa setup manual di Pengaturan. Hanya frontend; tanpa redeploy Apps Script. |
 | **v3.14.0** | Okt 2026 | **Persistent Firestore Session + 2× P0 Closure**: sesi login persisten lintas perangkat (`users/{email}/sessions/{sessionId}`, token 64-hex, restore otomatis saat aplikasi dibuka, "Logout Semua Device", ganti sandi mencabut semua sesi); P0-1 `download_attachment` (preview bukti transaksi semua role tanpa OAuth); P0-2 `update_user` (ADMIN ubah profil/role/proyek user via webhook). Lihat [Section 17](#17-v3140--persistent-session--deployment). |
@@ -856,6 +866,28 @@ users/{encodeURIComponent(email)}/sessions/{sessionId}
 - **Pengaturan & Sinkronisasi Sheet (Admin)**:
   - Pintasan admin (*Kelola Pengguna*, *Setup Header Sheet*, dan *Toggle QR Voucher*) dikonsolidasikan dalam satu kartu **Administrasi & Konfigurasi**.
   - Halaman **Sinkronisasi Sheet** memisahkan tombol sinkronisasi utama (**Tarik dari Sheet**, **Tulis ke Sheet**) dari tombol utilitas pemeriksaan (**Tinjau Baris**, **Perbaiki No. Voucher**).
+
+---
+
+## 19. v3.15.1 — Tambah & Susulkan Lampiran Nota di Edit Transaksi (Mobile & Lintas Status)
+
+### 19.1 Latar Belakang Masalah
+Sebelumnya, pengguna di perangkat **Mobile** (maupun Desktop) tidak dapat menambahkan file foto/PDF lampiran nota melalui menu **Edit Transaksi** karena:
+1. Komponen `EditTransactionModal.tsx` belum memiliki kontrol unggah file atau pemindai kamera (hanya tersedia saat input transaksi baru).
+2. Tombol **Edit** dikunci begitu transaksi masuk ke tahap `PENDING_PM` atau `APPROVED`, sehingga pengguna tidak bisa menyusulkan foto nota fisik yang baru diterima setelah transaksi disetujui.
+
+### 19.2 Solusi & Alur Penggunaan Baru
+1. **Bagian "Lampiran Bukti / Nota" di `EditTransactionModal.tsx`**:
+   - **Upload File / Foto**: Membuka pemilih file/kamera HP (`image/*,application/pdf`), mendukung unggah banyak file sekaligus.
+   - **Scan Kamera**: Membuka `ReceiptScannerModal` untuk foto nota langsung dari kamera HP, memotong otomatis, dan menghasilkan PDF standar bernama `{cleanVoucher}_NOTA.pdf`.
+   - **Link Google Drive (Opsional)**: Input URL manual tetap tersedia dan terisi otomatis dengan URL lampiran yang sudah ada.
+2. **Dapat Menyusulkan Lampiran di Semua Status (`PENDING_SM`, `PENDING_PM`, `APPROVED`)**:
+   - Seluruh pengguna internal (selain `VIEWER`) dapat menekan tombol **Edit** pada kartu transaksi mobile, tabel desktop, maupun tombol **Upload / Scan File** di dalam modal **Detail Transaksi**.
+   - **Proteksi Status Persetujuan (`updateTransactionData`)**:
+     - Jika perubahan **hanya** berupa penambahan/penggantian lampiran nota atau metadata non-finansial (No. Invoice, Vendor, Keterangan, Kategori), maka status `PENDING_PM` atau `APPROVED` beserta waktu & nama approver **tetap dipertahankan** (tidak kereset ke `PENDING_SM`).
+     - Jika nominal finansial (`paidIdr`, `receivedIdr`, `ppnAmt`, `whtAmt`, `bankCharge`) diubah pada transaksi yang sudah lewat tahap awal, status otomatis direset ke `PENDING_SM` agar diverifikasi ulang.
+3. **Sinkronisasi Otomatis ke Google Drive & Sheets**:
+   - Saat menekan **Simpan Perubahan**, file baru disimpan ke cache lokal IndexedDB dan langsung diunggah ke Google Drive via action webhook `upload_attachment` (`uploadAttachmentsForTransaction`), lalu URL Drive diperbarui ke kolom `ATTACHMENT_URLS` & `ATTACHMENT_IDS` pada baris induk dan baris anak pajak (`_VAT`, `_WHT`, `_BC`).
 
 ---
 
