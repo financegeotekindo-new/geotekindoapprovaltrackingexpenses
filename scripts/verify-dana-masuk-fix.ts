@@ -8,7 +8,10 @@
  *   - OLD behavior: entry filtered out of visibleEntries → totalTransferred = 0;
  *   - NEW behavior: ownership path (createdBy on MEKANIK tx) surfaces the entry.
  * Sections [1]–[6] cover v3.15.6 (DeptCashOnHandDashboard); section [7] covers
- * v3.15.7 Fix A (App.tsx main-dashboard scopedCashOnHandTransfers ownership path).
+ * v3.15.7 Fix A (App.tsx main-dashboard scopedCashOnHandTransfers ownership path);
+ * section [8] covers v3.15.7 FIX-1 (data reconciliation gate / flicker fix);
+ * section [9] covers v3.15.7 FIX-2 (SummaryInquiryView department access —
+ * mirrors App.tsx predicate, plugs the dual includes() substring leak).
  *
  * Run: npx tsx scripts/verify-dana-masuk-fix.ts
  */
@@ -31,6 +34,15 @@ import {
 } from '../src/services/cashOnHandService';
 import { Transaction } from '../src/types';
 import { parseCurrency } from '../src/utils/formatters';
+// v3.15.7 FIX-1 regression: data reconciliation gate (flicker fix).
+import {
+  reconcile,
+  stableContentHash,
+  resetReconcilerForTest,
+  getReconcilerState
+} from '../src/services/dataReconciler';
+// v3.15.7 FIX-2 regression: SummaryInquiryView department access control.
+import { filterSummaryPermittedTransactions } from '../src/components/SummaryInquiryView';
 
 let pass = 0;
 let fail = 0;
@@ -333,6 +345,185 @@ const adminDropdownTeknik = entries.filter(e => {
 check(
   `ADMIN (no dropdown) Dana Masuk basis unchanged: 8,000,000, got ${adminCohAll}; ADMIN dropdown TEKNIK picks 0 entries (no ownership leak), got ${adminDropdownTeknik.length}`,
   adminCohAll === 8000000 && adminDropdownTeknik.length === 0
+);
+
+// ─────────────────────────────────────────────────────────────────────────
+// [8] v3.15.7 FIX-1 — data reconciliation gate (dashboard flicker fix)
+//     Aurora dispatch contract (comment 7699032421081074719):
+//       • 等值数据不重渲染 (equal content → skip, no re-render)
+//       • 旧来源迟到不覆盖 (late response from an older fetch → dropped)
+// ─────────────────────────────────────────────────────────────────────────
+console.log('\n[8] v3.15.7 FIX-1 data reconciler');
+
+const txKey = (t: any) => String(t.txId ?? '');
+const cohKey = (e: any) => String(e.id || e.noOrder || '');
+const txA1 = [{ txId: 'T1', amount: 100 }, { txId: 'T2', amount: 200 }];
+const txA2_reordered = [{ txId: 'T2', amount: 200 }, { txId: 'T1', amount: 100 }];
+const txB1 = [{ txId: 'T1', amount: 100 }, { txId: 'T3', amount: 300 }];
+
+// [8.1] equal content → skip-equal (no re-render), order-independent hash
+resetReconcilerForTest();
+check(
+  'stableContentHash is order-independent',
+  stableContentHash(txA1, txKey) === stableContentHash(txA2_reordered, txKey)
+);
+check(
+  'first sheet payload applies',
+  reconcile('transactions', stableContentHash(txA1, txKey), 'sheet', 1000).action === 'apply'
+);
+const v81 = reconcile('transactions', stableContentHash(txA2_reordered, txKey), 'sheet', 2000);
+check(
+  '等值数据不重渲染: same content (different order, newer stamp) → skip-equal',
+  v81.action === 'skip-equal'
+);
+const v81b = reconcile('transactions', stableContentHash(txA1, txKey), 'autosync', 3000);
+check(
+  '等值数据不重渲染: same content from another source → skip-equal',
+  v81b.action === 'skip-equal'
+);
+
+// [8.2] stale-late drop — an OLDER fetch responding after a NEWER one
+resetReconcilerForTest();
+check(
+  'newer sheet response applies',
+  reconcile('transactions', stableContentHash(txB1, txKey), 'sheet', 2000).action === 'apply'
+);
+const v82 = reconcile('transactions', stableContentHash(txA1, txKey), 'sheet', 1000);
+check(
+  '旧来源迟到不覆盖: late response from older fetch (stamp 1000 < 2000) → skip-stale',
+  v82.action === 'skip-stale'
+);
+check(
+  'stale drop does not change applied state',
+  getReconcilerState().transactions.lastStamp === 2000
+);
+
+// [8.3] localStorage is only a first-paint placeholder — sheet wins the conflict
+resetReconcilerForTest();
+check(
+  'local cache placeholder applies on empty state (first paint)',
+  reconcile('transactions', stableContentHash(txA1, txKey), 'local', 0).action === 'apply'
+);
+check(
+  'sheet data replaces the placeholder (single visible update)',
+  reconcile('transactions', stableContentHash(txB1, txKey), 'sheet', 1500).action === 'apply'
+);
+check(
+  'late local cache can never clobber newer sheet data',
+  reconcile('transactions', stableContentHash(txA1, txKey), 'local', 0).action === 'skip-stale'
+);
+check(
+  'sheet data equal to placeholder → the single update collapses to zero',
+  (() => {
+    resetReconcilerForTest();
+    reconcile('transactions', stableContentHash(txA1, txKey), 'local', 0);
+    return reconcile('transactions', stableContentHash(txA1, txKey), 'sheet', 1500).action === 'skip-equal';
+  })()
+);
+
+// [8.4] same-stamp conflict — sheet-derived beats cache/autosync by priority
+resetReconcilerForTest();
+check(
+  'autosync payload applies',
+  reconcile('transactions', stableContentHash(txA1, txKey), 'autosync', 900).action === 'apply'
+);
+check(
+  'sheet payload with SAME stamp wins over autosync by priority',
+  reconcile('transactions', stableContentHash(txB1, txKey), 'sheet', 900).action === 'apply'
+);
+
+// [8.5] user mutation ALWAYS applies (bypasses staleness — intent is truth)…
+resetReconcilerForTest();
+reconcile('transactions', stableContentHash(txA1, txKey), 'sheet', 500);
+check(
+  'user mutation bypasses staleness (applies even with a smaller stamp)',
+  reconcile('transactions', stableContentHash(txB1, txKey), 'mutation', 50).action === 'apply'
+);
+// …and because App wires mutations with Date.now(), the stamp bump makes an
+// in-flight stale response lose:
+resetReconcilerForTest();
+reconcile('transactions', stableContentHash(txA1, txKey), 'sheet', 500);
+reconcile('transactions', stableContentHash(txB1, txKey), 'mutation', 550);
+check(
+  'in-flight stale sheet response (older stamp) cannot overwrite the fresh edit',
+  reconcile('transactions', stableContentHash(txA1, txKey), 'sheet', 500).action === 'skip-stale'
+);
+
+// [8.6] epoch is monotonic (only successful applies advance it)
+resetReconcilerForTest();
+const e1 = reconcile('cashOnHand', stableContentHash(txA1, cohKey), 'sheet', 100).epoch;
+const e2 = reconcile('cashOnHand', stableContentHash(txA1, cohKey), 'sheet', 200).epoch; // skip-equal
+const e3 = reconcile('cashOnHand', stableContentHash(txB1, cohKey), 'sheet', 300).epoch;
+check('epoch increments on apply only (1, stays 1, 2)', e1 === 1 && e2 === 1 && e3 === 2);
+
+// [8.7] channels are independent — a stale drop on transactions must not
+//       starve the cashOnHand channel
+resetReconcilerForTest();
+reconcile('transactions', stableContentHash(txB1, txKey), 'sheet', 2000);
+reconcile('transactions', stableContentHash(txA1, txKey), 'sheet', 1000); // stale drop
+check(
+  'cashOnHand channel unaffected by transactions arbitration',
+  reconcile('cashOnHand', stableContentHash(txA1, cohKey), 'sheet', 10).action === 'apply'
+);
+
+// ---------------------------------------------------------- 9. FIX-2 Summary access
+console.log('\n[9] FIX-2 — SummaryInquiryView department access (mirrored from App.tsx)');
+
+// Full Transaction factory so fixtures type-check without casts.
+const mkTx = (o: Partial<Transaction>): Transaction => ({
+  txId: '', voucherNo: '', txDate: '2026-10-20', vendor: '', costCode: '', description: '',
+  receivedIdr: 0, paidIdr: 0, balance: 0, invNo: '', pic: '', dept: '', type: '', noUrut: 0,
+  approvalSm: '', approvalPm: '', status: 'APPROVED', simplifiedCategory: '', createdBy: '',
+  projectCode: '26IN04', flow: 'OUT', source: 'webapp',
+  ...o
+});
+
+// MAKER Budi belongs to DRIVER — same role model as App.tsx mainTx chain.
+const makerBudi = { role: 'MAKER' as const, department: 'DRIVER', name: 'Budi Santoso', email: 'budi@geotekindo.com' };
+
+const s9Txs: Transaction[] = [
+  mkTx({ txId: 'S9-T1', dept: 'DRIVER', flow: 'OUT', paidIdr: 100000, pic: 'Budi Santoso', createdBy: 'budi@geotekindo.com' }),
+  // Substring trap: under the OLD dual includes() this leaked to DRIVER users.
+  mkTx({ txId: 'S9-T2', dept: 'PROJECT DIRECTOR DRIVER', flow: 'OUT', paidIdr: 999000, pic: 'Agus', createdBy: 'agus@geotekindo.com' }),
+  // General project top-up IN — must stay visible to MAKER (exemption).
+  mkTx({ txId: 'S9-T3', dept: 'FINANCE & ACCOUNTING', flow: 'IN', receivedIdr: 5000000, pic: 'Staff Finance', createdBy: 'finance@geotekindo.com' }),
+  // Cross-dept tx where Budi is PIC — ownership path.
+  mkTx({ txId: 'S9-T4', dept: 'MEKANIK', flow: 'OUT', paidIdr: 250000, pic: 'Budi Santoso', createdBy: 'agus@geotekindo.com' }),
+  // Unrelated department, other people's tx — must stay hidden.
+  mkTx({ txId: 'S9-T5', dept: 'HRD', flow: 'OUT', paidIdr: 777000, pic: 'Citra', createdBy: 'citra@geotekindo.com' }),
+  // Cross-dept tx Budi CREATED (no PIC match) — createdBy ownership path.
+  mkTx({ txId: 'S9-T6', dept: 'LOGISTIK', flow: 'OUT', paidIdr: 120000, pic: 'Dodi', createdBy: 'budi@geotekindo.com' }),
+  // Punctuation/case noise around the user's own department.
+  mkTx({ txId: 'S9-T7', dept: ' driver ', flow: 'OUT', paidIdr: 50000, pic: 'Eka', createdBy: 'eka@geotekindo.com' })
+];
+
+const makerVisible = filterSummaryPermittedTransactions(s9Txs, makerBudi);
+const makerVisibleIds = makerVisible.map(t => t.txId).sort();
+
+check('[9.1] MAKER sees own-department tx', makerVisibleIds.includes('S9-T1'));
+check('[9.2] anti-fuzzy: "DRIVER" must NOT see "PROJECT DIRECTOR DRIVER"', !makerVisibleIds.includes('S9-T2'));
+check('[9.3] ownership (PIC): MAKER sees cross-dept tx where they are PIC', makerVisibleIds.includes('S9-T4'));
+check('[9.4] ownership (createdBy): MAKER sees cross-dept tx they created', makerVisibleIds.includes('S9-T6'));
+check('[9.5] general project top-up IN exemption: FINANCE & ACCOUNTING inflow visible', makerVisibleIds.includes('S9-T3'));
+check('[9.6] unrelated department tx stays hidden', !makerVisibleIds.includes('S9-T5'));
+check('[9.7] punctuation/case-tolerant equality: " driver " matches DRIVER', makerVisibleIds.includes('S9-T7'));
+check(
+  '[9.8] exact parity with App.tsx MAKER predicate (set equality)',
+  makerVisibleIds.join(',') === ['S9-T1', 'S9-T3', 'S9-T4', 'S9-T6', 'S9-T7'].join(','),
+  `got [${makerVisibleIds.join(', ')}]`
+);
+
+// Dana Masuk parity: MAKER's Summary inflow total must equal the main
+// dashboard's (same input + same predicate ⇒ same numbers).
+const makerInflow = makerVisible.reduce((a, t) => a + (t.flow === 'IN' ? t.receivedIdr : 0), 0);
+check('[9.9] MAKER Summary Dana Masuk equals main dashboard (Rp 5.000.000)', makerInflow === 5000000, `got ${makerInflow}`);
+
+const adminUser = { role: 'ADMIN' as const, department: 'FINANCE & ACCOUNTING', name: 'Admin', email: 'admin@geotekindo.com' };
+const operatorUser = { role: 'OPERATOR' as const, department: 'SITE OPERATIONS', name: 'Ops', email: 'ops@geotekindo.com' };
+check('[9.10] ADMIN sees all departments', filterSummaryPermittedTransactions(s9Txs, adminUser).length === s9Txs.length);
+check(
+  '[9.11] OPERATOR unrestricted — matches main-dashboard isDepartmentUnrestricted',
+  filterSummaryPermittedTransactions(s9Txs, operatorUser).length === s9Txs.length
 );
 
 console.log(`\n=== RESULT: ${pass} passed, ${fail} failed ===`);

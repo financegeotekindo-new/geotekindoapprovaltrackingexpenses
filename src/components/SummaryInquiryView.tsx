@@ -32,6 +32,9 @@ import { Transaction, UserProfile } from '../types';
 import { useLanguage } from '../utils/i18n';
 import { formatRupiah, parseCurrency } from '../utils/formatters';
 import { normalizeToStandardCategory, CATEGORIES } from '../services/coaEngine';
+// v3.15.7 FIX-2: single source of truth for department-name normalization
+// (same one App.tsx's main-dashboard filter chain uses).
+import { normalizeDepartmentName } from '../services/cashOnHandService';
 
 interface SummaryInquiryViewProps {
   transactions: Transaction[];
@@ -79,6 +82,70 @@ const KNOWN_DEPTS = [
     aliases: ['hrd', 'hr', 'personalia', 'ga', 'general affairs']
   }
 ];
+
+// ---------------------------------------------------------------------------
+// v3.15.7 FIX-2 — department access control mirrored 1:1 from App.tsx.
+// This component receives `mainTx` (already filtered by App.tsx), but it must
+// also stand correct on its own (defense in depth — QA boundary comment
+// 7699042398646651908) and use the EXACT same predicates, so its numbers can
+// never diverge from the main dashboard. The previous dual includes() fuzzy
+// match was a substring leak ("DRIVER" matched "PROJECT DIRECTOR DRIVER"),
+// and the old PM/SM/accountant role heuristic restricted OPERATOR here while
+// the main dashboard showed every department.
+// ---------------------------------------------------------------------------
+
+// Mirrors App.tsx matchDepartment — punctuation-tolerant EQUALITY, never
+// substring matching.
+const matchDepartment = (txDept?: string, userDept?: string): boolean => {
+  if (!userDept || !userDept.trim()) return false;
+  const u = userDept.trim().toLowerCase();
+  if (u === 'all' || u === '*' || u === 'semua' || u === 'semua departemen') return true;
+  if (!txDept || !txDept.trim()) return false;
+  return normalizeDepartmentName(txDept) === normalizeDepartmentName(userDept);
+};
+
+// Mirrors App.tsx isGeneralProjectTopUpInflow — general project/finance IN
+// (Uang Masuk / Top-Up) transactions, kept visible to MAKER so Uang Masuk &
+// Saldo Kas always read after login.
+const isGeneralProjectTopUpInflow = (t: Transaction): boolean => {
+  if (t.flow !== 'IN') return false;
+  if (t.txId?.endsWith('_WHT') || t.voucherNo?.endsWith('_WHT')) return false;
+  const rawDept = String(t.dept || '').trim().toLowerCase();
+  if (!rawDept || rawDept === '-' || rawDept === 'all' || rawDept === 'semua') return true;
+  return (
+    rawDept.includes('finance') ||
+    rawDept.includes('accounting') ||
+    rawDept === 'ho' ||
+    rawDept === 'head office'
+  );
+};
+
+/**
+ * The exact App.tsx mainTx department access predicate: non-MAKER roles get
+ * full access (App.tsx: "Department restriction logic strictly applies to
+ * role MAKER only"); MAKER gets own department (normalized strict equality)
+ * + PIC/createdBy ownership path + general project top-up IN exemption.
+ * Exported so the regression suite (scripts/verify-dana-masuk-fix.ts section
+ * [9]) exercises this real code path, not a copy.
+ */
+export function filterSummaryPermittedTransactions(
+  transactions: Transaction[],
+  user: Pick<UserProfile, 'role' | 'department' | 'name' | 'email'>
+): Transaction[] {
+  if (user.role !== 'MAKER') {
+    return transactions;
+  }
+  return transactions.filter(tx => {
+    const isMyTransaction =
+      (tx.pic && user.name && tx.pic.trim().toUpperCase() === user.name.trim().toUpperCase()) ||
+      (tx.createdBy && user.email && tx.createdBy.trim().toLowerCase() === user.email.trim().toLowerCase());
+    return (
+      isMyTransaction ||
+      matchDepartment(tx.dept, user.department) ||
+      isGeneralProjectTopUpInflow(tx)
+    );
+  });
+}
 
 export const SummaryInquiryView: React.FC<SummaryInquiryViewProps> = ({
   transactions,
@@ -150,37 +217,25 @@ export const SummaryInquiryView: React.FC<SummaryInquiryViewProps> = ({
     }
   };
 
-  // Check role authorization: Only Project Manager, Site Manager, and Accountant / Accounting can access all departments
-  const isPmOrSm = useMemo(() => {
-    return currentUser.role === 'PROJECT_MANAGER' || currentUser.role === 'SITE_MANAGER';
+  // v3.15.7 FIX-2: role gate mirrored 1:1 from App.tsx — "Department
+  // restriction logic strictly applies to role MAKER only. OPERATOR, ADMIN,
+  // and other management roles can view all departments without filter."
+  // (The old PM/SM/accountant heuristic wrongly restricted OPERATOR here
+  // while the main dashboard showed every department — QA boundary #3.)
+  const hasFullDeptAccess = useMemo(() => {
+    return currentUser.role !== 'MAKER';
   }, [currentUser.role]);
 
-  const isAccountant = useMemo(() => {
-    const roleUpper = (currentUser.role || '').toUpperCase();
-    const deptUpper = (currentUser.department || '').toUpperCase();
-    return (
-      roleUpper === 'ADMIN' ||
-      roleUpper.includes('ACCOUNTANT') ||
-      deptUpper.includes('ACCOUNTING') ||
-      deptUpper.includes('FINANCE')
-    );
-  }, [currentUser.role, currentUser.department]);
-
-  const hasFullDeptAccess = useMemo(() => {
-    return isPmOrSm || isAccountant;
-  }, [isPmOrSm, isAccountant]);
-
-  // Filter transactions permitted for the current user
-  const permittedTransactions = useMemo(() => {
-    if (hasFullDeptAccess) {
-      return transactions;
-    }
-    const userDept = currentUser.department.trim().toUpperCase();
-    return transactions.filter(tx => {
-      const txDept = (tx.dept || '').trim().toUpperCase();
-      return txDept === userDept || txDept.includes(userDept) || userDept.includes(txDept);
-    });
-  }, [transactions, hasFullDeptAccess, currentUser.department]);
+  // Filter transactions permitted for the current user.
+  // v3.15.7 FIX-2: replaces the dual includes() fuzzy match (substring leak:
+  // "DRIVER" matched "PROJECT DIRECTOR DRIVER") with the exact App.tsx MAKER
+  // predicate — normalized strict department equality + PIC/createdBy
+  // ownership + general project top-up IN exemption — so Summary numbers can
+  // never diverge from the main dashboard.
+  const permittedTransactions = useMemo(
+    () => filterSummaryPermittedTransactions(transactions, currentUser),
+    [transactions, currentUser]
+  );
 
   // Apply project and date filter on top of permitted transactions
   const filteredTransactions = useMemo(() => {

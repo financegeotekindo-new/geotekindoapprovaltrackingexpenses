@@ -480,9 +480,12 @@ export function parseRawCashOnHandRows(rawRows: any[][]): CashOnHandEntry[] {
  */
 export async function fetchCashOnHandFromSheet(
   customSpreadsheetId?: string
-): Promise<{ success: boolean; entries: CashOnHandEntry[]; message: string }> {
+): Promise<{ success: boolean; entries: CashOnHandEntry[]; message: string; stamp: number }> {
   const ssId = customSpreadsheetId || CONTAINER_SPREADSHEET_ID;
   const webhookUrl = getWebhookUrl();
+  // v3.15.7 FIX-1: stamp captured when the fetch STARTS so the data
+  // reconciler can drop late responses from older fetch rounds.
+  const fetchStamp = Date.now();
 
   let webhookEntries: CashOnHandEntry[] = [];
   let rawParsedEntries: CashOnHandEntry[] = [];
@@ -575,19 +578,23 @@ export async function fetchCashOnHandFromSheet(
   if (anySuccess) {
     saveCashOnHandEntries(chosenEntries);
     try {
-      window.dispatchEvent(new CustomEvent('gate_cash_on_hand_updated', { detail: chosenEntries }));
+      // v3.15.7 FIX-1: detail carries { items, stamp } so the reconciler can
+      // drop stale duplicates (older fetch rounds arriving late).
+      window.dispatchEvent(new CustomEvent('gate_cash_on_hand_updated', { detail: { items: chosenEntries, stamp: fetchStamp } }));
     } catch {}
     return {
       success: true,
       entries: chosenEntries,
-      message: `Berhasil memuat ${chosenEntries.length} baris Cash on Hand dari Google Sheet.`
+      message: `Berhasil memuat ${chosenEntries.length} baris Cash on Hand dari Google Sheet.`,
+      stamp: fetchStamp
     };
   }
 
   return {
     success: false,
     entries: getSavedCashOnHandEntries(),
-    message: 'Tidak dapat terhubung ke server, menggunakan data tersimpan lokal.'
+    message: 'Tidak dapat terhubung ke server, menggunakan data tersimpan lokal.',
+    stamp: fetchStamp
   };
 }
 

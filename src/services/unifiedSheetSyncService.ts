@@ -74,7 +74,8 @@ export async function autoSyncAllConnectedSheetData(options: {
       // 1. Cash on Hand
       fetchCashOnHandFromSheet(targetSheetId).then(res => {
         if (res.success) {
-          window.dispatchEvent(new CustomEvent('gate_cash_on_hand_updated', { detail: res.entries }));
+          // v3.15.7 FIX-1: { items, stamp } shape — reconciler drops stale duplicates.
+          window.dispatchEvent(new CustomEvent('gate_cash_on_hand_updated', { detail: { items: res.entries, stamp: res.stamp } }));
         }
         return res;
       }),
@@ -115,6 +116,9 @@ export async function autoSyncAllConnectedSheetData(options: {
 
         // Pull live sheet transactions (always bypass cache so spreadsheet is single source of truth)
         try {
+          // v3.15.7 FIX-1: stamp captured when this pull STARTS — the reconciler
+          // uses it to discard late responses from older fetch rounds.
+          const pullStamp = Date.now();
           clearSheetInspectionCache();
           const report = await inspectLiveGoogleSheet(options.token || null, targetSheetId, true);
           if (report.sampleTransactions && report.sampleTransactions.length > 0) {
@@ -122,7 +126,7 @@ export async function autoSyncAllConnectedSheetData(options: {
             const normalized = normalizeProjectMonthlyVouchers(merged);
             saveTransactions(normalized);
             pulledCount = normalized.length;
-            window.dispatchEvent(new CustomEvent('gate_transactions_updated', { detail: normalized }));
+            window.dispatchEvent(new CustomEvent('gate_transactions_updated', { detail: { items: normalized, stamp: pullStamp } }));
             saveTransactionsToCloud(normalized, false).catch(() => {});
           } else {
             // Fallback to cloud if sheet returned empty
@@ -131,7 +135,7 @@ export async function autoSyncAllConnectedSheetData(options: {
               const normalized = normalizeProjectMonthlyVouchers(cloudTxs);
               saveTransactions(normalized);
               pulledCount = normalized.length;
-              window.dispatchEvent(new CustomEvent('gate_transactions_updated', { detail: normalized }));
+              window.dispatchEvent(new CustomEvent('gate_transactions_updated', { detail: { items: normalized, stamp: pullStamp } }));
             }
           }
         } catch (pullErr) {
@@ -208,7 +212,10 @@ export async function syncCashOnHandOnly(sheetId?: string) {
   try {
     const res = await fetchCashOnHandFromSheet(sheetId || CONTAINER_SPREADSHEET_ID);
     if (res.success) {
-      window.dispatchEvent(new CustomEvent('gate_cash_on_hand_updated', { detail: res.entries }));
+      // v3.15.7 FIX-1: reuse the fetch's own start stamp so the reconciler
+      // treats this re-dispatch as the same fetch round (equal content + equal
+      // stamp = no double render).
+      window.dispatchEvent(new CustomEvent('gate_cash_on_hand_updated', { detail: { items: res.entries, stamp: res.stamp } }));
     }
     return res;
   } catch (err: any) {
@@ -244,6 +251,11 @@ export async function syncUsersOnly() {
 }
 
 export async function syncTransactionsOnly(token?: string | null, sheetId?: string, force = true) {
+  // v3.15.7 FIX-1: stamp captured when the sync STARTS. The reconciler in
+  // App.tsx compares this stamp against the stamp of whatever it already
+  // applied; a late response from an older fetch (smaller stamp) is dropped
+  // instead of clobbering fresher data.
+  const syncStamp = Date.now();
   try {
     if (force) {
       clearSheetInspectionCache();
@@ -254,7 +266,7 @@ export async function syncTransactionsOnly(token?: string | null, sheetId?: stri
       const merged = mergeSheetWithLocalPending(report.sampleTransactions);
       const normalized = normalizeProjectMonthlyVouchers(merged);
       saveTransactions(normalized);
-      window.dispatchEvent(new CustomEvent('gate_transactions_updated', { detail: normalized }));
+      window.dispatchEvent(new CustomEvent('gate_transactions_updated', { detail: { items: normalized, stamp: syncStamp } }));
       return { success: true, count: normalized.length, transactions: normalized };
     }
     return { success: false, message: 'Tidak ada data transaksi baru.' };

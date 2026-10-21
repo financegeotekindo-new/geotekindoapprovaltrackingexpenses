@@ -1,6 +1,35 @@
 # Changelog
 All notable changes to this project will be documented in this file.
 
+## [v3.15.7] - 2026-10-21
+### Perbaikan Dana Masuk Dashboard Utama (Fix A), Normalisasi Nama Departemen, Lapisan Rekonsiliasi Data Anti-Flicker (FIX-1), & Kunci Akses Departemen Summary View (FIX-2)
+- **Fix A — Dana Masuk Dashboard Utama (`src/App.tsx`)**:
+  - `scopedCashOnHandTransfers` pada dashboard utama kini memakai jalur kepemilikan (*ownership path*) yang sama dengan layar departemen: entri CashOnHand tampil bila departemennya cocok (via `normalizeDepartmentName`), **atau** PIC-nya adalah nama user sendiri, **atau** user memiliki departemen tersebut lewat transaksi `createdBy`-nya. Sebelumnya alokasi yang dibuat user untuk departemen lain (mis. MAKER TEKNIK mencatat dropping kas MEKANIK) hilang dari hitungan sehingga Dana Masuk tampil **Rp 0**.
+  - Jalur kepemilikan **tidak berlaku untuk ADMIN** (akses penuh tanpa bocoran lintas departemen); basis angka ADMIN tidak berubah.
+- **Normalisasi Nama Departemen Disatukan (`src/services/cashOnHandService.ts`)**:
+  - `normalizeDepartmentName` membersihkan karakter noise `& / \ _ -` (mis. `HSE & K3`, `LOGISTIK-2`) sebelum perbandingan, sehingga variasi penulisan di sheet tidak lagi menggagalkan pencocokan departemen.
+- **FIX-1 — Lapisan Rekonsiliasi Data: Angka Dashboard Tidak Lagi Berkedip / Reroll (`src/services/dataReconciler.ts`, `src/App.tsx`, `src/components/DeptCashOnHandDashboard.tsx`, `src/services/cashOnHandService.ts`, `src/services/unifiedSheetSyncService.ts`)**:
+  - Menambah arbiter tunggal `dataReconciler` (murni, teruji unit): setiap tulisan ke state `transactions` / `cashOnHandEntries` kini melewati satu gerbang `reconcile()` dengan tiga aturan — (1) **isi sama = tidak re-render** (hash konten stabil, urutan baris diabaikan), (2) **respons telat dari fetch lebih lama dibuang** (setiap fetch distempel `Date.now()` saat MULAI), (3) **mutasi user selalu menang** dan menaikkan stempel agar respons basi yang masih terbang tidak menimpa data yang baru disimpan.
+  - Semua jalur sync (boot cache, session-restore, per-login, post-login, refresh lampiran, import sheet, event lintas-tab) kini membawa `{ items, stamp }`; bentuk event lama (array polos) tetap diterima untuk kompatibilitas mundur.
+  - **Google Spreadsheet (webhook) tetap satu-satunya sumber kebenaran**; cache `localStorage` hanya placeholder layar pertama (kalah di setiap konflik). Perilaku offline / auto-sync tidak berubah.
+  - Menyembuhkan akar masalah sesungguhnya: balapan beberapa `fetch` webhook yang berjalan bersamaan (boot-restore, per-login, post-login, tab-nav, focus re-sync) yang masing-masing men-setState tanpa dedup — bukan 5 sumber terpisah (hook `useLiveCache` dan `onSnapshot` transaksi terbukti dead code dan tidak tersambung).
+  - Juga memperbaiki potensi duplikasi entri di `DeptCashOnHandDashboard`: penambahan entri kini memuat ulang daftar ter-merge dari penyimpanan (idempoten by `noOrder`) alih-alih prepend buta.
+- **FIX-2 — Kunci Akses Departemen Summary View (`src/components/SummaryInquiryView.tsx`)**:
+  - Filter `permittedTransactions` sebelumnya memakai pencocokan fuzzy `includes()` dua arah — kebocoran substring: user departemen `DRIVER` dapat melihat transaksi departemen `PROJECT DIRECTOR DRIVER` (dan sebaliknya). Diganti dengan predikat yang identik dengan dashboard utama `App.tsx`: kesetaraan ketat via `normalizeDepartmentName` + jalur kepemilikan PIC/`createdBy` + pengecualian top-up kas proyek umum (logika `isGeneralProjectTopUpInflow`).
+  - `hasFullDeptAccess` disamakan dengan dashboard utama: pembatasan departemen hanya berlaku untuk role `MAKER` (`user.role !== 'MAKER'` = akses penuh). Sebelumnya heuristik PM/SM/akuntan membuat OPERATOR di layar Summary hanya melihat departemennya padahal dashboard utama menampilkan seluruh departemen — angka dua layar tidak konsisten.
+  - Predikat diuji langsung lewat ekspor murni `filterSummaryPermittedTransactions` (bukan salinan logika) — bagian [9] skrip verifikasi (11 asersi): anti-fuzzy `DRIVER` ≠ `PROJECT DIRECTOR DRIVER`, kepemilikan PIC/`createdBy` lintas departemen, pengecualian top-up umum, paritas set-setara dengan predikat MAKER `App.tsx`, Dana Masuk Summary = dashboard utama, ADMIN/OPERATOR akses penuh.
+- **Regresi & Kebersihan Versi (`scripts/verify-dana-masuk-fix.ts`, `src/config/version.ts`)**:
+  - Skrip verifikasi bertambah bagian [8] (17 asersi: isi-sama tidak re-render, respons telat tidak menimpa, arbitrase prioritas, mutasi selalu menang, epoch monotonik, independensi kanal) dan bagian [9] (11 asersi kunci akses departemen Summary view) — total 51/51 PASS.
+  - `version.ts` di-bump dari `v3.15.5` ke `v3.15.7` (versi tidak ikut terbawa saat commit Dana Masuk sebelumnya) agar pengguna ter-cache menerima prompt versi baru.
+
+## [v3.15.6] - 2026-10-21
+### Perbaikan Dana Masuk Rp 0 di Layar Cash on Hand Departemen
+- **Ownership Path pada visibleEntries (`src/components/DeptCashOnHandDashboard.tsx`)**:
+  - `visibleEntries` sebelumnya hanya menampilkan entri yang nama departemennya cocok dengan departemen user. Akibatnya entri dropping kas yang PIC-nya user sendiri, atau entri untuk departemen yang "dimiliki" user lewat transaksi buatannya (`createdBy`), ikut terfilter dan **Dana Masuk (Total Transfer) tampil Rp 0** untuk user MAKER.
+  - Jalur kepemilikan ditambahkan: entri tampil bila (a) departemen cocok via `normalizeDepartmentName`, **atau** (b) `PIC` = nama user (case-insensitive), **atau** (c) departemen entri ada di `collectOwnedDepartments(user)`.
+  - Perbandingan nama departemen didelegasikan ke `normalizeDepartmentName` (satu sumber kebenaran) agar konsisten dengan dashboard utama.
+  - Verifikasi unit: `scripts/verify-dana-masuk-fix.ts` bagian [1]–[6] (skenario MAKER Budi / TEKNIK / MEKANIK).
+
 ## [v3.15.5] - 2026-10-20
 ### Restorasi Penuh GateSplashScreen ("Memverifikasi Akun...") Tanpa Bug Hang Mobile
 - **Splash Screen Kembali Aktif Saat Startup & Login (`src/App.tsx`, `src/components/GateSplashScreen.tsx`)**:

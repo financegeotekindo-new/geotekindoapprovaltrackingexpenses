@@ -52,6 +52,9 @@ import {
 import { formatRupiah, formatToDmy, parseCurrency } from '../utils/formatters';
 import { CONTAINER_SPREADSHEET_ID } from '../services/sheetInspector';
 import { APPS_SCRIPT_WEBHOOK_CODE } from '../services/autoSyncService';
+// v3.15.7 FIX-1: share the app-wide reconciliation gate so this view's CoH
+// numbers obey the same equal-content / stale-late rules as App.tsx.
+import { reconcile, stableContentHash, ReconcileSource } from '../services/dataReconciler';
 
 interface DeptCashOnHandDashboardProps {
   transactions: Transaction[];
@@ -103,7 +106,18 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
   showToast,
   onNavigateToTx
 }) => {
-  const [entries, setEntries] = useState<CashOnHandEntry[]>(() => getSavedCashOnHandEntries());
+  const [entries, setEntriesState] = useState<CashOnHandEntry[]>(() => getSavedCashOnHandEntries());
+  // v3.15.7 FIX-1: guarded setter — routes every CoH write through the shared
+  // 'cashOnHand' reconciler channel (same arbitration as App.tsx). Equal
+  // content → no re-render; stale late response → dropped.
+  const setEntries = (next: CashOnHandEntry[], meta?: { source: ReconcileSource; stamp?: number }) => {
+    const source: ReconcileSource = meta?.source ?? 'mutation';
+    const stamp = meta?.stamp ?? Date.now();
+    const hash = stableContentHash(next, (e) => String(e.id || e.noOrder || ''));
+    const verdict = reconcile('cashOnHand', hash, source, stamp);
+    if (verdict.action !== 'apply') return;
+    setEntriesState(next);
+  };
   const [isLoading, setIsLoading] = useState(false);
   const [isInitializingSheet, setIsInitializingSheet] = useState(false);
   const [selectedDeptFilter, setSelectedDeptFilter] = useState<string>('ALL');
@@ -222,7 +236,11 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
       try {
         const res = await fetchCashOnHandFromSheet(sheetId);
         if (isMounted && res.success && Array.isArray(res.entries)) {
-          setEntries(res.entries);
+          // v3.15.7 FIX-1: carry the fetch's start stamp (res.stamp). The
+          // service already broadcast the same payload with this stamp, so
+          // when the two arrive back-to-back the second is an equal-content
+          // no-op instead of a double render.
+          setEntries(res.entries, { source: 'sheet', stamp: res.stamp });
         }
       } catch (err) {
         console.warn('Auto-sync CashOnHand notice:', err);
@@ -236,14 +254,23 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
     // Listen for storage changes or custom broadcast events to keep multi-tab sessions in sync
     const handleStorageChange = (e: StorageEvent) => {
       if (e.key === 'gate_dept_cash_on_hand_v1') {
-        setEntries(getSavedCashOnHandEntries());
+        // Cross-tab commit = fresh user intent (mirrors a sheet push).
+        setEntries(getSavedCashOnHandEntries(), { source: 'sheet', stamp: Date.now() });
       }
     };
     const handleCustomUpdate = (e: any) => {
-      if (e?.detail && Array.isArray(e.detail)) {
-        setEntries(e.detail);
+      // v3.15.7 FIX-1: accept { items, stamp } (v3.15.7 services) and legacy
+      // array payloads; both arbitrated through the reconciler.
+      const detail = e?.detail;
+      if (detail && Array.isArray(detail)) {
+        setEntries(detail, { source: 'sheet', stamp: Date.now() });
+      } else if (detail && Array.isArray(detail.items)) {
+        setEntries(detail.items, {
+          source: 'sheet',
+          stamp: typeof detail.stamp === 'number' ? detail.stamp : Date.now()
+        });
       } else {
-        setEntries(getSavedCashOnHandEntries());
+        setEntries(getSavedCashOnHandEntries(), { source: 'sheet', stamp: Date.now() });
       }
     };
 
@@ -262,7 +289,9 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
     try {
       const res = await fetchCashOnHandFromSheet(sheetId);
       if (res.success) {
-        setEntries(res.entries);
+        // v3.15.7 FIX-1: user-triggered refresh carries the fetch's own
+        // start stamp; equal content still renders nothing.
+        setEntries(res.entries, { source: 'sheet', stamp: res.stamp });
         showToast(res.message, 'ok');
       } else {
         showToast(res.message, 'info');
@@ -373,7 +402,13 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
         noOrder: formData.noOrder.trim() || `TRF-${Date.now().toString().slice(-4)}`
       }, sheetId);
 
-      setEntries(prev => [res.entry, ...prev]);
+      // v3.15.7 FIX-1: addCashOnHandEntry already persisted the merged list
+      // (idempotent by noOrder) to localStorage; reload it through the gate.
+      // Mutation source → always applied and bumps the stamp so a stale
+      // in-flight sync can't drop the new row. (Previously this prepended
+      // unconditionally, which could duplicate the entry the service had just
+      // merged by noOrder.)
+      setEntries(getSavedCashOnHandEntries(), { source: 'mutation' });
       setShowAddModal(false);
       showToast(res.message, 'ok');
     } catch (err: any) {

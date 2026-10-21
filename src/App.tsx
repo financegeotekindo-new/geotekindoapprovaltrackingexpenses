@@ -185,6 +185,8 @@ import { ChangePasswordModal } from './components/ChangePasswordModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { VersionCheckBanner } from './components/VersionCheckBanner';
 import { getSavedCashOnHandEntries, CashOnHandEntry, collectOwnedDepartments, normalizeDepartmentName } from './services/cashOnHandService';
+// v3.15.7 FIX-1: single-source-of-truth arbitration for transactions & CoH state.
+import { reconcile, stableContentHash, ReconcileSource } from './services/dataReconciler';
 import { useLanguage, LanguageSwitcher, formatRoleDisplayName } from './utils/i18n';
 import {
   formatRupiah,
@@ -226,8 +228,43 @@ export default function App() {
 
   const user = currentUser || FALLBACK_EMPTY_USER;
   const [activeTab, setActiveTab] = useState<'dashboard' | 'transaksi' | 'tambah' | 'approval' | 'cash_on_hand' | 'cetak' | 'laporan' | 'pengaturan' | 'sheet_inspect' | 'tanya_summary' | 'kelola_user' | 'setup_header'>('dashboard');
-  const [transactions, setTransactions] = useState<Transaction[]>(() => getTransactions());
-  const [cashOnHandEntries, setCashOnHandEntries] = useState<CashOnHandEntry[]>(() => getSavedCashOnHandEntries());
+  const [transactions, setTransactionsState] = useState<Transaction[]>(() => getTransactions());
+  const [cashOnHandEntries, setCashOnHandEntriesState] = useState<CashOnHandEntry[]>(() => getSavedCashOnHandEntries());
+
+  // v3.15.7 FIX-1 — single data-reconciliation gate (fixes flickering numbers).
+  // Every write to `transactions` / `cashOnHandEntries` funnels through the
+  // guarded setters below. The arbitrator (src/services/dataReconciler.ts):
+  //   1. drops a payload identical to what is already applied → NO re-render
+  //      (N sources carrying the same sheet state = exactly one render);
+  //   2. drops a late response from an OLDER fetch (start-stamp comparison),
+  //      so out-of-order webhook responses can no longer clobber fresh data;
+  //   3. lets a local user mutation always win and bumps the stamp, so an
+  //      in-flight stale response can no longer overwrite what the user
+  //      just saved.
+  // Google Spreadsheet (webhook) stays the single source of truth; the
+  // localStorage copy is only a first-paint placeholder (source 'local',
+  // stamp 0) and loses any conflict against sheet-derived data.
+  // Local-mutation call sites keep calling setTransactions(next) unchanged —
+  // meta defaults to { source: 'mutation' }. Async sources (sheet fetch /
+  // autosync / cache restore / cross-tab events) MUST pass explicit meta
+  // with the stamp captured when their fetch STARTED.
+  type ApplyDataMeta = { source: ReconcileSource; stamp?: number };
+  const setTransactions = (next: Transaction[], meta?: ApplyDataMeta) => {
+    const source: ReconcileSource = meta?.source ?? 'mutation';
+    const stamp = meta?.stamp ?? Date.now();
+    const hash = stableContentHash(next, (t) => String(t.txId ?? ''));
+    const verdict = reconcile('transactions', hash, source, stamp);
+    if (verdict.action !== 'apply') return; // skip-equal / skip-stale: no render
+    setTransactionsState(next);
+  };
+  const setCashOnHandEntries = (next: CashOnHandEntry[], meta?: ApplyDataMeta) => {
+    const source: ReconcileSource = meta?.source ?? 'mutation';
+    const stamp = meta?.stamp ?? Date.now();
+    const hash = stableContentHash(next, (e) => String(e.id || e.noOrder || ''));
+    const verdict = reconcile('cashOnHand', hash, source, stamp);
+    if (verdict.action !== 'apply') return; // skip-equal / skip-stale: no render
+    setCashOnHandEntriesState(next);
+  };
   const [googleUser, setGoogleUser] = useState<any>(null);
   const [googleToken, setGoogleToken] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<{ text: string; type: 'ok' | 'err' | 'info' } | null>(null);
@@ -574,9 +611,11 @@ export default function App() {
   }, [selectedTx?.txId, selectedTx?.attachmentUrls, selectedTx?.attachmentIds, googleToken]);
 
   useEffect(() => {
-    // 1. Load local transactions immediately
+    // 1. Load local transactions immediately (first-paint placeholder only —
+    // v3.15.7 FIX-1: source 'local' with stamp 0 loses any conflict against
+    // sheet data and renders nothing when the sheet returns equal content).
     const localTxs = getTransactions();
-    setTransactions(localTxs);
+    setTransactions(localTxs, { source: 'local', stamp: 0 });
 
     // 2. Check local shared drive session & Webhook
     const localWebhook = getWebhookUrl();
@@ -709,6 +748,9 @@ export default function App() {
           setCurrentUser(restored.userProfile);
           showToast(`${t.welcomeBack}, ${restored.userProfile.name}!`, 'info');
           clearSheetInspectionCache();
+          // v3.15.7 FIX-1: stamp when this sync STARTS; the .then() re-read
+          // below carries it so a late response from an older sync can't win.
+          const restoreSyncStamp = Date.now();
           autoSyncAllConnectedSheetData({
             token: googleToken,
             sheetId: CONTAINER_SPREADSHEET_ID,
@@ -716,8 +758,8 @@ export default function App() {
             force: true
           })
             .then(() => {
-              setTransactions(getTransactions());
-              setCashOnHandEntries(getSavedCashOnHandEntries());
+              setTransactions(getTransactions(), { source: 'autosync', stamp: restoreSyncStamp });
+              setCashOnHandEntries(getSavedCashOnHandEntries(), { source: 'autosync', stamp: restoreSyncStamp });
               setSyncedProjects(getSavedProjects());
             })
             .catch(() => {});
@@ -742,6 +784,8 @@ export default function App() {
     if (lastSyncedUserEmailRef.current !== emailKey) {
       lastSyncedUserEmailRef.current = emailKey;
       clearSheetInspectionCache();
+      // v3.15.7 FIX-1: stamp when this per-login sync STARTS.
+      const loginSyncStamp = Date.now();
       autoSyncAllConnectedSheetData({
         token: googleToken,
         sheetId: sheetIdInput.trim(),
@@ -749,8 +793,8 @@ export default function App() {
         force: true
       })
         .then(() => {
-          setTransactions(getTransactions());
-          setCashOnHandEntries(getSavedCashOnHandEntries());
+          setTransactions(getTransactions(), { source: 'autosync', stamp: loginSyncStamp });
+          setCashOnHandEntries(getSavedCashOnHandEntries(), { source: 'autosync', stamp: loginSyncStamp });
           setSyncedProjects(getSavedProjects());
         })
         .catch(err => {
@@ -767,20 +811,40 @@ export default function App() {
       }
     };
     const handleTransactionsUpdated = (e: any) => {
-      if (e.detail && Array.isArray(e.detail)) {
-        setTransactions(e.detail);
+      // v3.15.7 FIX-1: v3.15.7 services dispatch { items, stamp }; legacy
+      // array payloads are still accepted (stamped "now"). Both route through
+      // the reconciliation gate as sheet-derived data.
+      const detail = e?.detail;
+      if (detail && Array.isArray(detail)) {
+        setTransactions(detail, { source: 'sheet', stamp: Date.now() });
+      } else if (detail && Array.isArray(detail.items)) {
+        setTransactions(detail.items, {
+          source: 'sheet',
+          stamp: typeof detail.stamp === 'number' ? detail.stamp : Date.now()
+        });
       }
     };
     const handleCashOnHandUpdated = (e: any) => {
-      if (e?.detail && Array.isArray(e.detail)) {
-        setCashOnHandEntries(e.detail);
+      const detail = e?.detail;
+      if (detail && Array.isArray(detail)) {
+        setCashOnHandEntries(detail, { source: 'sheet', stamp: Date.now() });
+      } else if (detail && Array.isArray(detail.items)) {
+        setCashOnHandEntries(detail.items, {
+          source: 'sheet',
+          stamp: typeof detail.stamp === 'number' ? detail.stamp : Date.now()
+        });
       } else {
-        setCashOnHandEntries(getSavedCashOnHandEntries());
+        // Legacy no-payload signal: reload persisted CoH entries. Treat as
+        // committed sheet state so it can never lose to an older in-flight
+        // fetch, and equal content still renders nothing.
+        setCashOnHandEntries(getSavedCashOnHandEntries(), { source: 'sheet', stamp: Date.now() });
       }
     };
     const handleStorageUpdated = (e: StorageEvent) => {
       if (e.key === 'gate_dept_cash_on_hand_v1') {
-        setCashOnHandEntries(getSavedCashOnHandEntries());
+        // Cross-tab write = another tab committed CoH data (mirrors the sheet
+        // push). Fresh user intent: stamp now, sheet-priority.
+        setCashOnHandEntries(getSavedCashOnHandEntries(), { source: 'sheet', stamp: Date.now() });
       }
     };
     window.addEventListener('gate_projects_updated', handleProjectsUpdated);
@@ -1597,7 +1661,9 @@ export default function App() {
     if (!sheetReport || !sheetReport.sampleTransactions.length) return;
     const merged = mergeSheetWithLocalPending(sheetReport.sampleTransactions);
     saveTransactions(merged);
-    setTransactions(merged);
+    // v3.15.7 FIX-1: explicit user import — sheet-derived, stamped now so it
+    // wins over any older in-flight sync response.
+    setTransactions(merged, { source: 'sheet', stamp: Date.now() });
     showToast(`Berhasil menyinkronkan ${sheetReport.sampleTransactions.length} transaksi dari Google Sheets!`, 'ok');
     setActiveTab('transaksi');
   };
@@ -1712,11 +1778,13 @@ export default function App() {
       return;
     }
     setIsRefreshingCurrentTx(true);
+    // v3.15.7 FIX-1: stamp when this refresh fetch STARTS.
+    const refreshStamp = Date.now();
     try {
       const report = await inspectLiveGoogleSheet(googleToken, sheetIdInput.trim(), true);
       if (report.sampleTransactions && report.sampleTransactions.length > 0) {
         saveTransactions(report.sampleTransactions);
-        setTransactions(report.sampleTransactions);
+        setTransactions(report.sampleTransactions, { source: 'sheet', stamp: refreshStamp });
         if (selectedTx) {
           const fresh = report.sampleTransactions.find(
             t => t.txId === selectedTx.txId || (t.voucherNo && t.voucherNo === selectedTx.voucherNo)
@@ -2283,6 +2351,8 @@ export default function App() {
 
     // 3. Bypass cache for ALL data pulled from Google Spreadsheet (Transactions/db, CashOnHand, Projects, Users):
     clearSheetInspectionCache();
+    // v3.15.7 FIX-1: stamp when this post-login sync STARTS.
+    const postLoginSyncStamp = Date.now();
     autoSyncAllConnectedSheetData({
       token: effectiveToken,
       sheetId: sheetIdInput.trim(),
@@ -2290,8 +2360,8 @@ export default function App() {
       force: true
     })
       .then(() => {
-        setTransactions(getTransactions());
-        setCashOnHandEntries(getSavedCashOnHandEntries());
+        setTransactions(getTransactions(), { source: 'autosync', stamp: postLoginSyncStamp });
+        setCashOnHandEntries(getSavedCashOnHandEntries(), { source: 'autosync', stamp: postLoginSyncStamp });
         setSyncedProjects(getSavedProjects());
       })
       .catch(err => console.warn('Post-login all sheets auto-sync notice:', err));
