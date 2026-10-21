@@ -184,7 +184,7 @@ import { ChangePasswordModal } from './components/ChangePasswordModal';
 // v3.14.3 P1-5: PWAInstallButton import removed — PWA install path is dead code.
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { VersionCheckBanner } from './components/VersionCheckBanner';
-import { getSavedCashOnHandEntries, CashOnHandEntry } from './services/cashOnHandService';
+import { getSavedCashOnHandEntries, CashOnHandEntry, collectOwnedDepartments, normalizeDepartmentName } from './services/cashOnHandService';
 import { useLanguage, LanguageSwitcher, formatRoleDisplayName } from './utils/i18n';
 import {
   formatRupiah,
@@ -1797,17 +1797,16 @@ export default function App() {
   // Sheet Users: 'Departemen' (maps to user.department)
   // Sheet db: 'DEPT' (maps to t.dept)
   // For transactions to be shown, these values must match.
+  // v3.15.7 FIX B (QA residual #1): delegation to the shared normalizeDepartmentName
+  // (cashOnHandService.ts, single source of truth) — same punctuation-tolerant EQUALITY
+  // as before ("FINANCE & ACCOUNTING" == "FINANCE ACCOUNTING", but "DRIVER" stays
+  // distinct from "PROJECT DIRECTOR DRIVER"); eliminates the duplicated inline logic.
   const matchDepartment = (txDept?: string, userDept?: string): boolean => {
     if (!userDept || !userDept.trim()) return false;
     const u = userDept.trim().toLowerCase();
     if (u === 'all' || u === '*' || u === 'semua' || u === 'semua departemen') return true;
     if (!txDept || !txDept.trim()) return false;
-    const t = txDept.trim().toLowerCase();
-    if (t === u) return true;
-    // Flexible punctuation-tolerant match (e.g. "COMMERCIAL ENGINEERING" vs "Commercial Engineering")
-    const cleanT = t.replace(/[&/\\_-]/g, ' ').replace(/\s+/g, ' ').trim();
-    const cleanU = u.replace(/[&/\\_-]/g, ' ').replace(/\s+/g, ' ').trim();
-    return cleanT === cleanU;
+    return normalizeDepartmentName(txDept) === normalizeDepartmentName(userDept);
   };
 
   // Department restriction logic:
@@ -1887,6 +1886,15 @@ export default function App() {
     ? (user.department || '').trim()
     : (selectedDeptFilter !== 'ALL' ? selectedDeptFilter.trim() : '');
 
+  // v3.15.7 FIX A: departments the MAKER owns via PIC/createdBy on visible
+  // (already project-scoped) transactions — same ownership model as
+  // DeptCashOnHandDashboard (v3.15.6). Derived from mainTx, NOT raw
+  // transactions, so project-based access control stays authoritative.
+  const ownedDepartmentsMain = useMemo(
+    () => collectOwnedDepartments(mainTx, user.name, user.email),
+    [mainTx, user.name, user.email]
+  );
+
   // CashOnHand sheet transfers matching current user/department scope
   const scopedCashOnHandTransfers = useMemo(() => {
     return cashOnHandEntries.filter(e => {
@@ -1898,11 +1906,18 @@ export default function App() {
         }
       }
       if (activeDeptScope && !['ALL', '*', 'SEMUA', 'SEMUA DEPARTEMEN'].includes(activeDeptScope.toUpperCase())) {
-        return matchDepartment(e.department, activeDeptScope);
+        if (matchDepartment(e.department, activeDeptScope)) return true;
+        // v3.15.7 FIX A: MAKER also sees funding of departments they own via
+        // PIC/createdBy transactions (cross-dept vouchers). ADMIN/management
+        // with a dropdown scope keeps the exact-match-only behavior.
+        if (!isDepartmentUnrestricted) {
+          return ownedDepartmentsMain.has(normalizeDepartmentName(e.department));
+        }
+        return false;
       }
       return true;
     });
-  }, [cashOnHandEntries, activeDeptScope, user.assignedProject]);
+  }, [cashOnHandEntries, activeDeptScope, user.assignedProject, isDepartmentUnrestricted, ownedDepartmentsMain]);
 
   const totalExpense = mainTx
     .filter(t => t.flow === 'OUT' && t.status !== 'DELETED')
@@ -1925,7 +1940,12 @@ export default function App() {
           t =>
             t.flow === 'IN' &&
             t.status !== 'DELETED' &&
-            (matchDepartment(t.dept, activeDeptScope) || t.txId?.endsWith('_WHT'))
+            (matchDepartment(t.dept, activeDeptScope) ||
+              // v3.15.7 FIX A: MAKER-owned departments' inflows count too, so
+              // the main-dashboard total never reads lower than the department
+              // screen for the same user. ADMIN dropdown scope unchanged.
+              (!isDepartmentUnrestricted && ownedDepartmentsMain.has(normalizeDepartmentName(t.dept))) ||
+              t.txId?.endsWith('_WHT'))
         )
         .reduce((s, t) => s + (parseCurrency(t.receivedIdr) || parseCurrency(t.paidIdr) || 0), 0)
     : dbTotalIncome;
@@ -1977,7 +1997,11 @@ export default function App() {
             t =>
               t.flow === 'IN' &&
               t.status !== 'DELETED' &&
-              (matchDepartment(t.dept, activeDeptScope) || t.txId?.endsWith('_WHT'))
+              (matchDepartment(t.dept, activeDeptScope) ||
+                // v3.15.7 FIX A: same MAKER ownership path as deptSpecificDbIncome,
+                // kept in lockstep so per-project and global totals agree.
+                (!isDepartmentUnrestricted && ownedDepartmentsMain.has(normalizeDepartmentName(t.dept))) ||
+                t.txId?.endsWith('_WHT'))
           )
           .reduce((s, t) => s + (parseCurrency(t.receivedIdr) || parseCurrency(t.paidIdr) || 0), 0)
       : pDbInflows;

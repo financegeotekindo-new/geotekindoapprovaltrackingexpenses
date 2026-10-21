@@ -95,10 +95,52 @@ export function saveCashOnHandEntries(entries: CashOnHandEntry[]): void {
   }
 }
 
-// Clean and standardize department name without grouping or merging different departments
+// Single source of truth for department-name normalization (v3.15.6 FIX).
+// Used by BOTH the filtering layer (matchDepartment in
+// DeptCashOnHandDashboard.tsx / App.tsx) and the aggregation layer
+// (calculateDepartmentOverview below), so the two can never drift apart.
+// Punctuation-tolerant EQUALITY only — "FINANCE & ACCOUNTING" and
+// "FINANCE ACCOUNTING" resolve to the same key, but this is NOT fuzzy /
+// substring matching: "DRIVER" and "PROJECT DIRECTOR DRIVER" stay distinct.
+const DEPT_NOISE_CHARS = /[&/\\_-]/g;
+
 export function normalizeDepartmentName(dept?: string): string {
   if (!dept) return '';
-  return dept.trim().toUpperCase();
+  return dept
+    .trim()
+    .replace(DEPT_NOISE_CHARS, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toUpperCase();
+}
+
+/**
+ * Collects the normalized department names in which the user personally owns
+ * at least one transaction — they are its PIC or its creator (createdBy).
+ * This is the same ownership signal the transactions visibility filter uses,
+ * exposed here so the CashOnHand entries filter can stay symmetric with it
+ * (v3.15.6 FIX: MAKER users previously saw expenses for such departments
+ * but not their funding entries, leaving Dana Masuk stuck at Rp 0).
+ */
+export function collectOwnedDepartments(
+  transactions: Transaction[],
+  userName?: string,
+  userEmail?: string
+): Set<string> {
+  const owned = new Set<string>();
+  const name = (userName || '').trim().toUpperCase();
+  const email = (userEmail || '').trim().toLowerCase();
+  if (!name && !email) return owned;
+  transactions.forEach(t => {
+    if (t.status === 'DELETED') return;
+    const rawDept = t.dept || (t as any).department || (t as any).DEPT;
+    if (!rawDept || !String(rawDept).trim()) return;
+    const isMyTx =
+      (name && t.pic && t.pic.trim().toUpperCase() === name) ||
+      (email && t.createdBy && t.createdBy.trim().toLowerCase() === email);
+    if (isMyTx) owned.add(normalizeDepartmentName(String(rawDept)));
+  });
+  return owned;
 }
 
 /**
@@ -164,7 +206,12 @@ export function calculateDepartmentOverview(
       0
     );
 
-    const deptTransfer = deptSheetTransfer > 0 ? deptSheetTransfer : deptDbInflow;
+    // v3.15.6 FIX: a department can be funded through BOTH channels at once
+    // (CashOnHand sheet transfer + direct IN flow in sheet db). The old
+    // either/or (`deptSheetTransfer > 0 ? sheet : db`) silently discarded the
+    // db inflows and under-reported Dana Masuk. Sum them instead — this mirrors
+    // App.tsx totalIncome, which already sums coh + db inflows.
+    const deptTransfer = deptSheetTransfer + deptDbInflow;
 
     // 2. Petty cash expenses in sheet 'db' for this department (strict match)
     const deptTxs = transactions.filter(t => {

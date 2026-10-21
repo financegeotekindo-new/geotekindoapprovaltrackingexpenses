@@ -46,7 +46,8 @@ import {
   fetchCashOnHandFromSheet,
   addCashOnHandEntry,
   initializeCashOnHandSheet,
-  normalizeDepartmentName
+  normalizeDepartmentName,
+  collectOwnedDepartments
 } from '../services/cashOnHandService';
 import { formatRupiah, formatToDmy, parseCurrency } from '../utils/formatters';
 import { CONTAINER_SPREADSHEET_ID } from '../services/sheetInspector';
@@ -61,6 +62,8 @@ interface DeptCashOnHandDashboardProps {
   onNavigateToTx?: (deptFilter?: string) => void;
 }
 
+// Keys must use the normalized department spelling (normalizeDepartmentName):
+// '&' '/' '\' '_' '-' are stripped, e.g. 'FINANCE & ACCOUNTING' → 'FINANCE ACCOUNTING'.
 const DEPT_ICONS: Record<string, any> = {
   'MEKANIK': Wrench,
   'HSE': Shield,
@@ -69,11 +72,10 @@ const DEPT_ICONS: Record<string, any> = {
   'LOGISTIC': Package,
   'SURVEY': Compass,
   'OPERASIONAL': HardHat,
-  'FINANCE & ACCOUNTING': Landmark,
+  'FINANCE ACCOUNTING': Landmark,
   'PROJECT DIRECTOR': Briefcase,
   'DRIVER': Car,
-  'PROJECT DIRECTOR DRIVER': Car,
-  'PROJECT DIRECTOR / DRIVER': Car
+  'PROJECT DIRECTOR DRIVER': Car
 };
 
 // Department access-control matching (v3.11.2): strict equality only.
@@ -82,16 +84,15 @@ const DEPT_ICONS: Record<string, any> = {
 // (case-insensitive, trimmed). Untuk wildcard (semua departemen), user.department
 // harus berisi 'all' / '*' / 'semua' / 'semua departemen'.
 // Contoh: user.department = "DRIVER" → hanya lihat card DRIVER.
+// v3.15.6 FIX: comparison now delegates to normalizeDepartmentName (single
+// source of truth in cashOnHandService.ts) so the filter layer and the
+// aggregation layer can never drift apart again.
 function matchDepartment(txDept?: string, userDept?: string): boolean {
   if (!userDept || !userDept.trim()) return false;
   const u = userDept.trim().toLowerCase();
   if (u === 'all' || u === '*' || u === 'semua' || u === 'semua departemen') return true;
   if (!txDept || !txDept.trim()) return false;
-  const t = txDept.trim().toLowerCase();
-  if (t === u) return true;
-  const cleanT = t.replace(/[&/\\_-]/g, ' ').replace(/\s+/g, ' ').trim();
-  const cleanU = u.replace(/[&/\\_-]/g, ' ').replace(/\s+/g, ' ').trim();
-  return cleanT === cleanU;
+  return normalizeDepartmentName(txDept) === normalizeDepartmentName(userDept);
 }
 
 export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = ({
@@ -116,13 +117,27 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
   const isMaker = currentUser.role === 'MAKER';
   const isDeptUnrestricted = !isMaker;
 
+  // Departments the user "owns" through their transactions (as PIC or creator).
+  // Derived once and shared by the two visibility filters below so they stay
+  // symmetric. v3.15.6 FIX (Dana Masuk Rp 0): visibleEntries previously
+  // lacked this path — CashOnHandEntry has no createdBy field, so the
+  // equivalent ownership signal is "a department the user created / was PIC
+  // on transactions for". Without it, a MAKER saw the expenses of such
+  // departments (via visibleTransactions) but not their funding entries, so
+  // the Total Transfer (Dana Masuk) KPI rendered Rp 0.
+  const ownedDepartments = useMemo(
+    () => collectOwnedDepartments(transactions, currentUser.name, currentUser.email),
+    [transactions, currentUser.name, currentUser.email]
+  );
+
   const visibleEntries = useMemo(() => {
     if (isDeptUnrestricted) return entries;
     return entries.filter(e =>
       matchDepartment(e.department, currentUser.department) ||
-      (currentUser.name && e.pic && e.pic.trim().toUpperCase() === currentUser.name.trim().toUpperCase())
+      (currentUser.name && e.pic && e.pic.trim().toUpperCase() === currentUser.name.trim().toUpperCase()) ||
+      ownedDepartments.has(normalizeDepartmentName(e.department))
     );
-  }, [entries, isDeptUnrestricted, currentUser.department, currentUser.name]);
+  }, [entries, isDeptUnrestricted, currentUser.department, currentUser.name, ownedDepartments]);
 
   const visibleTransactions = useMemo(() => {
     if (isDeptUnrestricted) return transactions;
