@@ -132,6 +132,7 @@ import {
   DriveFolderItem
 } from './services/driveService';
 import SettingsPanel from './components/SettingsPanel';
+import VersionFreshnessPanel from './components/VersionFreshnessPanel';
 import {
   restoreSessionFromFirestore,
   clearLocalSession,
@@ -5928,6 +5929,11 @@ export default function App() {
                 onAllSessionsRevoked={handleLogout}
                 showToast={showToast}
               />
+
+              {/* v3.15.8 B: Versi & Kesegaran Data — display-only card
+                  (version, build time, last sync, data source + Periksa
+                  Sekarang). Pure display: no data-path or state changes. */}
+              <VersionFreshnessPanel />
 
               {/* Card Master Proyek Google Sheets (Tab 'Projects') */}
               <div className="bg-white rounded-xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4">

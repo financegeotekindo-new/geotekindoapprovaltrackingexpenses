@@ -11,7 +11,13 @@
  * v3.15.7 Fix A (App.tsx main-dashboard scopedCashOnHandTransfers ownership path);
  * section [8] covers v3.15.7 FIX-1 (data reconciliation gate / flicker fix);
  * section [9] covers v3.15.7 FIX-2 (SummaryInquiryView department access —
- * mirrors App.tsx predicate, plugs the dual includes() substring leak).
+ * mirrors App.tsx predicate, plugs the dual includes() substring leak);
+ * section [10] covers v3.15.8 FIX-4 (VersionCheckBanner auto-force-refresh
+ * decision — reload once per new version, sessionStorage loop guard, banner
+ * fallback; never reload on unknown/same/rollback version);
+ * section [11] covers v3.15.8 B (VersionFreshnessPanel pure helpers —
+ * persisted-sync parsing, data-source derivation, version.json validation,
+ * stamp formatting guards).
  *
  * Run: npx tsx scripts/verify-dana-masuk-fix.ts
  */
@@ -43,6 +49,16 @@ import {
 } from '../src/services/dataReconciler';
 // v3.15.7 FIX-2 regression: SummaryInquiryView department access control.
 import { filterSummaryPermittedTransactions } from '../src/components/SummaryInquiryView';
+// v3.15.8 FIX-4 regression: auto-force-refresh decision (VersionCheckBanner).
+import { decideVersionAction } from '../src/components/VersionCheckBanner';
+// v3.15.8 B regression: VersionFreshnessPanel pure helpers (Settings panel).
+import {
+  formatStampId,
+  formatIsoStamp,
+  parseStoredSyncSummary,
+  parseVersionMeta,
+  describeDataSource
+} from '../src/components/VersionFreshnessPanel';
 
 let pass = 0;
 let fail = 0;
@@ -524,6 +540,102 @@ check('[9.10] ADMIN sees all departments', filterSummaryPermittedTransactions(s9
 check(
   '[9.11] OPERATOR unrestricted — matches main-dashboard isDepartmentUnrestricted',
   filterSummaryPermittedTransactions(s9Txs, operatorUser).length === s9Txs.length
+);
+
+// ============================================================================
+// [10] v3.15.8 FIX-4 — auto-force-refresh decision (VersionCheckBanner.tsx)
+// Tests the REAL exported decideVersionAction() the component runs — not a
+// copy. Guard semantics: sessionStorage flag `gate_auto_reloaded_<version>`
+// is read by the caller and passed in as `autoReloadAlreadyDone`.
+// ============================================================================
+console.log('\n[10] v3.15.8 FIX-4: auto-force-refresh decision');
+
+check(
+  '[10.1] unknown/empty remote version never triggers reload',
+  decideVersionAction('', 'v3.15.7', false) === 'none'
+);
+check(
+  '[10.2] same version: nothing to do',
+  decideVersionAction('v3.15.7', 'v3.15.7', false) === 'none'
+);
+check(
+  '[10.3] rollback deploy (remote older) triggers neither reload nor banner',
+  decideVersionAction('v3.15.6', 'v3.15.7', false) === 'none'
+);
+check(
+  '[10.4] newer remote + guard not set: auto-reload once',
+  decideVersionAction('v3.15.8', 'v3.15.7', false) === 'auto-reload'
+);
+check(
+  '[10.5] newer remote + guard already set: banner fallback, never a second reload (loop guard)',
+  decideVersionAction('v3.15.8', 'v3.15.7', true) === 'banner'
+);
+check(
+  '[10.6] normalization: bare "3.15.8" vs "v3.15.7" still auto-reloads',
+  decideVersionAction('3.15.8', 'v3.15.7', false) === 'auto-reload'
+);
+check(
+  '[10.7] numeric (not lexicographic) compare: v3.15.10 is newer than v3.15.9',
+  decideVersionAction('v3.15.10', 'v3.15.9', false) === 'auto-reload'
+);
+check(
+  '[10.8] major/minor bump also auto-reloads',
+  decideVersionAction('v3.16.0', 'v3.15.7', false) === 'auto-reload'
+);
+
+// ============================================================================
+// [11] v3.15.8 B — VersionFreshnessPanel pure helpers (Settings panel)
+// Tests the REAL exported helpers the panel runs. The panel itself is pure
+// display: it READS the persisted full-sync summary the sync service already
+// writes (gate_last_all_sheets_sync_v1) and never touches data paths.
+// ============================================================================
+console.log('\n[11] v3.15.8 B: VersionFreshnessPanel pure helpers');
+
+check(
+  '[11.1] no stored sync summary → null (panel shows "belum ada sinkronisasi")',
+  parseStoredSyncSummary(null) === null
+);
+check(
+  '[11.2] corrupt stored summary → null, never throws',
+  parseStoredSyncSummary('bukan-json{') === null
+);
+check(
+  '[11.3] zero timestamp is not a real sync',
+  parseStoredSyncSummary('{"timestamp":0}') === null
+);
+check(
+  '[11.4] valid stored summary → its timestamp survives',
+  parseStoredSyncSummary('{"timestamp":1792584025198}')?.timestamp === 1792584025198
+);
+check(
+  '[11.5] no sync + no pending → local cache label',
+  describeDataSource({ syncTs: null, pendingCount: 0 }).label.toLowerCase().includes('cache')
+);
+check(
+  '[11.6] successful sync + no pending → Google Sheets label',
+  describeDataSource({ syncTs: 1792584025198, pendingCount: 0 }).label.includes('Google Sheets')
+);
+check(
+  '[11.7] pending transactions always surface with their real count',
+  describeDataSource({ syncTs: 1792584025198, pendingCount: 3 }).detail.includes('3')
+);
+check(
+  '[11.8] valid /version.json payload → version + buildTime kept',
+  (() => {
+    const m = parseVersionMeta({ version: 'v3.15.8', buildTime: '2026-10-21T11:39:00.672Z' });
+    return !!m && m.version === 'v3.15.8' && m.buildTime === '2026-10-21T11:39:00.672Z';
+  })()
+);
+check(
+  '[11.9] empty/garbage /version.json payload → null',
+  parseVersionMeta({}) === null && parseVersionMeta(null) === null && parseVersionMeta({ version: '   ' }) === null
+);
+check(
+  '[11.10] stamp formatting guards: 0/NaN/empty → "-", valid epoch renders its year',
+  formatStampId(0) === '-' &&
+    formatStampId(NaN) === '-' &&
+    formatIsoStamp('') === '-' &&
+    formatStampId(1792584025198).includes('2026')
 );
 
 console.log(`\n=== RESULT: ${pass} passed, ${fail} failed ===`);

@@ -22,19 +22,39 @@ import { VERSION } from '../config/version';
  *  - Dismissing stores the remote version under the
  *    `gate_dismissed_version` localStorage key; the banner will not
  *    reappear for that same version (it reappears for any later version).
+ *  - v3.15.8 FIX-4: when a strictly newer version is detected, the tab
+ *    AUTO-RELOADS ONCE so every device self-updates on access — no manual
+ *    click needed. A sessionStorage guard (`gate_auto_reloaded_<version>`)
+ *    guarantees at most one auto-reload per tab per version; if the tab is
+ *    STILL on the old bundle after that reload (pathological proxy caching
+ *    of the no-store HTML), it falls back to the dismissible banner instead
+ *    of reloading again — that is the infinite-loop guard. The reload only
+ *    fires when the guard actually persisted; when storage is unavailable
+ *    the reload is skipped entirely and the banner is shown.
  *  - Any fetch/parse failure is silent — the app keeps working and the
- *    next focus event retries.
+ *    next focus event retries. An unknown/unparseable remote version or a
+ *    rollback deploy never triggers a reload.
+ *  - v3.15.8 B: the Settings "Versi & Kesegaran Data" panel's
+ *    "Periksa Sekarang" button dispatches FORCE_VERSION_CHECK_EVENT; this
+ *    component handles it with a FORCED check (bypassing the 60s throttle)
+ *    so the exact same FIX-4 decision flow (auto-reload once / banner
+ *    fallback) runs. All update logic stays in this one place.
  */
 
 const DISMISS_STORAGE_KEY = 'gate_dismissed_version';
+// v3.15.8 FIX-4: per-tab, per-version auto-reload guard (sessionStorage).
+const AUTO_RELOAD_GUARD_PREFIX = 'gate_auto_reloaded_';
 const MIN_CHECK_INTERVAL_MS = 60 * 1000;
+
+/** v3.15.8 B: dispatched by VersionFreshnessPanel's "Periksa Sekarang". */
+export const FORCE_VERSION_CHECK_EVENT = 'gate_force_version_check';
 
 function normalizeVersion(raw: string): string {
   return String(raw || '').trim().replace(/^v/i, '').toLowerCase();
 }
 
 /** Compare dotted versions: 1 if a > b, -1 if a < b, 0 if equal. */
-function compareVersions(a: string, b: string): number {
+export function compareVersions(a: string, b: string): number {
   const pa = normalizeVersion(a).split('.').map((n) => parseInt(n, 10) || 0);
   const pb = normalizeVersion(b).split('.').map((n) => parseInt(n, 10) || 0);
   const len = Math.max(pa.length, pb.length);
@@ -44,6 +64,57 @@ function compareVersions(a: string, b: string): number {
     if (x !== y) return x > y ? 1 : -1;
   }
   return 0;
+}
+
+export type VersionRefreshAction = 'auto-reload' | 'banner' | 'none';
+
+/**
+ * v3.15.8 FIX-4 — pure decision for version-freshness handling (unit-tested
+ * in scripts/verify-dana-masuk-fix.ts section [10]; the component below runs
+ * exactly this function, so the tests exercise the real production logic).
+ *
+ *  - 'auto-reload': remote is strictly NEWER and this tab has not yet
+ *    auto-reloaded for that version → reload once (self-update on access).
+ *  - 'banner'     : remote is strictly newer but this tab ALREADY
+ *    auto-reloaded once for it and is still on the old bundle → fall back
+ *    to the manual banner. Never a second automatic reload: that is the
+ *    infinite-loop guard.
+ *  - 'none'       : same version, rollback (remote older), or unknown /
+ *    unparseable version → do nothing. Never force-reload on unknown.
+ */
+export function decideVersionAction(
+  remoteVersion: string,
+  currentVersion: string,
+  autoReloadAlreadyDone: boolean
+): VersionRefreshAction {
+  const remote = normalizeVersion(remoteVersion);
+  const current = normalizeVersion(currentVersion);
+  if (!remote || !current) return 'none';
+  if (compareVersions(remote, current) <= 0) return 'none';
+  return autoReloadAlreadyDone ? 'banner' : 'auto-reload';
+}
+
+function autoReloadGuardKey(version: string): string {
+  return AUTO_RELOAD_GUARD_PREFIX + normalizeVersion(version);
+}
+
+function readAutoReloadGuard(version: string): boolean {
+  try {
+    return sessionStorage.getItem(autoReloadGuardKey(version)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/** Returns true only if the guard actually persisted — only then may we reload. */
+function setAutoReloadGuard(version: string): boolean {
+  try {
+    const key = autoReloadGuardKey(version);
+    sessionStorage.setItem(key, '1');
+    return sessionStorage.getItem(key) === '1';
+  } catch {
+    return false;
+  }
 }
 
 function readDismissedVersion(): string {
@@ -58,9 +129,11 @@ export const VersionCheckBanner: React.FC = () => {
   const [newVersion, setNewVersion] = useState<string | null>(null);
   const lastCheckRef = useRef<number>(0);
 
-  const checkVersion = useCallback(async () => {
+  // v3.15.8 B: force=true bypasses the 60s throttle (manual "Periksa
+  // Sekarang" from the Settings panel); focus/mount checks stay throttled.
+  const checkVersion = useCallback(async (force = false) => {
     const now = Date.now();
-    if (now - lastCheckRef.current < MIN_CHECK_INTERVAL_MS) return;
+    if (!force && now - lastCheckRef.current < MIN_CHECK_INTERVAL_MS) return;
     lastCheckRef.current = now;
 
     try {
@@ -70,10 +143,25 @@ export const VersionCheckBanner: React.FC = () => {
       const remote = String(data?.version || '').trim();
       if (!remote) return;
 
-      const dismissed = normalizeVersion(readDismissedVersion());
-      const isNewer = compareVersions(remote, VERSION) > 0;
-      if (isNewer && dismissed !== normalizeVersion(remote)) {
-        setNewVersion(remote);
+      // v3.15.8 FIX-4: auto-force-refresh when a newer build is deployed.
+      const action = decideVersionAction(remote, VERSION, readAutoReloadGuard(remote));
+      if (action === 'auto-reload') {
+        // Guard first, reload second: if the guard cannot be persisted we
+        // must NOT reload — the persisted guard is the only thing that
+        // prevents a reload loop if a hostile proxy keeps serving the old
+        // bundle. In that case fall through to the manual banner.
+        if (setAutoReloadGuard(remote)) {
+          window.location.reload();
+          return;
+        }
+      }
+      // Banner fallback (post-reload still-stale case, or reload not safe):
+      // honor the user's previous dismissal choice exactly as before.
+      if (action !== 'none') {
+        const dismissed = normalizeVersion(readDismissedVersion());
+        if (dismissed !== normalizeVersion(remote)) {
+          setNewVersion(remote);
+        }
       }
     } catch {
       // Offline / network error / malformed JSON — stay silent, retry on next focus.
@@ -85,8 +173,17 @@ export const VersionCheckBanner: React.FC = () => {
     const onFocus = () => {
       void checkVersion();
     };
+    // v3.15.8 B: manual check from the Settings "Versi & Kesegaran Data"
+    // panel — forced (no throttle), same FIX-4 decision flow.
+    const onForceCheck = () => {
+      void checkVersion(true);
+    };
     window.addEventListener('focus', onFocus);
-    return () => window.removeEventListener('focus', onFocus);
+    window.addEventListener(FORCE_VERSION_CHECK_EVENT, onForceCheck);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener(FORCE_VERSION_CHECK_EVENT, onForceCheck);
+    };
   }, [checkVersion]);
 
   if (!newVersion) return null;

@@ -1,6 +1,23 @@
 # Changelog
 All notable changes to this project will be documented in this file.
 
+## [v3.15.8] - 2026-10-21
+### Auto-Force-Refresh Saat Versi Baru Terdeteksi (FIX-4) + Panel Versi & Kesegaran Data di Settings (B)
+- **FIX-4 — Auto-Force-Refresh (`src/components/VersionCheckBanner.tsx`)**:
+  - Ketika build yang lebih baru terdeteksi (`compareVersions(remote, VERSION) > 0` via `/version.json`), tab kini **otomatis reload sekali** tanpa perlu klik manual — perangkat yang masih menjalankan bundle lama mendapat versi terbaru begitu mengakses aplikasi (cek berjalan saat mount & saat window kembali fokus, sebelum maupun sesudah login).
+  - Guard `sessionStorage` `gate_auto_reloaded_<versi>` menjamin maksimal **satu auto-reload per tab per versi**: bila sesudah reload tab masih di bundle lama (skenario patologis proxy/CDN yang tetap menyajikan HTML lama), komponen jatuh ke banner manual — tidak pernah reload berulang (anti infinite loop).
+  - Reload hanya dilakukan bila guard berhasil disimpan (diverifikasi baca-balik); bila storage tidak tersedia, reload dilewati sepenuhnya dan banner tampil sebagai fallback. Versi tak dikenal / gagal fetch / rollback tidak pernah memicu reload.
+  - Keputusan dimurnikan sebagai fungsi murni `decideVersionAction()` — bagian [10] skrip verifikasi (8 asersi) menguji kode produksi yang sebenarnya, bukan salinan.
+  - Banner dismissible tetap ada sebagai fallback; `vercel.json` (no-store HTML) dan hashed assets tidak diubah (sudah benar).
+  - **Catatan migrasi sekali waktu**: perangkat yang saat ini masih di v3.15.7 belum memiliki auto-reload, sehingga transisi v3.15.7 → v3.15.8 masih memerlukan satu refresh manual terakhir (Ctrl+Shift+R / tutup-buka tab / Pengaturan → Reset Cache Lokal → Muat Ulang); mulai v3.15.8 semua pembaruan berikutnya menyebar otomatis.
+- **B — Panel Versi & Kesegaran Data (`src/components/VersionFreshnessPanel.tsx`, `src/components/VersionCheckBanner.tsx`, `src/App.tsx`)**:
+  - Kartu baru di view Pengaturan (tepat di bawah card Sesi Aktif) menampilkan 4 bidang nyata agar setiap perangkat bisa dicek dalam hitungan detik: **Versi Aplikasi** (konstanta `VERSION` dari `version.ts`), **Waktu Build** (dari `/version.json`, fetch `cache:'no-store'`), **Sinkronisasi Terakhir** (baca-saja ringkasan sync penuh yang SUDAH dipersistenkan `unifiedSheetSyncService.ts` ke `localStorage gate_last_all_sheets_sync_v1` sejak baseline, plus live-update lewat event `gate_all_sheets_synced`), dan **Sumber Data** (diturunkan dari jumlah transaksi `pending_sync` via pembacaan read-only `getPendingSyncTransactions()` + status sinkronisasi terakhir).
+  - Tombol **Periksa Sekarang**: fetch `/version.json` sekali, bandingkan dengan `compareVersions()`; bila terdeteksi versi lebih baru, panel melempar event `gate_force_version_check` dan alur FIX-4 di `VersionCheckBanner` mengambil alih (cek paksa tanpa throttle 60 detik → auto-reload sekali dengan guard / fallback banner) — panel tidak pernah me-reload apa pun sendiri. Tombol sekaligus menyegarkan tampilan waktu sinkronisasi & antrean pending.
+  - **Murni display**: nol perubahan pada `dataReconciler` / sync services / state management `App.tsx`; `unifiedSheetSyncService.ts` tidak disentuh sama sekali (persistensi yang dibutuhkan sudah ada). Helper murni (`formatStampId`, `formatIsoStamp`, `parseStoredSyncSummary`, `parseVersionMeta`, `describeDataSource`) diekspor dan diuji pada bagian [11] skrip verifikasi; `compareVersions` kini diekspor dari `VersionCheckBanner.tsx` untuk dipakai panel.
+- **Regresi & Kebersihan Versi (`scripts/verify-dana-masuk-fix.ts`, `src/config/version.ts`)**:
+  - Skrip verifikasi bertambah bagian [10] (8 asersi FIX-4: versi sama / rollback / tak dikenal tidak pernah reload; guard terpasang = fallback banner tanpa reload kedua; normalisasi tanpa awalan `v`; komparasi numerik `v3.15.10 > v3.15.9`) dan bagian [11] (10 asersi B: parsing ringkasan sync tersimpan termasuk JSON rusak / timestamp nol, derivasi Sumber Data untuk ketiga kombinasi sinyal nyata, validasi payload `/version.json`, guard format stempel) — total 69/69 PASS.
+  - `version.ts` di-bump dari `v3.15.7` ke `v3.15.8`.
+
 ## [v3.15.7] - 2026-10-21
 ### Perbaikan Dana Masuk Dashboard Utama (Fix A), Normalisasi Nama Departemen, Lapisan Rekonsiliasi Data Anti-Flicker (FIX-1), & Kunci Akses Departemen Summary View (FIX-2)
 - **Fix A — Dana Masuk Dashboard Utama (`src/App.tsx`)**:
