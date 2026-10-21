@@ -282,7 +282,7 @@ export const SummaryInquiryView: React.FC<SummaryInquiryViewProps> = ({
         `- **Masuk:** Rp ${stats.totalInflow.toLocaleString('id-ID')}\n` +
         `- **Pengeluaran:** Rp ${stats.totalExpenses.toLocaleString('id-ID')}\n` +
         `- **Saldo:** Rp ${stats.balance.toLocaleString('id-ID')}\n` +
-        `- **Menunggu:** ${stats.pendingSmCount} (SM) · ${stats.pendingPmCount} (PM)`;
+        `- **Menunggu:** ${stats.pendingSmCount} (Site Manager) · ${stats.pendingPmCount} (Project Manager)`;
     } else {
       welcomeText = `**Ringkasan ${currentUser.department}:**\n` +
         `- **Pengeluaran:** Rp ${stats.totalExpenses.toLocaleString('id-ID')}\n` +
@@ -505,9 +505,9 @@ export const SummaryInquiryView: React.FC<SummaryInquiryViewProps> = ({
               t.status === 'APPROVED'
                 ? '✅ APPROVED'
                 : t.status === 'PENDING_SM'
-                ? '🟡 PENDING SM'
+                ? '🟡 PENDING SITE MANAGER'
                 : t.status === 'PENDING_PM'
-                ? '🟠 PENDING PM'
+                ? '🟠 PENDING PROJECT MANAGER'
                 : t.status;
             answer += `| ${idx + 1} | ${t.txDate || '-'} | **${t.voucherNo || t.txId}** | ${t.vendor || '-'} | ${t.description} | ${formatRupiah(t.paidIdr)} | ${statusBadge} |\n`;
           });
@@ -525,9 +525,9 @@ export const SummaryInquiryView: React.FC<SummaryInquiryViewProps> = ({
             t.status === 'APPROVED'
               ? '✅ APPROVED'
               : t.status === 'PENDING_SM'
-              ? '🟡 PENDING SM'
+              ? '🟡 PENDING SITE MANAGER'
               : t.status === 'PENDING_PM'
-              ? '🟠 PENDING PM'
+              ? '🟠 PENDING PROJECT MANAGER'
               : t.status;
           answer += `| ${idx + 1} | ${t.txDate || '-'} | **${t.voucherNo || t.txId}** | ${t.vendor || '-'} | ${t.description} | ${formatRupiah(t.paidIdr)} | ${statusBadge} |\n`;
         });
@@ -650,8 +650,8 @@ export const SummaryInquiryView: React.FC<SummaryInquiryViewProps> = ({
           const scopeTitle = hasFullDeptAccess ? 'All Departments' : `${currentUser.department} Department`;
           answer = `⏳ **Voucher Approval Status & Audit Queue (${scopeTitle}):**\n\n` +
             `- ✅ **Approved:** ${stats.approvedCount} vouchers\n` +
-            `- 🟡 **Pending Site Manager (SM):** ${stats.pendingSmCount} vouchers\n` +
-            `- 🟠 **Pending Project Manager (PM):** ${stats.pendingPmCount} vouchers\n` +
+            `- 🟡 **Pending Site Manager:** ${stats.pendingSmCount} vouchers\n` +
+            `- 🟠 **Pending Project Manager:** ${stats.pendingPmCount} vouchers\n` +
             `- ❌ **Rejected / Under Revision:** ${stats.rejectedCount} vouchers\n\n`;
 
           const pendingList = filteredTransactions.filter(t => t.status === 'PENDING_SM' || t.status === 'PENDING_PM').slice(0, 5);
@@ -1249,7 +1249,7 @@ export const SummaryInquiryView: React.FC<SummaryInquiryViewProps> = ({
             e.preventDefault();
             processQuery(inputQuery);
           }}
-          className="flex items-center gap-1.5 sm:gap-2 max-w-4xl mx-auto"
+          className="flex items-center gap-1.5 sm:gap-2 w-full"
         >
           <div className="relative flex-1 min-w-0">
             <input

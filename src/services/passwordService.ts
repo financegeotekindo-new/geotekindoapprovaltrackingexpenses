@@ -260,8 +260,9 @@ export async function verifyUserPasswordViaWebhook(
       const passwordHash = await gateHashPassword(normEmail, pass);
       const res = await fetch(targetUrl, {
         method: 'POST',
+        cache: 'no-store',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action: 'login', email: normEmail, passwordHash, authKey: keyToUse }),
+        body: JSON.stringify({ action: 'login', email: normEmail, passwordHash, authKey: keyToUse, _ts: Date.now() }),
         signal: controller.signal
       });
       if (res.ok) {
@@ -1849,7 +1850,7 @@ export async function fetchUsersFromGoogleSheet(customTabName?: string): Promise
       for (const cand of candidates) {
         const altRes = await fetch(
           `https://sheets.googleapis.com/v4/spreadsheets/${ssId}/values/'${encodeURIComponent(cand)}'!A1:Z300`,
-          { headers: { Authorization: `Bearer ${token}` } }
+          { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } }
         );
         if (altRes.ok) {
           res = altRes;
@@ -1879,7 +1880,7 @@ export async function fetchUsersFromGoogleSheet(customTabName?: string): Promise
         try {
           const legRes = await fetch(
             `https://sheets.googleapis.com/v4/spreadsheets/${ssId}/values/'${encodeURIComponent(legTab)}'!A1:Z300`,
-            { headers: { Authorization: `Bearer ${token}` } }
+            { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } }
           );
           if (legRes.ok) {
             const legData = await legRes.json();

@@ -11,6 +11,7 @@ import {
 import { Transaction } from '../types';
 import { formatRupiah, extractDriveFileId } from '../utils/formatters';
 import { GEOTEKINDO_WARNA_LOGO_BASE64 } from '../constants/logoData';
+import { useTranslation } from '../utils/i18n';
 
 interface ApprovalLogModalProps {
   transaction: Transaction | {
@@ -37,6 +38,7 @@ export const ApprovalLogModal: React.FC<ApprovalLogModalProps> = ({
   onClose,
   isStandalonePage = false
 }) => {
+  const { t, language } = useTranslation();
   const tx = transaction;
   const amountVal = 'amount' in tx ? tx.amount : (tx.paidIdr || tx.receivedIdr || 0);
   const formattedAmount = formatRupiah(amountVal);
@@ -109,13 +111,13 @@ export const ApprovalLogModal: React.FC<ApprovalLogModalProps> = ({
           </div>
         </div>
 
-        {/* Approval Log - SM & PM */}
+        {/* Approval Log - Site Manager & Project Manager */}
         <div className="space-y-1.5">
           <span className="text-[10px] font-bold text-slate-600 uppercase tracking-wider block">
-            Jejak Persetujuan (Approval Log)
+            {language === 'zh' ? '审批记录 (Approval Log)' : language === 'en' ? 'Approval Audit Log' : 'Jejak Persetujuan (Approval Log)'}
           </span>
 
-          {/* Site Manager (SM) */}
+          {/* Site Manager */}
           <div className="p-2 rounded-lg border border-blue-200 bg-blue-50/70 flex items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-1.5 min-w-0">
               <CheckCircle2 className="w-3.5 h-3.5 text-blue-600 flex-shrink-0" />
@@ -129,11 +131,11 @@ export const ApprovalLogModal: React.FC<ApprovalLogModalProps> = ({
               </div>
             </div>
             <span className="px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-blue-100 text-blue-800 border border-blue-300 flex-shrink-0">
-              Disetujui
+              {t.statusApproved}
             </span>
           </div>
 
-          {/* Project Manager (PM) */}
+          {/* Project Manager */}
           <div className="p-2 rounded-lg border border-emerald-200 bg-emerald-50/70 flex items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-1.5 min-w-0">
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
@@ -147,7 +149,7 @@ export const ApprovalLogModal: React.FC<ApprovalLogModalProps> = ({
               </div>
             </div>
             <span className="px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 flex-shrink-0">
-              Disetujui
+              {t.statusApproved}
             </span>
           </div>
         </div>
@@ -222,7 +224,7 @@ export const ApprovalLogModal: React.FC<ApprovalLogModalProps> = ({
             onClick={onClose}
             className="w-full px-4 py-1.5 rounded-xl bg-[#00204A] hover:bg-[#002B7F] text-white text-xs font-bold transition shadow-xs text-center"
           >
-            Tutup
+            {t.closeBtn}
           </button>
         )}
       </div>

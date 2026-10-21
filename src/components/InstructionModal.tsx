@@ -214,7 +214,7 @@ export const InstructionModal: React.FC<InstructionModalProps> = ({
                   <div>
                     <strong className="text-slate-900 block">Verifikasi QR Code Log Approval</strong>
                     <span className="text-slate-600">
-                      Setiap voucher mencantumkan QR Code otentik yang dapat di-scan dengan HP tanpa perlu login untuk memverifikasi keabsahan tanda tangan SM & PM.
+                      Setiap voucher mencantumkan QR Code otentik yang dapat di-scan dengan HP tanpa perlu login untuk memverifikasi keabsahan tanda tangan Site Manager &amp; Project Manager.
                     </span>
                   </div>
                 </div>

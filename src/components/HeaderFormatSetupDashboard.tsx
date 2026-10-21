@@ -268,7 +268,7 @@ export const HeaderFormatSetupDashboard: React.FC<HeaderFormatSetupDashboardProp
   const hasWebhook = Boolean(getWebhookUrl());
 
   return (
-    <div className="max-w-6xl mx-auto space-y-5">
+    <div className="w-full space-y-5">
       {/* Super Admin Header Banner */}
       <div className="bg-gradient-to-r from-[#00204A] via-[#002B7F] to-[#00204A] text-white p-5 sm:p-6 rounded-2xl shadow-md border border-slate-700/30 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="space-y-1">

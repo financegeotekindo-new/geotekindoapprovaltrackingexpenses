@@ -58,7 +58,10 @@ import {
   Edit3,
   Save,
   Wallet,
-  Send
+  Send,
+  Image as ImageIcon,
+  PanelLeftClose,
+  PanelLeftOpen
 } from 'lucide-react';
 import { SummaryInquiryView } from './components/SummaryInquiryView';
 import { UserManagementDashboard } from './components/UserManagementDashboard';
@@ -136,6 +139,7 @@ import {
 } from './services/sessionService';
 import {
   inspectLiveGoogleSheet,
+  clearSheetInspectionCache,
   syncApprovedTransactionsBackToSheet,
   fixUnnumberedVoucherNumbers,
   SheetAuditReport,
@@ -180,8 +184,8 @@ import { ChangePasswordModal } from './components/ChangePasswordModal';
 // v3.14.3 P1-5: PWAInstallButton import removed — PWA install path is dead code.
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { VersionCheckBanner } from './components/VersionCheckBanner';
-import { getSavedCashOnHandEntries } from './services/cashOnHandService';
-import { useLanguage, LanguageSwitcher } from './utils/i18n';
+import { getSavedCashOnHandEntries, CashOnHandEntry } from './services/cashOnHandService';
+import { useLanguage, LanguageSwitcher, formatRoleDisplayName } from './utils/i18n';
 import {
   formatRupiah,
   formatNumberID,
@@ -223,6 +227,7 @@ export default function App() {
   const user = currentUser || FALLBACK_EMPTY_USER;
   const [activeTab, setActiveTab] = useState<'dashboard' | 'transaksi' | 'tambah' | 'approval' | 'cash_on_hand' | 'cetak' | 'laporan' | 'pengaturan' | 'sheet_inspect' | 'tanya_summary' | 'kelola_user' | 'setup_header'>('dashboard');
   const [transactions, setTransactions] = useState<Transaction[]>(() => getTransactions());
+  const [cashOnHandEntries, setCashOnHandEntries] = useState<CashOnHandEntry[]>(() => getSavedCashOnHandEntries());
   const [googleUser, setGoogleUser] = useState<any>(null);
   const [googleToken, setGoogleToken] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<{ text: string; type: 'ok' | 'err' | 'info' } | null>(null);
@@ -245,12 +250,27 @@ export default function App() {
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [deletingTx, setDeletingTx] = useState<Transaction | null>(null);
 
-  // Mobile Drawer State
+  // Mobile & Desktop Sidebar Drawer State (Default when login: always open)
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isDesktopSidebarOpen, setIsDesktopSidebarOpen] = useState(true);
+  const [isAppOnline, setIsAppOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
   const [showChangePasswordModal, setShowChangePasswordModal] = useState(false);
   const [isGateOpening, setIsGateOpening] = useState(true);
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [showInstructionModal, setShowInstructionModal] = useState(false);
+
+  useEffect(() => {
+    const handleOnline = () => setIsAppOnline(true);
+    const handleOffline = () => setIsAppOnline(false);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
   const [syncedProjects, setSyncedProjects] = useState<ProjectInfo[]>(() => getSavedProjects());
   const [isSyncingProjects, setIsSyncingProjects] = useState(false);
 
@@ -373,6 +393,7 @@ export default function App() {
   }[]>([]);
   const [showScannerModal, setShowScannerModal] = useState(false);
   const [scannerInitialFile, setScannerInitialFile] = useState<File | null>(null);
+  const [scannerTargetTx, setScannerTargetTx] = useState<Transaction | null>(null);
   const [previewPdfModalUrl, setPreviewPdfModalUrl] = useState<string | null>(null);
   const [isSubmittingForm, setIsSubmittingForm] = useState(false);
 
@@ -602,12 +623,14 @@ export default function App() {
           displayName: 'Google Workspace Geotekindo'
         });
       }
-      // Auto-sync connected Google Sheet data only if user is already logged in
+      // Auto-sync connected Google Sheet data only if user is already logged in (bypass cache)
       if (localStorage.getItem('gate_active_user_v1')) {
+        clearSheetInspectionCache();
         autoSyncAllConnectedSheetData({
           token: cloudSession?.token,
           sheetId: CONTAINER_SPREADSHEET_ID,
-          silent: true
+          silent: true,
+          force: true
         }).catch(e => console.warn('Background all sheets auto-sync notice:', e));
       }
     }).catch(e => console.warn('Cloud workspace fetch notice:', e));
@@ -637,12 +660,14 @@ export default function App() {
             displayName: 'Google Workspace Geotekindo'
           });
         }
-        // Auto-refresh connected Google Sheet data on workspace update only when logged in
+        // Auto-refresh connected Google Sheet data on workspace update only when logged in (bypass cache)
         if (localStorage.getItem('gate_active_user_v1')) {
+          clearSheetInspectionCache();
           autoSyncAllConnectedSheetData({
             token: cloudSession.token,
             sheetId: CONTAINER_SPREADSHEET_ID,
-            silent: true
+            silent: true,
+            force: true
           }).catch(e => console.warn('Workspace all sheets sync notice:', e));
         }
       } else {
@@ -678,11 +703,24 @@ export default function App() {
       if (!localStorage.getItem('gate_active_user_v1')) {
         restoreSessionFromFirestore().then(restored => {
           if (restoreCancelled || !restored) return;
-          setCurrentUser(restored.userProfile);
           try {
             localStorage.setItem('gate_active_user_v1', JSON.stringify(restored.userProfile));
           } catch {}
+          setCurrentUser(restored.userProfile);
           showToast(`${t.welcomeBack}, ${restored.userProfile.name}!`, 'info');
+          clearSheetInspectionCache();
+          autoSyncAllConnectedSheetData({
+            token: googleToken,
+            sheetId: CONTAINER_SPREADSHEET_ID,
+            silent: true,
+            force: true
+          })
+            .then(() => {
+              setTransactions(getTransactions());
+              setCashOnHandEntries(getSavedCashOnHandEntries());
+              setSyncedProjects(getSavedProjects());
+            })
+            .catch(() => {});
         }).catch(() => {});
       }
     } catch {}
@@ -693,21 +731,33 @@ export default function App() {
     };
   }, []);
 
-  // Guaranteed Auto-Sync for ALL connected Google Sheet data once authenticated
-  const [hasInitialSheetSync, setHasInitialSheetSync] = useState(false);
+  // Guaranteed Auto-Sync for ALL connected Google Sheet data once authenticated (always bypass cache per user login)
+  const lastSyncedUserEmailRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!currentUser) return;
-    if (!hasInitialSheetSync) {
-      setHasInitialSheetSync(true);
+    if (!currentUser) {
+      lastSyncedUserEmailRef.current = null;
+      return;
+    }
+    const emailKey = currentUser.email.trim().toLowerCase();
+    if (lastSyncedUserEmailRef.current !== emailKey) {
+      lastSyncedUserEmailRef.current = emailKey;
+      clearSheetInspectionCache();
       autoSyncAllConnectedSheetData({
         token: googleToken,
         sheetId: sheetIdInput.trim(),
-        silent: true
-      }).catch(err => {
-        console.warn('Initial background all-sheet auto-sync notice:', err);
-      });
+        silent: true,
+        force: true
+      })
+        .then(() => {
+          setTransactions(getTransactions());
+          setCashOnHandEntries(getSavedCashOnHandEntries());
+          setSyncedProjects(getSavedProjects());
+        })
+        .catch(err => {
+          console.warn('Initial background all-sheet auto-sync notice:', err);
+        });
     }
-  }, [currentUser, googleToken, hasInitialSheetSync, sheetIdInput]);
+  }, [currentUser, googleToken, sheetIdInput]);
 
   // Synchronize state when custom broadcast events are received:
   useEffect(() => {
@@ -721,11 +771,27 @@ export default function App() {
         setTransactions(e.detail);
       }
     };
+    const handleCashOnHandUpdated = (e: any) => {
+      if (e?.detail && Array.isArray(e.detail)) {
+        setCashOnHandEntries(e.detail);
+      } else {
+        setCashOnHandEntries(getSavedCashOnHandEntries());
+      }
+    };
+    const handleStorageUpdated = (e: StorageEvent) => {
+      if (e.key === 'gate_dept_cash_on_hand_v1') {
+        setCashOnHandEntries(getSavedCashOnHandEntries());
+      }
+    };
     window.addEventListener('gate_projects_updated', handleProjectsUpdated);
     window.addEventListener('gate_transactions_updated', handleTransactionsUpdated);
+    window.addEventListener('gate_cash_on_hand_updated', handleCashOnHandUpdated);
+    window.addEventListener('storage', handleStorageUpdated);
     return () => {
       window.removeEventListener('gate_projects_updated', handleProjectsUpdated);
       window.removeEventListener('gate_transactions_updated', handleTransactionsUpdated);
+      window.removeEventListener('gate_cash_on_hand_updated', handleCashOnHandUpdated);
+      window.removeEventListener('storage', handleStorageUpdated);
     };
   }, []);
 
@@ -788,18 +854,18 @@ export default function App() {
     };
   }, [googleToken, sheetIdInput]);
 
-  // Tab Navigation Auto-Sync: Auto-pull and sync domain-specific Google Sheet data when switching tabs!
+  // Tab Navigation Auto-Sync: Auto-pull and sync domain-specific Google Sheet data when switching tabs (bypass cache)!
   useEffect(() => {
     if (!currentUser) return;
     if (activeTab === 'cash_on_hand') {
       syncCashOnHandOnly(sheetIdInput.trim());
     } else if (activeTab === 'tambah' || activeTab === 'transaksi' || activeTab === 'cetak') {
       syncProjectsOnly(sheetIdInput.trim());
-      syncTransactionsOnly(googleToken, sheetIdInput.trim());
+      syncTransactionsOnly(googleToken, sheetIdInput.trim(), true);
     } else if (activeTab === 'kelola_user') {
       syncUsersOnly();
     } else if (activeTab === 'approval' || activeTab === 'dashboard' || activeTab === 'laporan') {
-      syncTransactionsOnly(googleToken, sheetIdInput.trim());
+      syncTransactionsOnly(googleToken, sheetIdInput.trim(), true);
       syncCashOnHandOnly(sheetIdInput.trim());
     }
   }, [activeTab, currentUser, googleToken, sheetIdInput]);
@@ -1516,7 +1582,7 @@ export default function App() {
     setInspecting(true);
     setInspectError(null);
     try {
-      const report = await inspectLiveGoogleSheet(googleToken, sheetIdInput.trim());
+      const report = await inspectLiveGoogleSheet(googleToken, sheetIdInput.trim(), true);
       setSheetReport(report);
       showToast(`Sheet 'db' terbaca: ${report.totalRows} baris ditemukan`, 'ok');
     } catch (e: any) {
@@ -1647,7 +1713,7 @@ export default function App() {
     }
     setIsRefreshingCurrentTx(true);
     try {
-      const report = await inspectLiveGoogleSheet(googleToken, sheetIdInput.trim());
+      const report = await inspectLiveGoogleSheet(googleToken, sheetIdInput.trim(), true);
       if (report.sampleTransactions && report.sampleTransactions.length > 0) {
         saveTransactions(report.sampleTransactions);
         setTransactions(report.sampleTransactions);
@@ -1763,6 +1829,20 @@ export default function App() {
     return Array.from(set).sort();
   }, [transactions, user.department]);
 
+  // Helper to check if an IN (Uang Masuk / Top-Up) transaction has a general project/finance department
+  const isGeneralProjectTopUpInflow = (t: Transaction): boolean => {
+    if (t.flow !== 'IN') return false;
+    if (t.txId?.endsWith('_WHT') || t.voucherNo?.endsWith('_WHT')) return false;
+    const rawDept = String(t.dept || '').trim().toLowerCase();
+    if (!rawDept || rawDept === '-' || rawDept === 'all' || rawDept === 'semua') return true;
+    return (
+      rawDept.includes('finance') ||
+      rawDept.includes('accounting') ||
+      rawDept === 'ho' ||
+      rawDept === 'head office'
+    );
+  };
+
   // Metrics calculation & base transactions strictly filtered by Department
   // Sheet Users: 'Departemen' == Sheet db: 'DEPT'
   const mainTx: Transaction[] = useMemo<Transaction[]>(() => {
@@ -1780,29 +1860,83 @@ export default function App() {
       // 2. Department-based access control:
       if (isDepartmentUnrestricted) {
         if (selectedDeptFilter !== 'ALL' && !matchDepartment(t.dept, selectedDeptFilter)) {
-          return false;
+          // Keep general project top-up inflows if no department-specific inflow exists
+          if (!isGeneralProjectTopUpInflow(t)) {
+            return false;
+          }
         }
       } else {
         // STRICT DEPARTMENT-BASED ACCESS CONTROL UNTUK MAKER:
-        // Maker HANYA BOLEH melihat dan mencetak transaksi dari departemennya sendiri atau transaksi buatannya sendiri
+        // Maker HANYA BOLEH melihat dan mencetak transaksi dari departemennya sendiri atau transaksi buatannya sendiri,
+        // ditambah Top-Up Kas Proyek (Uang Masuk IN non-WHT) agar Uang Masuk & Saldo Kas selalu terbaca saat login
         const isMyTransaction =
           (t.pic && user.name && t.pic.trim().toUpperCase() === user.name.trim().toUpperCase()) ||
           (t.createdBy && user.email && t.createdBy.trim().toLowerCase() === user.email.trim().toLowerCase());
 
-        if (!isMyTransaction && !matchDepartment(t.dept, user.department)) {
+        if (!isMyTransaction && !matchDepartment(t.dept, user.department) && !isGeneralProjectTopUpInflow(t)) {
           return false;
         }
       }
 
       return true;
     });
-  }, [transactions, isDepartmentUnrestricted, selectedDeptFilter, user.department, user.assignedProject, user.name]);
+  }, [transactions, isDepartmentUnrestricted, selectedDeptFilter, user.department, user.assignedProject, user.name, user.email]);
+
+  // Active department filter if Maker or department dropdown selected
+  const activeDeptScope = !isDepartmentUnrestricted
+    ? (user.department || '').trim()
+    : (selectedDeptFilter !== 'ALL' ? selectedDeptFilter.trim() : '');
+
+  // CashOnHand sheet transfers matching current user/department scope
+  const scopedCashOnHandTransfers = useMemo(() => {
+    return cashOnHandEntries.filter(e => {
+      if (user.assignedProject && user.assignedProject !== 'ALL') {
+        const uProj = user.assignedProject.trim().toUpperCase();
+        const srcUpper = String(e.source || '').trim().toUpperCase();
+        if (srcUpper && !srcUpper.includes(uProj) && srcUpper !== 'HO' && srcUpper !== 'HEAD OFFICE') {
+          return false;
+        }
+      }
+      if (activeDeptScope && !['ALL', '*', 'SEMUA', 'SEMUA DEPARTEMEN'].includes(activeDeptScope.toUpperCase())) {
+        return matchDepartment(e.department, activeDeptScope);
+      }
+      return true;
+    });
+  }, [cashOnHandEntries, activeDeptScope, user.assignedProject]);
+
   const totalExpense = mainTx
     .filter(t => t.flow === 'OUT' && t.status !== 'DELETED')
     .reduce((s, t) => s + (parseCurrency(t.paidIdr) || 0), 0);
-  const totalIncome = mainTx
+
+  const dbTotalIncome = mainTx
     .filter(t => t.flow === 'IN' && t.status !== 'DELETED')
     .reduce((s, t) => s + (parseCurrency(t.receivedIdr) || parseCurrency(t.paidIdr) || 0), 0);
+
+  const cohTotalTransfer = scopedCashOnHandTransfers.reduce(
+    (s, e) => s + (parseCurrency(e.transfer) || 0),
+    0
+  );
+
+  // If a department-scoped user (Maker) has specific CashOnHand transfer allocations, or if db has 0 inflows,
+  // ensure Uang Masuk (totalIncome) reflects the live CashOnHand transfer so it never reads Rp 0 on login.
+  const deptSpecificDbIncome = activeDeptScope
+    ? mainTx
+        .filter(
+          t =>
+            t.flow === 'IN' &&
+            t.status !== 'DELETED' &&
+            (matchDepartment(t.dept, activeDeptScope) || t.txId?.endsWith('_WHT'))
+        )
+        .reduce((s, t) => s + (parseCurrency(t.receivedIdr) || parseCurrency(t.paidIdr) || 0), 0)
+    : dbTotalIncome;
+
+  const totalIncome =
+    activeDeptScope && cohTotalTransfer > 0
+      ? cohTotalTransfer + deptSpecificDbIncome
+      : dbTotalIncome > 0
+      ? dbTotalIncome
+      : cohTotalTransfer;
+
   const totalBalance = totalIncome - totalExpense;
   const pendingCount = mainTx.filter(t => t.status === 'PENDING_SM' || t.status === 'PENDING_PM').length;
   const pendingSmCount = mainTx.filter(t => t.status === 'PENDING_SM').length;
@@ -1834,9 +1968,34 @@ export default function App() {
 
   const projectBalanceSummaries = activeProjectCodesList.map(code => {
     const pTxs = mainTx.filter(t => (t.projectCode || '').trim().toUpperCase() === code);
-    const pInflows = pTxs
+    const pDbInflows = pTxs
       .filter(t => t.flow === 'IN' && t.status !== 'DELETED')
       .reduce((s, t) => s + (parseCurrency(t.receivedIdr) || parseCurrency(t.paidIdr) || 0), 0);
+    const pDeptSpecificDbInflows = activeDeptScope
+      ? pTxs
+          .filter(
+            t =>
+              t.flow === 'IN' &&
+              t.status !== 'DELETED' &&
+              (matchDepartment(t.dept, activeDeptScope) || t.txId?.endsWith('_WHT'))
+          )
+          .reduce((s, t) => s + (parseCurrency(t.receivedIdr) || parseCurrency(t.paidIdr) || 0), 0)
+      : pDbInflows;
+
+    const pCohTransfers = scopedCashOnHandTransfers
+      .filter(e => {
+        const src = String(e.source || '').trim().toUpperCase();
+        return src.includes(code) || (activeProjectCodesList.length === 1 && (!src || src === 'HO' || src === 'HEAD OFFICE'));
+      })
+      .reduce((s, e) => s + (parseCurrency(e.transfer) || 0), 0);
+
+    const pInflows =
+      activeDeptScope && pCohTransfers > 0
+        ? pCohTransfers + pDeptSpecificDbInflows
+        : pDbInflows > 0
+        ? pDbInflows
+        : pCohTransfers;
+
     const pExpenses = pTxs
       .filter(t => t.flow === 'OUT' && t.status !== 'DELETED')
       .reduce((s, t) => s + (parseCurrency(t.paidIdr) || 0), 0);
@@ -2013,7 +2172,7 @@ export default function App() {
     }
   }, [activeTab, canAccessUserManagement, isSuperAdmin]);
 
-  const navGroups = [
+  const navGroups: { groupLabel: string; items: { id: string; label: string; icon: any; count?: number }[] }[] = [
     {
       groupLabel: t.navMainGroup,
       items: [
@@ -2025,7 +2184,7 @@ export default function App() {
     {
       groupLabel: t.navFinanceGroup,
       items: [
-        { id: 'cash_on_hand', label: 'Cash on Hand Dept', icon: Wallet },
+        { id: 'cash_on_hand', label: t.navCashOnHand, icon: Wallet },
         { id: 'approval', label: t.navApproval, icon: CheckSquare, count: pendingCount },
         { id: 'cetak', label: t.navPrint, icon: Printer },
         { id: 'laporan', label: t.navReports, icon: BarChart2 },
@@ -2036,8 +2195,8 @@ export default function App() {
       groupLabel: t.navSystemGroup,
       items: [
         ...(isSuperAdmin ? [{ id: 'sheet_inspect', label: t.navSheetInspect, icon: Search }] : []),
-        ...(canAccessUserManagement ? [{ id: 'kelola_user', label: 'Kelola Pengguna', icon: Users }] : []),
-        ...(isSuperAdmin ? [{ id: 'setup_header', label: 'Setup Header & Kolom', icon: Table }] : []),
+        ...(canAccessUserManagement ? [{ id: 'kelola_user', label: t.navManageUsers, icon: Users }] : []),
+        ...(isSuperAdmin ? [{ id: 'setup_header', label: t.navSetupHeader, icon: Table }] : []),
         { id: 'pengaturan', label: t.navSettings, icon: Settings }
       ]
     }
@@ -2060,12 +2219,10 @@ export default function App() {
   };
 
   const handleLoginSuccess = (profile: UserProfile, session?: { token: string; sessionId: string }) => {
-    setCurrentUser(profile);
+    // 1. Write active user to localStorage FIRST so getActorEmail() immediately uses the new user's email
     try {
       localStorage.setItem('gate_active_user_v1', JSON.stringify(profile));
     } catch {}
-    // v3.14.0 Paket 1: pastikan sesi persisten tersimpan lokal (LoginPage
-    // biasanya sudah menyimpan; ini jaring pengaman untuk path lain).
     if (session?.token && session?.sessionId) {
       storeLocalSession({
         email: profile.email.trim().toLowerCase(),
@@ -2074,9 +2231,11 @@ export default function App() {
         savedAt: new Date().toISOString()
       });
     }
+    setCurrentUser(profile);
+    setIsDesktopSidebarOpen(true);
     showToast(`${t.welcomeBack}, ${profile.name}!`, 'ok');
 
-    // Pastikan koneksi Google Workspace terinisialisasi
+    // 2. Pastikan koneksi Google Workspace terinisialisasi
     const effectiveToken = googleToken || getSharedDriveSession().token;
     if (effectiveToken && !googleToken) {
       setGoogleToken(effectiveToken);
@@ -2098,19 +2257,26 @@ export default function App() {
       }).catch(() => {});
     }
 
-    // Auto-sync SELURUH data yang terhubung ke sheet (Cash on Hand, Projects, Users, Transactions):
+    // 3. Bypass cache for ALL data pulled from Google Spreadsheet (Transactions/db, CashOnHand, Projects, Users):
+    clearSheetInspectionCache();
     autoSyncAllConnectedSheetData({
       token: effectiveToken,
       sheetId: sheetIdInput.trim(),
       silent: true,
       force: true
-    }).catch(err => console.warn('Post-login all sheets auto-sync notice:', err));
+    })
+      .then(() => {
+        setTransactions(getTransactions());
+        setCashOnHandEntries(getSavedCashOnHandEntries());
+        setSyncedProjects(getSavedProjects());
+      })
+      .catch(err => console.warn('Post-login all sheets auto-sync notice:', err));
   };
 
   const getPageTitle = () => {
     switch (activeTab) {
       case 'dashboard': return t.navDashboard;
-      case 'cash_on_hand': return 'Cash on Hand Departemen';
+      case 'cash_on_hand': return t.navCashOnHand;
       case 'tambah': return t.navNewTx;
       case 'transaksi': return t.navTxList;
       case 'approval': return t.navApproval;
@@ -2118,8 +2284,8 @@ export default function App() {
       case 'laporan': return t.navReports;
       case 'tanya_summary': return t.navSummaryInquiry;
       case 'sheet_inspect': return t.navSheetInspect;
-      case 'kelola_user': return 'Kelola Pengguna & Hak Akses';
-      case 'setup_header': return 'Setup Header & Format Kolom';
+      case 'kelola_user': return t.navManageUsers;
+      case 'setup_header': return t.navSetupHeader;
       case 'pengaturan': return t.navSettings;
       default: return t.brandTitle;
     }
@@ -2476,40 +2642,44 @@ export default function App() {
             <div className="flex items-center justify-center gap-2 flex-wrap">
               <label className="px-4 py-2 bg-[#00204A] hover:bg-[#002B7F] text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-xs transition cursor-pointer">
                 <Camera className="w-4 h-4 text-teal-300" />
-                <span>Scan Kamera</span>
+                <span>{t.scanCamera}</span>
                 <input
                   type="file"
                   accept="image/*"
                   capture="environment"
                   className="hidden"
-                  onChange={async e => {
+                  onChange={e => {
                     const file = e.target.files?.[0];
                     if (file) {
-                      try {
-                        const dataUrl = await blobToDataUrl(file);
-                        await saveStoredAttachment({
-                          txId: tx.txId,
-                          voucherNo: tx.voucherNo,
-                          fileName: file.name,
-                          mimeType: file.type || 'image/jpeg',
-                          size: file.size,
-                          dataUrl,
-                          blob: file,
-                          updatedAt: Date.now()
-                        });
-                        updateTransactionAttachment(tx.txId, '', file.name);
-                        showToast(`Foto kamera ${file.name} berhasil dilampirkan!`, 'ok');
-                      } catch (uploadErr) {
-                        showToast('Gagal memproses foto kamera', 'err');
-                      }
+                      setScannerTargetTx(tx);
+                      setScannerInitialFile(file);
+                      setShowScannerModal(true);
                     }
                     e.target.value = '';
                   }}
                 />
               </label>
               <label className="px-4 py-2 bg-[#0F9E8E] hover:bg-[#0C8678] text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-xs transition cursor-pointer">
-                <Paperclip className="w-4 h-4" />
-                <span>Pilih File</span>
+                <ImageIcon className="w-4 h-4 text-white" />
+                <span>{t.uploadGalleryReceipt}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={e => {
+                    const file = e.target.files?.[0];
+                    if (file) {
+                      setScannerTargetTx(tx);
+                      setScannerInitialFile(file);
+                      setShowScannerModal(true);
+                    }
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+              <label className="px-4 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-xl text-xs font-bold flex items-center gap-2 shadow-xs transition cursor-pointer">
+                <Paperclip className="w-4 h-4 text-slate-500" />
+                <span>{t.chooseFile}</span>
                 <input
                   type="file"
                   accept="application/pdf,.pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/plain,text/csv"
@@ -2606,33 +2776,61 @@ export default function App() {
 
       {/* Sidebar Navigation */}
       <aside
-        className={`fixed md:static inset-y-0 left-0 w-64 bg-white border-r border-slate-200 flex flex-col justify-between flex-shrink-0 z-50 transition-transform duration-200 ease-in-out ${
-          isMobileMenuOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full md:translate-x-0'
+        className={`fixed md:static inset-y-0 left-0 bg-white border-slate-200 flex flex-col justify-between flex-shrink-0 z-50 transition-all duration-200 ease-in-out ${
+          isMobileMenuOpen ? 'w-64 translate-x-0 shadow-2xl border-r' : '-translate-x-full w-64'
+        } ${
+          isDesktopSidebarOpen
+            ? 'md:w-64 md:translate-x-0 md:border-r'
+            : 'md:w-0 md:-translate-x-full md:border-r-0 md:overflow-hidden'
         }`}
       >
-        <div className="flex flex-col h-full">
-          {/* Brand Header: Only Official GATE Logo (no extra text or small title) */}
-          <div className="p-3.5 sm:p-4 border-b border-slate-100 flex items-center justify-between">
-            <div className="flex items-center min-w-0">
-              <img
-                src={GATE_LOGO_BASE64}
-                alt="GATE"
-                className="h-10 sm:h-12 w-auto max-w-[200px] object-contain block transition-transform hover:scale-102"
-              />
-            </div>
+        <div className="flex flex-col h-full w-64">
+          {/* Brand Header: Centered Official GATE Logo & Real-time Application Online Status */}
+          <div className="p-3.5 sm:p-4 border-b border-slate-100 relative flex flex-col items-center justify-center">
             <button
               onClick={() => setIsMobileMenuOpen(false)}
-              className="p-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100 md:hidden"
+              className="absolute right-3 top-3 p-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100 md:hidden"
               aria-label="Tutup menu"
             >
               <X className="w-5 h-5" />
             </button>
+            <button
+              type="button"
+              onClick={() => setIsDesktopSidebarOpen(false)}
+              className="hidden md:flex absolute right-2.5 top-2.5 p-1.5 rounded-lg text-slate-400 hover:text-[#00204A] hover:bg-slate-100 transition"
+              title={t.hideSidebar}
+              aria-label={t.hideSidebar}
+            >
+              <PanelLeftClose className="w-4 h-4" />
+            </button>
+            <div className="flex flex-col items-center justify-center text-center">
+              <img
+                src={GATE_LOGO_BASE64}
+                alt="GATE"
+                className="h-10 sm:h-12 w-auto max-w-[180px] object-contain block mx-auto transition-transform hover:scale-102"
+              />
+              {/* Online Status Indicator near GATE Logo */}
+              <div
+                className={`mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold border shadow-2xs transition ${
+                  isAppOnline
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : 'bg-rose-50 text-rose-700 border-rose-200'
+                }`}
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    isAppOnline ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'
+                  }`}
+                />
+                <span>{isAppOnline ? t.appOnlineStatus : t.appOfflineStatus}</span>
+              </div>
+            </div>
           </div>
 
           {/* Language Switcher in Sidebar */}
           <div className="px-3 pt-3 pb-1 flex items-center justify-between">
             <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
-              {language === 'zh' ? '界面语言' : language === 'en' ? 'Language' : 'Bahasa'}
+              {t.languageLabel}
             </span>
             <LanguageSwitcher variant="light" size="sm" />
           </div>
@@ -2697,7 +2895,7 @@ export default function App() {
                   <div className="flex items-center justify-between gap-1">
                     <p className="text-xs font-bold text-[#00204A] truncate">{user.name}</p>
                     <span className="text-[9px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-700 font-bold flex-shrink-0">
-                      {user.role}
+                      {formatRoleDisplayName(user.role, t)}
                     </span>
                   </div>
                   <p className="text-[10px] text-slate-500 font-mono truncate">{user.email}</p>
@@ -2716,28 +2914,28 @@ export default function App() {
                   type="button"
                   onClick={() => setShowProfileModal(true)}
                   className="py-1.5 px-2 rounded-lg bg-slate-50 hover:bg-teal-50 text-slate-700 hover:text-teal-900 text-[11px] font-semibold flex items-center justify-center gap-1 transition border border-slate-200/80"
-                  title="Profil & Ganti Sandi"
+                  title={t.profileBtn}
                 >
                   <Key className="w-3 h-3 text-teal-600 flex-shrink-0" />
-                  <span className="truncate">Profil</span>
+                  <span className="truncate">{t.profileBtn}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowInstructionModal(true)}
                   className="py-1.5 px-2 rounded-lg bg-slate-50 hover:bg-teal-50 text-slate-700 hover:text-teal-900 text-[11px] font-semibold flex items-center justify-center gap-1 transition border border-slate-200/80"
-                  title="Panduan Penggunaan"
+                  title={t.guideBtn}
                 >
                   <BookOpen className="w-3 h-3 text-teal-600 flex-shrink-0" />
-                  <span className="truncate">Panduan</span>
+                  <span className="truncate">{t.guideBtn}</span>
                 </button>
                 <button
                   type="button"
                   onClick={handleLogout}
-                  title="Keluar dari akun"
+                  title={t.logout}
                   className="py-1.5 px-2 rounded-lg bg-slate-50 hover:bg-rose-50 text-slate-600 hover:text-rose-700 text-[11px] font-semibold flex items-center justify-center gap-1 transition border border-slate-200/80"
                 >
                   <LogOut className="w-3 h-3 flex-shrink-0" />
-                  <span className="truncate">Keluar</span>
+                  <span className="truncate">{t.logout}</span>
                 </button>
               </div>
 
@@ -2750,7 +2948,7 @@ export default function App() {
                 >
                   <span className="flex items-center gap-1.5">
                     <span className={`w-1.5 h-1.5 rounded-full ${webhookUrl || googleToken ? 'bg-emerald-500' : 'bg-amber-500'}`} />
-                    <span>{webhookUrl || googleToken ? 'Webhook Terhubung' : 'Atur Webhook'}</span>
+                    <span>{webhookUrl || googleToken ? t.webhookConnected : t.configureWebhook}</span>
                   </span>
                   <ChevronRight className="w-3 h-3 text-slate-400" />
                 </button>
@@ -2771,6 +2969,19 @@ export default function App() {
               aria-label="Buka menu navigasi"
             >
               <Menu className="w-5 h-5 text-[#00204A]" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsDesktopSidebarOpen(prev => !prev)}
+              className="hidden md:inline-flex items-center justify-center p-1.5 rounded-lg text-slate-600 hover:text-[#00204A] hover:bg-slate-100 transition flex-shrink-0 border border-slate-200/80"
+              title={isDesktopSidebarOpen ? t.hideSidebar : t.showSidebar}
+              aria-label={isDesktopSidebarOpen ? t.hideSidebar : t.showSidebar}
+            >
+              {isDesktopSidebarOpen ? (
+                <PanelLeftClose className="w-4 h-4 text-[#00204A]" />
+              ) : (
+                <PanelLeftOpen className="w-4 h-4 text-[#0F9E8E]" />
+              )}
             </button>
             <div className="md:hidden flex-shrink-0">
               <GateLogoIcon className="w-7 h-7" />
@@ -2816,7 +3027,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setShowProfileModal(true)}
-                title="Profil & Kata Sandi"
+                title={t.profileBtn}
                 className="flex items-center gap-2 p-1 rounded-xl hover:bg-slate-100 transition group text-left"
               >
                 {user.profilePicture ? (
@@ -2832,7 +3043,7 @@ export default function App() {
                 )}
                 <div className="hidden lg:block text-left text-xs leading-tight pr-1">
                   <span className="font-semibold text-slate-800 block truncate max-w-[110px]">{user.name}</span>
-                  <span className="text-[10px] text-slate-400 block truncate">{user.role.replace(/_/g, ' ')}</span>
+                  <span className="text-[10px] text-slate-400 block truncate">{formatRoleDisplayName(user.role, t)}</span>
                 </div>
               </button>
             </div>
@@ -2849,7 +3060,7 @@ export default function App() {
         >
           {/* PENDING SYNC NOTICE */}
           {pendingSyncCount > 0 && (
-            <div className="max-w-5xl mx-auto mb-5 p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+            <div className="w-full mb-5 p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
               <div className="flex items-center gap-3">
                 <div className="w-8 h-8 rounded-lg bg-amber-500 text-white flex items-center justify-center font-bold text-xs flex-shrink-0 shadow-2xs">
                   <AlertTriangle className="w-4 h-4 text-white" />
@@ -2876,14 +3087,14 @@ export default function App() {
                 className="px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold flex items-center gap-1.5 flex-shrink-0 transition shadow-xs self-start sm:self-auto"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${inspecting ? 'animate-spin' : ''}`} />
-                <span>Kirim Sekarang</span>
+                <span>{t.syncBtn}</span>
               </button>
             </div>
           )}
 
           {/* VIEWER READ-ONLY NOTICE */}
           {user.role === 'VIEWER' && (
-            <div className="max-w-5xl mx-auto mb-5 p-3 rounded-xl bg-slate-50 border border-slate-300 text-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
+            <div className="w-full mb-5 p-3 rounded-xl bg-slate-50 border border-slate-300 text-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
               <div className="flex items-center gap-3">
                 <div className="w-8 h-8 rounded-lg bg-slate-200 text-slate-600 flex items-center justify-center font-bold text-xs flex-shrink-0">
                   <ShieldCheck className="w-4 h-4 text-slate-600" />
@@ -2908,14 +3119,14 @@ export default function App() {
                 onClick={handleLogout}
                 className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 text-xs font-semibold flex-shrink-0 transition self-start sm:self-auto"
               >
-                Keluar
+                {t.logout}
               </button>
             </div>
           )}
 
           {/* VIEW 1: DASHBOARD */}
           {activeTab === 'dashboard' && (
-            <div className="max-w-5xl mx-auto space-y-6">
+            <div className="w-full space-y-6">
               {/* Project Scope Filter & Quick Actions Bar */}
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
                 {/* Project Scope Filter: Stacks downward on mobile without horizontal scroll */}
@@ -3247,7 +3458,7 @@ export default function App() {
                     <span className="text-xs font-medium text-slate-500 block">{t.pendingApprovals}</span>
                     <span className="text-2xl font-bold font-mono text-amber-700 mt-0.5 block">{displayPending}</span>
                     <span className="text-[11px] text-slate-400 mt-0.5 block">
-                      {displayPendingSm} Site Mgr · {displayPendingPm} Project Mgr
+                      {displayPendingSm} {t.statusPendingSm} · {displayPendingPm} {t.statusPendingPm}
                     </span>
                   </div>
                   <div className="w-10 h-10 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center flex-shrink-0">
@@ -3336,62 +3547,62 @@ export default function App() {
                       Belum ada transaksi untuk ditampilkan.
                     </div>
                   ) : (
-                    recentTransactions.map(t => (
+                    recentTransactions.map(txItem => (
                       <div
-                        key={t.txId}
-                        onClick={() => setSelectedTx(t)}
+                        key={txItem.txId}
+                        onClick={() => setSelectedTx(txItem)}
                         className="py-2.5 flex items-center justify-between gap-3 hover:bg-slate-50 px-2 rounded-lg cursor-pointer transition"
                       >
                         <div className="flex items-center gap-3 min-w-0">
                           <div
                             className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${
-                              t.flow === 'IN' ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-100 text-slate-600'
+                              txItem.flow === 'IN' ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-100 text-slate-600'
                             }`}
                           >
-                            {t.flow === 'IN' ? <ArrowUpCircle className="w-4 h-4" /> : <ArrowDownCircle className="w-4 h-4" />}
+                            {txItem.flow === 'IN' ? <ArrowUpCircle className="w-4 h-4" /> : <ArrowDownCircle className="w-4 h-4" />}
                           </div>
                           <div className="min-w-0">
-                            <p className="text-xs font-semibold text-[#00204A] truncate">{t.description}</p>
+                            <p className="text-xs font-semibold text-[#00204A] truncate">{txItem.description}</p>
                             <div className="flex items-center gap-1.5 text-[10px] text-slate-400 truncate">
                               <span className="px-1.5 py-0.2 rounded font-mono font-bold bg-slate-100 text-slate-700">
-                                {t.projectCode}
+                                {txItem.projectCode}
                               </span>
                               <span>·</span>
-                              <span className="font-mono">{t.txDate}</span>
+                              <span className="font-mono">{txItem.txDate}</span>
                               <span>·</span>
-                              <span>{t.vendor}</span>
+                              <span>{txItem.vendor}</span>
                               <span>·</span>
-                              <span className="font-mono text-slate-500">{t.voucherNo}</span>
+                              <span className="font-mono text-slate-500">{txItem.voucherNo}</span>
                             </div>
                           </div>
                         </div>
 
                         <div className="text-right flex-shrink-0">
                           <p className={`text-xs font-bold font-mono ${
-                            t.flow === 'IN' ? 'text-emerald-600' : 'text-[#00204A]'
+                            txItem.flow === 'IN' ? 'text-emerald-600' : 'text-[#00204A]'
                           }`}>
-                            {formatRupiah(t.flow === 'IN' ? (t.receivedIdr || t.paidIdr) : (t.paidIdr || t.receivedIdr), { flow: t.flow })}
+                            {formatRupiah(txItem.flow === 'IN' ? (txItem.receivedIdr || txItem.paidIdr) : (txItem.paidIdr || txItem.receivedIdr), { flow: txItem.flow })}
                           </p>
                           <div className="flex items-center justify-end gap-1.5 text-[10px] font-medium mt-0.5">
-                            {t.status === 'APPROVED' ? (
+                            {txItem.status === 'APPROVED' ? (
                               <span className="text-teal-700 flex items-center gap-1">
                                 <span className="w-1.5 h-1.5 rounded-full bg-teal-600" />
-                                <span>Disetujui</span>
+                                <span>{t.statusApproved}</span>
                               </span>
-                            ) : t.status === 'PENDING_SM' ? (
+                            ) : txItem.status === 'PENDING_SM' ? (
                               <span className="text-amber-700 flex items-center gap-1">
                                 <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-                                <span>Site Mgr</span>
+                                <span>{t.statusPendingSm}</span>
                               </span>
-                            ) : t.status === 'PENDING_PM' ? (
+                            ) : txItem.status === 'PENDING_PM' ? (
                               <span className="text-blue-700 flex items-center gap-1">
                                 <span className="w-1.5 h-1.5 rounded-full bg-blue-600" />
-                                <span>Project Mgr</span>
+                                <span>{t.statusPendingPm}</span>
                               </span>
                             ) : (
                               <span className="text-rose-700 flex items-center gap-1">
                                 <span className="w-1.5 h-1.5 rounded-full bg-rose-600" />
-                                <span>Ditolak</span>
+                                <span>{t.statusRejected}</span>
                               </span>
                             )}
                           </div>
@@ -3406,7 +3617,7 @@ export default function App() {
 
           {/* VIEW 2: INPUT TRANSAKSI */}
           {activeTab === 'tambah' && (
-            <div className="max-w-3xl mx-auto space-y-4">
+            <div className="w-full space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
                   <h3 className="font-bold text-base text-[#00204A]">{t.formTitle}</h3>
@@ -3632,10 +3843,10 @@ export default function App() {
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                       <div>
                         <span className="text-xs font-semibold text-slate-800 block">Lampiran Nota / Kwitansi</span>
-                        <span className="text-[11px] text-slate-500">Scan via kamera atau pilih file gambar/PDF</span>
+                        <span className="text-[11px] text-slate-500">Scan kamera, upload foto nota dari galeri (FairScan 4-sudut), atau pilih file dokumen</span>
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <input
                           type="file"
                           id="notaCameraCapture"
@@ -3657,7 +3868,30 @@ export default function App() {
                           className="flex-1 sm:flex-initial px-3.5 py-2 rounded-lg bg-[#00204A] hover:bg-[#002B7F] text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition shadow-xs"
                         >
                           <Camera className="w-3.5 h-3.5 text-teal-400" />
-                          <span>Scan Kamera</span>
+                          <span>{t.scanCamera}</span>
+                        </button>
+
+                        <input
+                          type="file"
+                          id="notaGalleryScan"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={e => {
+                            const file = e.target.files?.[0];
+                            if (file) {
+                              setScannerInitialFile(file);
+                              setShowScannerModal(true);
+                            }
+                            e.target.value = '';
+                          }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => document.getElementById('notaGalleryScan')?.click()}
+                          className="flex-1 sm:flex-initial px-3.5 py-2 rounded-lg bg-[#0F9E8E] hover:bg-[#0C8678] text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition shadow-xs"
+                        >
+                          <ImageIcon className="w-3.5 h-3.5 text-white" />
+                          <span>{t.uploadGalleryReceipt}</span>
                         </button>
 
                         <input
@@ -3686,7 +3920,7 @@ export default function App() {
                           className="flex-1 sm:flex-initial px-3.5 py-2 rounded-lg bg-white border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition flex items-center justify-center gap-1.5"
                         >
                           <Paperclip className="w-3.5 h-3.5 text-slate-400" />
-                          <span>Pilih File</span>
+                          <span>{t.chooseFile}</span>
                         </button>
                       </div>
                     </div>
@@ -3920,7 +4154,7 @@ export default function App() {
                     ) : (
                       <>
                         <Send className="w-4 h-4" />
-                        <span>Simpan &amp; Ajukan Transaksi</span>
+                        <span>{t.submitBtn}</span>
                       </>
                     )}
                   </button>
@@ -3931,7 +4165,7 @@ export default function App() {
 
           {/* VIEW 3: DAFTAR TRANSAKSI */}
           {activeTab === 'transaksi' && (
-            <div className="max-w-5xl mx-auto space-y-4">
+            <div className="w-full space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <h3 className="font-bold text-base text-[#00204A]">{t.txListTitle}</h3>
@@ -4011,12 +4245,12 @@ export default function App() {
                         }`}
                       >
                         {f === 'ALL'
-                          ? `Semua (${mainTx.length})`
+                          ? `${t.filterAll} (${mainTx.length})`
                           : f === 'PENDING'
-                          ? `Menunggu (${pendingCount})`
+                          ? `${t.filterPending} (${pendingCount})`
                           : f === 'APPROVED'
-                          ? `Disetujui (${approvedCount})`
-                          : `Ditolak (${rejectedCount})`}
+                          ? `${t.filterApproved} (${approvedCount})`
+                          : `${t.filterRejected} (${rejectedCount})`}
                       </button>
                     ))}
                   </div>
@@ -4030,7 +4264,7 @@ export default function App() {
                         className="bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[#00204A] outline-none focus:border-[#0F9E8E]"
                         title="Filter Departemen"
                       >
-                        <option value="ALL">Semua Dept</option>
+                        <option value="ALL">{t.allDeptsFilter}</option>
                         {availableDepartmentsList.map(d => (
                           <option key={d} value={d}>
                             {d}
@@ -4049,7 +4283,7 @@ export default function App() {
                       className="bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[#00204A] outline-none focus:border-[#0F9E8E]"
                       title="Filter Proyek"
                     >
-                      <option value="ALL">Semua Proyek</option>
+                      <option value="ALL">{t.allProjectsFilter}</option>
                       {activeProjectCodesList.map(code => {
                         const count = mainTx.filter(t => t.projectCode === code).length;
                         return (
@@ -4065,10 +4299,10 @@ export default function App() {
                       onClick={handleQuickSyncFromGoogleSheets}
                       disabled={inspecting}
                       className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-[#00204A] rounded-lg text-xs font-semibold flex items-center gap-1.5 transition border border-slate-300"
-                      title="Sinkronkan dari Google Sheets"
+                      title={t.syncBtn}
                     >
                       <RefreshCw className={`w-3.5 h-3.5 text-teal-600 ${inspecting ? 'animate-spin' : ''}`} />
-                      <span>{inspecting ? 'Sinkron...' : 'Sinkron'}</span>
+                      <span>{inspecting ? t.syncingBtn : t.syncBtn}</span>
                     </button>
                   </div>
                 </div>
@@ -4336,22 +4570,22 @@ export default function App() {
                             {tx.status === 'APPROVED' ? (
                               <span className="flex items-center gap-1.5 text-teal-700 font-semibold text-[11px]">
                                 <span className="w-1.5 h-1.5 rounded-full bg-teal-600" />
-                                <span>Disetujui</span>
+                                <span>{t.statusApproved}</span>
                               </span>
                             ) : tx.status === 'PENDING_SM' ? (
                               <span className="flex items-center gap-1.5 text-amber-700 font-semibold text-[11px]">
                                 <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-                                <span>Site Mgr</span>
+                                <span>{t.statusPendingSm}</span>
                               </span>
                             ) : tx.status === 'PENDING_PM' ? (
                               <span className="flex items-center gap-1.5 text-blue-700 font-semibold text-[11px]">
                                 <span className="w-1.5 h-1.5 rounded-full bg-blue-600" />
-                                <span>Project Mgr</span>
+                                <span>{t.statusPendingPm}</span>
                               </span>
                             ) : (
                               <span className="flex items-center gap-1.5 text-rose-700 font-semibold text-[11px]">
                                 <span className="w-1.5 h-1.5 rounded-full bg-rose-600" />
-                                <span>Ditolak</span>
+                                <span>{t.statusRejected}</span>
                               </span>
                             )}
                           </td>
@@ -4363,11 +4597,11 @@ export default function App() {
                                   setSelectedTx(tx);
                                   setDetailModalTab('split');
                                 }}
-                                title="Buka Voucher & Bukti Nota"
+                                title={t.detailBtn}
                                 className="h-7 px-2 inline-flex items-center gap-1 rounded-lg bg-slate-100 hover:bg-teal-50 text-slate-700 hover:text-teal-900 font-semibold text-[11px] transition"
                               >
                                 <Eye className="w-3.5 h-3.5 text-teal-600" />
-                                <span>Detail</span>
+                                <span>{t.detailBtn}</span>
                                 {(tx.attachmentUrls || tx.attachmentIds) && (
                                   <Paperclip className="w-3 h-3 text-teal-600" />
                                 )}
@@ -4496,13 +4730,13 @@ export default function App() {
                           </span>
                           <div className="text-[10px] mt-0.5 text-right font-medium">
                             {tx.status === 'APPROVED' ? (
-                              <span className="text-teal-700 font-semibold">Disetujui</span>
+                              <span className="text-teal-700 font-semibold">{t.statusApproved}</span>
                             ) : tx.status === 'PENDING_SM' ? (
-                              <span className="text-amber-700 font-semibold">Site Mgr</span>
+                              <span className="text-amber-700 font-semibold">{t.statusPendingSm}</span>
                             ) : tx.status === 'PENDING_PM' ? (
-                              <span className="text-blue-700 font-semibold">Project Mgr</span>
+                              <span className="text-blue-700 font-semibold">{t.statusPendingPm}</span>
                             ) : (
-                              <span className="text-rose-700 font-semibold">Ditolak</span>
+                              <span className="text-rose-700 font-semibold">{t.statusRejected}</span>
                             )}
                           </div>
                         </div>
@@ -4518,7 +4752,7 @@ export default function App() {
                           className="h-7 px-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-[11px] rounded-lg inline-flex items-center gap-1 transition"
                         >
                           <Eye className="w-3 h-3 text-teal-600" />
-                          <span>Detail</span>
+                          <span>{t.detailBtn}</span>
                           {(tx.attachmentUrls || tx.attachmentIds) && (
                             <Paperclip className="w-2.5 h-2.5 text-teal-600" />
                           )}
@@ -4535,18 +4769,18 @@ export default function App() {
                           <button
                             type="button"
                             onClick={() => setEditingTx(tx)}
-                            title="Edit Transaksi / Tambah Lampiran Nota"
+                            title={t.editAddReceiptBtn}
                             className="h-7 px-2.5 rounded-lg inline-flex items-center justify-center gap-1 bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200 font-semibold text-[11px] transition"
                           >
                             <Edit3 className="w-3 h-3" />
-                            <span>Edit / Nota</span>
+                            <span>{t.editAddReceiptBtn}</span>
                           </button>
                         )}
                         {(isSuperAdmin || (tx.createdBy === user.email && (tx.status || '').startsWith('PENDING'))) && (
                           <button
                             type="button"
                             onClick={() => setDeletingTx(tx)}
-                            title="Hapus Transaksi"
+                            title={t.delete}
                             className="h-7 w-7 rounded-lg inline-flex items-center justify-center bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 transition"
                           >
                             <Trash2 className="w-3 h-3" />
@@ -4562,7 +4796,7 @@ export default function App() {
 
           {/* VIEW 4: PERSETUJUAN */}
           {activeTab === 'approval' && (
-            <div className="max-w-4xl mx-auto space-y-4">
+            <div className="w-full space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
                   <h3 className="font-bold text-base text-[#00204A]">{t.approvalTitle}</h3>
@@ -4641,7 +4875,7 @@ export default function App() {
                         approvalStageFilter === 'ALL' ? 'bg-white text-[#00204A] font-bold shadow-2xs' : 'text-slate-600'
                       }`}
                     >
-                      Semua ({pendingCount})
+                      {t.filterAll} ({pendingCount})
                     </button>
                     <button
                       type="button"
@@ -4650,7 +4884,7 @@ export default function App() {
                         approvalStageFilter === 'PENDING_SM' ? 'bg-white text-[#00204A] font-bold shadow-2xs' : 'text-slate-600'
                       }`}
                     >
-                      Tahap 1 SM ({pendingSmCount})
+                      {t.stage1Sm} ({pendingSmCount})
                     </button>
                     <button
                       type="button"
@@ -4659,7 +4893,7 @@ export default function App() {
                         approvalStageFilter === 'PENDING_PM' ? 'bg-white text-[#00204A] font-bold shadow-2xs' : 'text-slate-600'
                       }`}
                     >
-                      Tahap 2 PM ({pendingPmCount})
+                      {t.stage2Pm} ({pendingPmCount})
                     </button>
                   </div>
 
@@ -4670,7 +4904,7 @@ export default function App() {
                         onChange={e => setSelectedApprovalProjectFilter(e.target.value)}
                         className="bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-mono font-semibold text-[#00204A] outline-none focus:border-[#0F9E8E]"
                       >
-                        <option value="ALL">Semua Proyek</option>
+                        <option value="ALL">{t.allProjectsFilter}</option>
                         {projectBalanceSummaries.map(p => (
                           <option key={p.code} value={p.code}>{p.code}</option>
                         ))}
@@ -4760,12 +4994,12 @@ export default function App() {
                 </div>
               ) : (
                 <div className="space-y-2.5 pb-24 md:pb-0">
-                  {pendingApprovals.map(t => {
-                    const isSelected = selectedApprovalIds.includes(t.txId);
-                    const hasNota = Boolean(t.attachmentUrls || t.attachmentIds);
+                  {pendingApprovals.map(txItem => {
+                    const isSelected = selectedApprovalIds.includes(txItem.txId);
+                    const hasNota = Boolean(txItem.attachmentUrls || txItem.attachmentIds);
                     return (
                       <div
-                        key={t.txId}
+                        key={txItem.txId}
                         className={`rounded-xl border p-4 shadow-2xs space-y-3 transition ${
                           isSelected ? 'bg-teal-50/30 border-teal-400 ring-1 ring-teal-400/40' : 'bg-white border-slate-200'
                         }`}
@@ -4776,21 +5010,21 @@ export default function App() {
                               type="checkbox"
                               checked={isSelected}
                               onChange={e => {
-                                if (e.target.checked) setSelectedApprovalIds(prev => [...prev, t.txId]);
-                                else setSelectedApprovalIds(prev => prev.filter(id => id !== t.txId));
+                                if (e.target.checked) setSelectedApprovalIds(prev => [...prev, txItem.txId]);
+                                else setSelectedApprovalIds(prev => prev.filter(id => id !== txItem.txId));
                               }}
                               className="rounded accent-[#0F9E8E] w-4 h-4 mt-1 flex-shrink-0"
                             />
                             <div>
                               <div className="flex items-center gap-1.5 flex-wrap">
                                 <span className="font-mono font-bold text-xs text-[#00204A] bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
-                                  {t.voucherNo || t.txId}
+                                  {txItem.voucherNo || txItem.txId}
                                 </span>
                                 <span className="font-mono text-[11px] font-semibold text-slate-600 bg-slate-50 px-1.5 py-0.5 rounded border border-slate-200">
-                                  {t.projectCode}
+                                  {txItem.projectCode}
                                 </span>
                                 <span className="text-[10px] px-2 py-0.5 rounded bg-amber-50 text-amber-800 font-semibold border border-amber-200">
-                                  {t.status === 'PENDING_SM' ? 'Tahap 1: SM' : 'Tahap 2: PM'}
+                                  {txItem.status === 'PENDING_SM' ? t.stage1Sm : t.stage2Pm}
                                 </span>
                                 {hasNota ? (
                                   <span className="text-[10px] px-2 py-0.5 rounded bg-teal-50 text-teal-700 font-semibold border border-teal-200 inline-flex items-center gap-1">
@@ -4803,22 +5037,22 @@ export default function App() {
                                   </span>
                                 )}
                               </div>
-                              <h4 className="font-bold text-sm text-[#00204A] mt-1">{t.description}</h4>
+                              <h4 className="font-bold text-sm text-[#00204A] mt-1">{txItem.description}</h4>
                               <p className="text-xs text-slate-500 mt-0.5">
-                                <strong>{t.vendor}</strong> · {t.dept} · {t.pic} · {t.txDate}
+                                <strong>{txItem.vendor}</strong> · {txItem.dept} · {txItem.pic} · {txItem.txDate}
                               </p>
                             </div>
                           </div>
 
                           <div className="sm:text-right flex-shrink-0 pl-7 sm:pl-0">
                             <span className="text-base font-bold font-mono text-[#00204A] block">
-                              {formatRupiah(t.paidIdr || t.receivedIdr)}
+                              {formatRupiah(txItem.paidIdr || txItem.receivedIdr)}
                             </span>
                           </div>
                         </div>
 
                         {/* Inline Rejection Reason Box */}
-                        {rejectingTxId === t.txId && (
+                        {rejectingTxId === txItem.txId && (
                           <div className="bg-rose-50 border border-rose-200 p-3 rounded-lg space-y-2">
                             <label className="text-xs font-semibold text-rose-800 block">Alasan Penolakan:</label>
                             <input
@@ -4837,14 +5071,14 @@ export default function App() {
                                 }}
                                 className="px-2.5 py-1 rounded bg-slate-200 text-xs font-medium text-slate-700"
                               >
-                                Batal
+                                {t.cancel}
                               </button>
                               <button
                                 type="button"
-                                onClick={() => handleReject(t.txId)}
+                                onClick={() => handleReject(txItem.txId)}
                                 className="px-3 py-1 rounded bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700"
                               >
-                                Konfirmasi Tolak
+                                {t.rejectBtn}
                               </button>
                             </div>
                           </div>
@@ -4856,28 +5090,28 @@ export default function App() {
                             <button
                               type="button"
                               onClick={() => {
-                                setSelectedTx(t);
+                                setSelectedTx(txItem);
                                 setDetailModalTab('split');
                               }}
                               className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 transition"
                             >
                               <Eye className="w-3.5 h-3.5 text-teal-700" />
-                              <span>Periksa Voucher & Nota</span>
+                              <span>{t.inspectVoucherReceiptBtn}</span>
                             </button>
                             {user.role !== 'VIEWER' && (
                               <button
                                 type="button"
-                                onClick={() => setEditingTx(t)}
+                                onClick={() => setEditingTx(txItem)}
                                 className="px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold inline-flex items-center gap-1 transition"
-                                title="Edit Transaksi / Tambah Lampiran Nota"
+                                title={t.editAddReceiptBtn}
                               >
                                 <Edit3 className="w-3.5 h-3.5 text-amber-700" />
-                                <span>Edit / + Nota</span>
+                                <span>{t.editAddReceiptBtn}</span>
                               </button>
                             )}
-                            {t.attachmentUrls && (
+                            {txItem.attachmentUrls && (
                               <a
-                                href={extractCleanUrl(t.attachmentUrls)}
+                                href={extractCleanUrl(txItem.attachmentUrls)}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="p-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-500 border border-slate-200 transition"
@@ -4891,30 +5125,30 @@ export default function App() {
                           <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
                             {user.role === 'VIEWER' ? (
                               <div className="col-span-2 px-3 py-1.5 rounded-lg bg-slate-100 text-slate-500 text-[11px] font-medium border border-slate-200 text-center">
-                                Mode Baca Saja
+                                {t.readOnlyMode}
                               </div>
                             ) : (
                               <>
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    setRejectingTxId(t.txId);
+                                    setRejectingTxId(txItem.txId);
                                     setRejectNote('');
                                   }}
                                   className="w-full sm:w-auto text-center px-3 py-1.5 rounded-lg border border-rose-300 text-rose-700 hover:bg-rose-50 text-xs font-bold transition"
                                 >
-                                  Tolak
+                                  {t.rejectBtn}
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => handleApprove(t.txId)}
+                                  onClick={() => handleApprove(txItem.txId)}
                                   className="w-full sm:w-auto justify-center px-3.5 py-1.5 rounded-lg bg-[#0F9E8E] hover:bg-[#0C8678] text-white text-xs font-bold transition flex items-center gap-1.5 shadow-2xs"
                                 >
                                   <CheckCircle className="w-3.5 h-3.5 flex-shrink-0" />
                                   <span>
                                     {isSuperAdmin
-                                      ? (t.status === 'PENDING_SM' ? 'Setujui (L1 & L2)' : 'Setujui Final')
-                                      : (t.status === 'PENDING_SM' ? 'Setujui (SM)' : 'Setujui (PM)')}
+                                      ? (txItem.status === 'PENDING_SM' ? t.approveBothBtn : t.approveFinalBtn)
+                                      : (txItem.status === 'PENDING_SM' ? t.approveSmBtn : t.approvePmBtn)}
                                   </span>
                                 </button>
                               </>
@@ -4952,7 +5186,7 @@ export default function App() {
             });
 
             return (
-              <div className="max-w-4xl mx-auto space-y-4">
+              <div className="w-full space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
                     <h3 className="font-bold text-base text-[#00204A]">{t.printViewTitle}</h3>
@@ -4980,7 +5214,7 @@ export default function App() {
                         printTabFilter === 'ALL' ? 'bg-white text-[#00204A] font-bold shadow-xs' : 'text-slate-600 hover:text-slate-900'
                       }`}
                     >
-                      Semua ({allPrintableCount})
+                      {t.filterAll} ({allPrintableCount})
                     </button>
                     <button
                       type="button"
@@ -4989,7 +5223,7 @@ export default function App() {
                         printTabFilter === 'PENDING' ? 'bg-white text-[#00204A] font-bold shadow-xs' : 'text-slate-600 hover:text-slate-900'
                       }`}
                     >
-                      Menunggu ({pendingPrintableCount})
+                      {t.filterPending} ({pendingPrintableCount})
                     </button>
                     <button
                       type="button"
@@ -4998,7 +5232,7 @@ export default function App() {
                         printTabFilter === 'APPROVED' ? 'bg-white text-[#00204A] font-bold shadow-xs' : 'text-slate-600 hover:text-slate-900'
                       }`}
                     >
-                      Disetujui ({approvedPrintableCount})
+                      {t.filterApproved} ({approvedPrintableCount})
                     </button>
                   </div>
 
@@ -5069,11 +5303,11 @@ export default function App() {
                                 <div className="flex items-center gap-2 flex-wrap">
                                   <span className="font-bold text-xs font-mono text-[#00204A]">{item.voucherNo}</span>
                                   {item.status === 'APPROVED' ? (
-                                    <span className="text-[10px] px-2 py-0.5 rounded bg-teal-50 text-teal-700 font-semibold border border-teal-200">Disetujui</span>
+                                    <span className="text-[10px] px-2 py-0.5 rounded bg-teal-50 text-teal-700 font-semibold border border-teal-200">{t.statusApproved}</span>
                                   ) : item.status === 'PENDING_SM' ? (
-                                    <span className="text-[10px] px-2 py-0.5 rounded bg-amber-50 text-amber-800 font-semibold border border-amber-200">Input Maker (Menunggu SM)</span>
+                                    <span className="text-[10px] px-2 py-0.5 rounded bg-amber-50 text-amber-800 font-semibold border border-amber-200">{t.waitingSiteManager}</span>
                                   ) : item.status === 'PENDING_PM' ? (
-                                    <span className="text-[10px] px-2 py-0.5 rounded bg-blue-50 text-blue-800 font-semibold border border-blue-200">Input Maker (Menunggu PM)</span>
+                                    <span className="text-[10px] px-2 py-0.5 rounded bg-blue-50 text-blue-800 font-semibold border border-blue-200">{t.waitingProjectManager}</span>
                                   ) : (
                                     <span className="text-[10px] px-2 py-0.5 rounded bg-purple-50 text-purple-700 font-semibold border border-purple-200">Reimbursed</span>
                                   )}
@@ -5151,7 +5385,7 @@ export default function App() {
             const isFiltered = reportProjectFilter !== 'ALL' || Boolean(reportStartDate) || Boolean(reportEndDate);
 
             return (
-              <div className="max-w-5xl mx-auto space-y-4">
+              <div className="w-full space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
                     <h3 className="font-bold text-base text-[#00204A]">
@@ -5384,7 +5618,7 @@ export default function App() {
 
           {/* VIEW 7: PENGATURAN */}
           {activeTab === 'pengaturan' && (
-            <div className="max-w-3xl mx-auto space-y-4">
+            <div className="w-full space-y-4">
               <div>
                 <h3 className="font-bold text-base text-[#00204A]">
                   {language === 'zh' ? '系统设置' : language === 'en' ? 'Settings' : 'Pengaturan'}
@@ -5815,7 +6049,7 @@ export default function App() {
 
           {/* VIEW 8: SHEET LIVE INSPECT (Super Admin Only) */}
           {activeTab === 'sheet_inspect' && isSuperAdmin && (
-            <div className="max-w-5xl mx-auto space-y-4">
+            <div className="w-full space-y-4">
               <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-2xs space-y-3.5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
@@ -5986,7 +6220,7 @@ export default function App() {
 
           {/* VIEW 9: TANYA SUMMARY DATA */}
           {activeTab === 'tanya_summary' && (
-            <div className="w-full flex-1 max-w-5xl mx-auto flex flex-col sm:rounded-xl sm:border sm:border-slate-200 shadow-xs overflow-hidden bg-white pb-14 md:pb-0 min-h-0">
+            <div className="w-full flex-1 flex flex-col sm:rounded-xl sm:border sm:border-slate-200 shadow-xs overflow-hidden bg-white pb-14 md:pb-0 min-h-0">
               <SummaryInquiryView
                 transactions={mainTx}
                 currentUser={user}
@@ -6005,7 +6239,7 @@ export default function App() {
             }`}
           >
             <GateLogoIcon className="w-5 h-5" />
-            <span className="text-[9px] font-semibold">Dasbor</span>
+            <span className="text-[9px] font-semibold">{t.navDashboard}</span>
           </button>
 
           <button
@@ -6015,14 +6249,14 @@ export default function App() {
             }`}
           >
             <List className="w-5 h-5" />
-            <span className="text-[9px] font-semibold">Transaksi</span>
+            <span className="text-[9px] font-semibold">{t.navTxList}</span>
           </button>
 
           {/* Center Action Button */}
           <button
             onClick={() => setActiveTab('tambah')}
             className="w-11 h-11 rounded-full bg-[#0F9E8E] text-white flex items-center justify-center shadow-md -mt-4 border-2 border-white"
-            aria-label="Input Transaksi Baru"
+            aria-label={t.navNewTx}
           >
             <PlusSquare className="w-5 h-5" />
           </button>
@@ -6034,7 +6268,7 @@ export default function App() {
             }`}
           >
             <CheckSquare className="w-5 h-5" />
-            <span className="text-[9px] font-semibold">Approval</span>
+            <span className="text-[9px] font-semibold">{t.navApproval}</span>
             {pendingCount > 0 && (
               <span className="absolute top-0 right-0.5 w-3.5 h-3.5 bg-amber-500 text-white rounded-full text-[8px] font-bold flex items-center justify-center">
                 {pendingCount}
@@ -6049,7 +6283,7 @@ export default function App() {
             }`}
           >
             <Printer className="w-5 h-5" />
-            <span className="text-[9px] font-semibold">Cetak</span>
+            <span className="text-[9px] font-semibold">{t.navPrint}</span>
           </button>
         </nav>
       </div>
@@ -6245,7 +6479,7 @@ export default function App() {
                   onClick={() => setSelectedTx(null)}
                   className="w-full sm:w-auto px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 transition text-center"
                 >
-                  Tutup
+                  {t.closeBtn}
                 </button>
                 {user.role !== 'VIEWER' && (
                   <button
@@ -6254,7 +6488,7 @@ export default function App() {
                     className="w-full sm:w-auto px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold flex items-center justify-center gap-1.5 transition"
                   >
                     <Edit3 className="w-3.5 h-3.5 text-amber-700" />
-                    <span>Edit / + Nota</span>
+                    <span>{t.editAddReceiptBtn}</span>
                   </button>
                 )}
                 {(selectedTx.status === 'PENDING_SM' || selectedTx.status === 'PENDING_PM') && user.role !== 'VIEWER' && (
@@ -6271,7 +6505,7 @@ export default function App() {
                       className="w-full sm:w-auto px-3.5 py-2 rounded-xl border border-rose-300 text-rose-700 hover:bg-rose-50 text-xs font-bold flex items-center justify-center gap-1.5 transition"
                     >
                       <XCircle className="w-3.5 h-3.5" />
-                      <span>Tolak</span>
+                      <span>{t.rejectBtn}</span>
                     </button>
                     <button
                       type="button"
@@ -6284,8 +6518,8 @@ export default function App() {
                       <CheckCircle className="w-3.5 h-3.5" />
                       <span>
                         {isSuperAdmin
-                          ? (selectedTx.status === 'PENDING_SM' ? 'Setujui Langsung (L1 & L2)' : 'Setujui Final (L2)')
-                          : (selectedTx.status === 'PENDING_SM' ? 'Setujui (Site Manager)' : 'Setujui (Project Manager)')}
+                          ? (selectedTx.status === 'PENDING_SM' ? t.approveBothBtn : t.approveFinalBtn)
+                          : (selectedTx.status === 'PENDING_SM' ? t.approveSmBtn : t.approvePmBtn)}
                       </span>
                     </button>
                   </>
@@ -6301,7 +6535,7 @@ export default function App() {
                   className="w-full sm:w-auto px-4 py-2 rounded-xl bg-[#00204A] hover:bg-[#002B7F] text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition"
                 >
                   <Printer className="w-3.5 h-3.5" />
-                  <span>Cetak PDF A5</span>
+                  <span>{t.printPdfA5}</span>
                 </button>
               </div>
             </div>
@@ -6358,7 +6592,7 @@ export default function App() {
                   onClick={() => setVoucherPreviewTx(null)}
                   className="w-full sm:w-auto px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 transition text-center"
                 >
-                  Tutup
+                  {t.closeBtn}
                 </button>
                 <button
                   type="button"
@@ -6371,7 +6605,7 @@ export default function App() {
                   className="w-full sm:w-auto px-4 py-2 rounded-xl bg-[#0F9E8E] hover:bg-[#0C8678] text-white text-xs font-semibold flex items-center justify-center gap-2 shadow-xs transition"
                 >
                   <Printer className="w-4 h-4" />
-                  <span>Cetak PDF A5</span>
+                  <span>{t.printPdfA5}</span>
                 </button>
               </div>
             </div>
@@ -6485,21 +6719,76 @@ export default function App() {
         onClose={() => {
           setShowScannerModal(false);
           setScannerInitialFile(null);
+          setScannerTargetTx(null);
         }}
-        onAttachFile={attached => {
+        onAttachFile={async attached => {
+          if (scannerTargetTx) {
+            try {
+              const target = scannerTargetTx;
+              const blobToSave = attached.blob;
+              if (blobToSave) {
+                const dataUrl = await blobToDataUrl(blobToSave);
+                await saveStoredAttachment({
+                  txId: target.txId,
+                  voucherNo: target.voucherNo,
+                  fileName: attached.name,
+                  mimeType: blobToSave.type || 'application/pdf',
+                  size: blobToSave.size,
+                  dataUrl,
+                  blob: blobToSave,
+                  updatedAt: Date.now()
+                });
+                updateTransactionAttachment(target.txId, '', attached.name);
+                setTransactions(getTransactions());
+                if (selectedTx && selectedTx.txId === target.txId) {
+                  setSelectedTx({ ...selectedTx, attachmentIds: attached.name });
+                }
+                uploadAttachmentsForTransaction(target, [{ name: attached.name, blob: blobToSave }])
+                  .then(res => {
+                    if (res.success && res.uploadedUrls.length > 0) {
+                      const joinedUrls = res.uploadedUrls.join('\n');
+                      updateTransactionAttachment(target.txId, joinedUrls, attached.name);
+                      setTransactions(getTransactions());
+                      if (selectedTx && selectedTx.txId === target.txId) {
+                        setSelectedTx(prev => prev ? { ...prev, attachmentUrls: joinedUrls, attachmentIds: attached.name } : prev);
+                      }
+                    }
+                  })
+                  .catch(() => {});
+              }
+              showToast(`Nota ${attached.name} (${attached.size}) berhasil dilampirkan!`, 'ok');
+            } catch {
+              showToast('Gagal menyimpan lampiran hasil scan nota', 'err');
+            }
+            setScannerTargetTx(null);
+            setScannerInitialFile(null);
+            return;
+          }
           setFormFiles(prev => [...prev, attached]);
           setScannerInitialFile(null);
           showToast(`File ${attached.name} (${attached.size}) berhasil dilampirkan!`, 'ok');
         }}
-        transactionContext={{
-          vendor: formVendor,
-          projectCode: formProject,
-          date: formDate,
-          voucherNo: generateProjectVoucherNo(transactions, formProject, formDate),
-          pettyCashNo: generateProjectVoucherNo(transactions, formProject, formDate),
-          description: formDesc,
-          amount: Number(formAmount.replace(/[^\d]/g, '')) || 0
-        }}
+        transactionContext={
+          scannerTargetTx
+            ? {
+                vendor: scannerTargetTx.vendor,
+                projectCode: scannerTargetTx.projectCode,
+                date: scannerTargetTx.txDate,
+                voucherNo: scannerTargetTx.voucherNo || scannerTargetTx.txId,
+                pettyCashNo: scannerTargetTx.voucherNo || scannerTargetTx.txId,
+                description: scannerTargetTx.description,
+                amount: Number(scannerTargetTx.paidIdr || scannerTargetTx.receivedIdr) || 0
+              }
+            : {
+                vendor: formVendor,
+                projectCode: formProject,
+                date: formDate,
+                voucherNo: generateProjectVoucherNo(transactions, formProject, formDate),
+                pettyCashNo: generateProjectVoucherNo(transactions, formProject, formDate),
+                description: formDesc,
+                amount: Number(formAmount.replace(/[^\d]/g, '')) || 0
+              }
+        }
       />
 
       {/* PDF PREVIEW MODAL (Chrome-Safe) */}

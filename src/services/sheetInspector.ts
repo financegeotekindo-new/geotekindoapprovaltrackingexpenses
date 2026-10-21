@@ -74,9 +74,11 @@ export async function fetchSheetWithRetry(
   let lastError: any = null;
   let lastResponse: Response | null = null;
 
+  const fetchOptions: RequestInit = { cache: 'no-store', ...options };
+
   while (attempt <= maxRetries) {
     try {
-      const res = await fetch(url, options);
+      const res = await fetch(url, fetchOptions);
       lastResponse = res;
 
       // If response is successful or not in retryable status list, return immediately
@@ -141,7 +143,7 @@ export async function fetchSheetWithRetry(
 
   if (lastResponse) return lastResponse;
   if (lastError) throw lastError;
-  return fetch(url, options);
+  return fetch(url, fetchOptions);
 }
 
 /**
@@ -154,8 +156,8 @@ export async function fetchSheetViaGviz(
   ssId: string,
   sheetTab = 'db'
 ): Promise<{ rawRows: any[][]; formulaRows: any[][] }> {
-  const url = `https://docs.google.com/spreadsheets/d/${ssId}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent(sheetTab)}`;
-  const res = await fetch(url);
+  const url = `https://docs.google.com/spreadsheets/d/${ssId}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent(sheetTab)}&_ts=${Date.now()}`;
+  const res = await fetch(url, { cache: 'no-store' });
   if (!res.ok) {
     throw new Error(`Gagal membaca Google Sheets via Gviz: HTTP ${res.status}`);
   }
@@ -176,8 +178,9 @@ export async function fetchSheetViaGviz(
       return '';
     });
   });
+  const hasLabels = headers.filter((l: string) => l.length > 0).length >= 2;
   return {
-    rawRows: [headers, ...rows],
+    rawRows: hasLabels ? [headers, ...rows] : rows,
     formulaRows: []
   };
 }
@@ -192,8 +195,8 @@ export async function fetchSheetRowsViaGviz(
   ssId: string,
   sheetTab = 'db'
 ): Promise<string[][]> {
-  const url = `https://docs.google.com/spreadsheets/d/${ssId}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent(sheetTab)}`;
-  const res = await fetch(url);
+  const url = `https://docs.google.com/spreadsheets/d/${ssId}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent(sheetTab)}&_ts=${Date.now()}`;
+  const res = await fetch(url, { cache: 'no-store' });
   if (!res.ok) {
     throw new Error(`Gagal membaca Google Sheets via Gviz: HTTP ${res.status}`);
   }
@@ -213,11 +216,15 @@ export async function fetchSheetRowsViaGviz(
       return '';
     })
   );
-  const hasLabels = labels.some((l: string) => l.length > 0);
+  const hasLabels = labels.filter((l: string) => l.length > 0).length >= 2;
   if (hasLabels) return [labels, ...rows];
   if (rows.length === 0) return [];
   // Empty labels: first data row is the real header
   return [rows[0], ...rows.slice(1)];
+}
+
+export function clearSheetInspectionCache(): void {
+  cachedInspectionReport = null;
 }
 
 export async function inspectLiveGoogleSheet(
@@ -227,9 +234,19 @@ export async function inspectLiveGoogleSheet(
 ): Promise<SheetAuditReport> {
   const ssId = customSpreadsheetId || CONTAINER_SPREADSHEET_ID;
 
-  // Check cache first (25 second throttle)
+  if (bypassCache) {
+    cachedInspectionReport = null;
+  }
+
+  // Short in-memory dedup (3s) only when bypassCache is false, and never serve if diagnostics had 0 inflow
   const now = Date.now();
-  if (!bypassCache && cachedInspectionReport && cachedInspectionReport.key === ssId && (now - cachedInspectionReport.time < 25000)) {
+  if (
+    !bypassCache &&
+    cachedInspectionReport &&
+    cachedInspectionReport.key === ssId &&
+    now - cachedInspectionReport.time < 3000 &&
+    (cachedInspectionReport.report.diagnostics?.totalAmountReceived ?? 0) > 0
+  ) {
     return cachedInspectionReport.report;
   }
 
@@ -345,6 +362,16 @@ export async function inspectLiveGoogleSheet(
     }
   }
 
+  // Auto-skip leading empty/title rows if row 0 is not the real header row
+  while (
+    rawRows.length >= 2 &&
+    (rawRows[0] || []).filter((c: any) => String(c || '').trim().length > 0).length < 2 &&
+    (rawRows[1] || []).filter((c: any) => String(c || '').trim().length > 0).length >= 3
+  ) {
+    rawRows = rawRows.slice(1);
+    if (formulaRows.length > 0) formulaRows = formulaRows.slice(1);
+  }
+
   if (rawRows.length < 2) {
     return {
       spreadsheetId: ssId,
@@ -366,11 +393,18 @@ export async function inspectLiveGoogleSheet(
     };
   }
 
-  // Map header row (clean and normalize uppercase)
+  // Map header row (clean and normalize uppercase, stripping parentheses/slashes/dots)
+  const normalizeHeaderKey = (s: any): string =>
+    String(s || '')
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+
   const rawHeaderRow: string[] = rawRows[0] || [];
   const headerMap: Record<string, number> = {};
   rawHeaderRow.forEach((h: any, idx: number) => {
-    const cleanH = String(h || '').trim().toUpperCase().replace(/[\s\-_]+/g, '_');
+    const cleanH = normalizeHeaderKey(h);
     if (cleanH && headerMap[cleanH] === undefined) {
       headerMap[cleanH] = idx;
     }
@@ -378,12 +412,20 @@ export async function inspectLiveGoogleSheet(
 
   const findIdx = (names: string[], defaultFallback = -1): number => {
     for (const name of names) {
-      const clean = name.toUpperCase().replace(/[\s\-_]+/g, '_');
-      if (headerMap[clean] !== undefined) return headerMap[clean];
+      const clean = normalizeHeaderKey(name);
+      if (clean && headerMap[clean] !== undefined) return headerMap[clean];
     }
-    // Partial substring fallback
+    // Safe partial substring fallback: avoid short 1-3 char keys (like TO, ID, NO) hijacking longer names (like TOPUP, RECEIVED_IDR)
     for (const [key, val] of Object.entries(headerMap)) {
-      if (names.some(n => key.includes(n.toUpperCase()) || n.toUpperCase().includes(key))) {
+      if (
+        names.some(n => {
+          const cleanN = normalizeHeaderKey(n);
+          if (!cleanN || cleanN.length < 4) return false;
+          if (key.includes(cleanN)) return true;
+          if (key.length >= 5 && cleanN.includes(key) && key !== 'TYPE') return true;
+          return false;
+        })
+      ) {
         return val;
       }
     }
@@ -464,8 +506,12 @@ export async function inspectLiveGoogleSheet(
   const fromToIdx = findIdx(['FROM_TO', 'VENDOR', 'TO', 'DIBAYAR_KEPADA', 'PENERIMA', 'TOKO', 'REKANAN'], 1);
   const costCodeIdx = findIdx(['COST_CODE', 'KODE_AKUN', 'COA', 'AKUN'], 2);
   const descIdx = findIdx(['DESCRIPTION', 'URAIAN', 'KETERANGAN', 'DESC', 'KEPERLUAN'], 3);
-  const receivedIdx = findIdx(['RECEIVED_IDR', 'RECEIVED', 'MASUK', 'KAS_MASUK', 'PENERIMAAN', 'DEBET', 'DEBIT', 'TOPUP'], 4);
-  const paidIdx = findIdx(['PAID_IDR', 'PAID', 'KELUAR', 'KAS_KELUAR', 'PENGELUARAN', 'KREDIT', 'NOMINAL', 'JUMLAH', 'AMOUNT'], 5);
+  const receivedIdx = findIdx([
+    'RECEIVED_IDR', 'RECEIVED', 'TERIMA_IDR', 'TERIMA', 'UANG_MASUK', 'MASUK',
+    'KAS_MASUK', 'DANA_MASUK', 'PENERIMAAN', 'INFLOW', 'DEBET', 'DEBIT',
+    'TOPUP', 'TOP_UP', 'DROPPING', 'TRANSFER_MASUK'
+  ], 4);
+  const paidIdx = findIdx(['PAID_IDR', 'PAID', 'BAYAR_IDR', 'KELUAR', 'KAS_KELUAR', 'PENGELUARAN', 'KREDIT', 'NOMINAL', 'JUMLAH', 'AMOUNT'], 5);
   const voucherIdx = findIdx(['VOUCHER_NO', 'VOUCHER', 'NO_VOUCHER', 'NOMOR_VOUCHER'], 7);
   const invIdx = findIdx(['INV_NO', 'INVOICE', 'NO_NOTA', 'NOTA', 'NO_INVOICE'], 8);
   const picIdx = findIdx(['PIC', 'PENANGGUNG_JAWAB', 'PELAKSANA', 'NAMA'], 11);
@@ -616,28 +662,32 @@ export async function inspectLiveGoogleSheet(
       vendorUpper.includes('HO FINANCE');
 
     // Parse Flow (IN or OUT) - Preserves Cash Inflows accurately
+    // Priority: if RECEIVED_IDR has a positive value and PAID_IDR is 0 (or isDroppingInflow with PAID_IDR === 0), it is ALWAYS an IN (Uang Masuk) row!
     let flow: 'IN' | 'OUT' = 'OUT';
-    if (flowIdx >= 0 && row[flowIdx]) {
+    if ((rawReceived > 0 && rawPaid === 0) || (isDroppingInflow && rawPaid === 0 && rawReceived > 0)) {
+      flow = 'IN';
+    } else if (flowIdx >= 0 && row[flowIdx]) {
       const fVal = String(row[flowIdx]).trim().toUpperCase();
       if (
         fVal === 'IN' ||
         fVal === 'MASUK' ||
+        fVal === 'UANG MASUK' ||
+        fVal === 'KAS MASUK' ||
         fVal === 'TOPUP' ||
         fVal === 'TOP UP' ||
         fVal === 'DROPPING' ||
         fVal === 'DEBET' ||
         fVal === 'DEBIT' ||
-        fVal === 'PENERIMAAN'
+        fVal === 'PENERIMAAN' ||
+        fVal === 'TERIMA'
       ) {
         flow = 'IN';
       } else if (fVal === 'OUT' || fVal === 'KELUAR' || fVal === 'PENGELUARAN' || fVal === 'KREDIT') {
         flow = 'OUT';
-      } else if (rawReceived > 0 && rawPaid === 0) {
-        flow = 'IN';
       } else {
         flow = rawPaid > 0 ? 'OUT' : (rawReceived > 0 ? 'IN' : 'OUT');
       }
-    } else if (isDroppingInflow || (rawReceived > 0 && rawPaid === 0)) {
+    } else if (isDroppingInflow) {
       flow = 'IN';
     } else {
       flow = rawPaid > 0 ? 'OUT' : (rawReceived > 0 ? 'IN' : 'OUT');

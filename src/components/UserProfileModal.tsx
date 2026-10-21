@@ -29,6 +29,7 @@ import {
   getWebhookEndpoint
 } from '../services/passwordService';
 import { compressAvatarImage } from '../utils/imageCompressor';
+import { useTranslation } from '../utils/i18n';
 
 interface UserProfileModalProps {
   isOpen: boolean;
@@ -47,6 +48,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
   onPasswordChanged,
   onUserUpdated
 }) => {
+  const { language, setLanguage } = useTranslation();
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [currentPassword, setCurrentPassword] = useState('');
@@ -69,10 +71,10 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
         return 'Super Admin (Administrator Utama)';
       case 'SITE_MANAGER':
       case 'APPROVER_L1':
-        return 'Site Manager (Approver Level 1)';
+        return 'Site Manager';
       case 'PROJECT_MANAGER':
       case 'APPROVER_L2':
-        return 'Project Manager (Approver Level 2)';
+        return 'Project Manager';
       case 'MAKER':
         return 'Maker / Drafter Operasional';
       case 'VIEWER':
@@ -172,6 +174,9 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
       }
 
       upsertManagedUser(updatedUser);
+      if (preferredLanguage && preferredLanguage !== language) {
+        setLanguage(preferredLanguage);
+      }
 
       if (onUserUpdated) onUserUpdated(updatedUser);
       if (onPasswordChanged) onPasswordChanged();
@@ -447,7 +452,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
               onClick={onClose}
               className="w-full sm:w-auto px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold transition text-center"
             >
-              Batal
+              {language === 'zh' ? '取消' : language === 'en' ? 'Cancel' : 'Batal'}
             </button>
 
             <button
@@ -458,12 +463,12 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
               {isSaving ? (
                 <>
                   <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                  <span>Menyinkronkan ke Sheet...</span>
+                  <span>{language === 'zh' ? '正在同步到表格...' : language === 'en' ? 'Syncing to Sheet...' : 'Menyinkronkan ke Sheet...'}</span>
                 </>
               ) : (
                 <>
                   <CheckCircle className="w-3.5 h-3.5 text-teal-300" />
-                  <span>Simpan &amp; Sinkron ke Sheet</span>
+                  <span>{language === 'zh' ? '保存并同步到表格' : language === 'en' ? 'Save & Sync to Sheet' : 'Simpan & Sinkron ke Sheet'}</span>
                 </>
               )}
             </button>

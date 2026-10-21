@@ -1,6 +1,7 @@
 import { getAccessToken } from './auth';
 import { CONTAINER_SPREADSHEET_ID, fetchSheetWithRetry, fetchSheetRowsViaGviz } from './sheetInspector';
 import { fetchSheetViaWebhook } from './webhookReadService';
+import { parseCurrency } from '../utils/formatters';
 
 export interface ProjectInfo {
   code: string;
@@ -72,7 +73,15 @@ export function saveProjectsLocally(projects: ProjectInfo[]) {
 export function parseProjectRows(rows: string[][]): ProjectInfo[] {
   if (!rows || rows.length <= 1) return [];
 
-  const headerRow = (rows[0] || []).map(h => String(h || '').trim().toUpperCase());
+  let headerIdx = 0;
+  while (
+    headerIdx < rows.length - 1 &&
+    (rows[headerIdx] || []).filter(c => String(c || '').trim().length > 0).length < 2
+  ) {
+    headerIdx++;
+  }
+
+  const headerRow = (rows[headerIdx] || []).map(h => String(h || '').trim().toUpperCase());
   
   // Dynamically resolve column indices by header titles
   const findCol = (keywords: string[], fallback: number): number => {
@@ -92,7 +101,7 @@ export function parseProjectRows(rows: string[][]): ProjectInfo[] {
   const parsedProjects: ProjectInfo[] = [];
   const colors = ['#00204A', '#0F9E8E', '#2563EB', '#D97706', '#7C3AED', '#059669'];
 
-  for (let i = 1; i < rows.length; i++) {
+  for (let i = headerIdx + 1; i < rows.length; i++) {
     const row = rows[i];
     if (!row || !row[codeCol]) continue;
 
@@ -101,7 +110,7 @@ export function parseProjectRows(rows: string[][]): ProjectInfo[] {
 
     const name = nameCol >= 0 && row[nameCol] ? String(row[nameCol]).trim() : `Proyek ${code}`;
     const site = siteCol >= 0 && row[siteCol] ? String(row[siteCol]).trim() : `Site ${code}`;
-    const balanceStr = balanceCol >= 0 && row[balanceCol] ? String(row[balanceCol]).replace(/[^0-9]/g, '') : '0';
+    const initialBalance = balanceCol >= 0 && row[balanceCol] ? parseCurrency(row[balanceCol]) : 0;
     const status = statusCol >= 0 && row[statusCol] && String(row[statusCol]).trim().toUpperCase() === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE';
 
     const color = colors[(i - 1) % colors.length];
@@ -113,7 +122,7 @@ export function parseProjectRows(rows: string[][]): ProjectInfo[] {
       color,
       badge: 'bg-slate-100 text-slate-700 border-slate-200',
       border: 'border-slate-200',
-      initialBalance: Number(balanceStr) || 0,
+      initialBalance,
       status
     });
   }

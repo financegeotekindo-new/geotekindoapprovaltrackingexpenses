@@ -1,4 +1,4 @@
-import { CONTAINER_SPREADSHEET_ID, inspectLiveGoogleSheet } from './sheetInspector';
+import { CONTAINER_SPREADSHEET_ID, inspectLiveGoogleSheet, clearSheetInspectionCache } from './sheetInspector';
 import { fetchCashOnHandFromSheet } from './cashOnHandService';
 import { fetchProjectsFromGoogleSheet, ProjectInfo } from './projectService';
 import { fetchUsersFromGoogleSheet } from './passwordService';
@@ -49,6 +49,11 @@ export async function autoSyncAllConnectedSheetData(options: {
       users: { success: true, message: 'Sync baru saja dilakukan (throttled).' },
       transactions: { success: true, message: 'Sync baru saja dilakukan (throttled).' }
     };
+  }
+
+  if (options.force) {
+    clearSheetInspectionCache();
+    lastSyncTimestamp = 0;
   }
 
   isSyncingInProgress = true;
@@ -108,9 +113,10 @@ export async function autoSyncAllConnectedSheetData(options: {
           console.warn('Auto-sync push pending error:', pushErr);
         }
 
-        // Pull live sheet transactions
+        // Pull live sheet transactions (always bypass cache so spreadsheet is single source of truth)
         try {
-          const report = await inspectLiveGoogleSheet(options.token || null, targetSheetId);
+          clearSheetInspectionCache();
+          const report = await inspectLiveGoogleSheet(options.token || null, targetSheetId, true);
           if (report.sampleTransactions && report.sampleTransactions.length > 0) {
             const merged = mergeSheetWithLocalPending(report.sampleTransactions);
             const normalized = normalizeProjectMonthlyVouchers(merged);
@@ -237,10 +243,13 @@ export async function syncUsersOnly() {
   }
 }
 
-export async function syncTransactionsOnly(token?: string | null, sheetId?: string) {
+export async function syncTransactionsOnly(token?: string | null, sheetId?: string, force = true) {
   try {
+    if (force) {
+      clearSheetInspectionCache();
+    }
     const targetSheetId = sheetId || CONTAINER_SPREADSHEET_ID;
-    const report = await inspectLiveGoogleSheet(token || null, targetSheetId);
+    const report = await inspectLiveGoogleSheet(token || null, targetSheetId, force);
     if (report.sampleTransactions && report.sampleTransactions.length > 0) {
       const merged = mergeSheetWithLocalPending(report.sampleTransactions);
       const normalized = normalizeProjectMonthlyVouchers(merged);

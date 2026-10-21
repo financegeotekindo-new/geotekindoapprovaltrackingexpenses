@@ -9,7 +9,8 @@ import {
   X,
   RefreshCw,
   Sparkles,
-  FileCheck
+  FileCheck,
+  Image as ImageIcon
 } from 'lucide-react';
 import {
   Quad,
@@ -103,17 +104,21 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
         ctx.drawImage(img, 0, 0);
 
         setRawImageCanvas(c);
+        setFilteredCanvas(null);
+        setPdfBlob(null);
+        setPdfUrl(null);
+        setPreviewDataUrl('');
         const detected = autoDetectReceiptQuad(c);
         setQuad(detected);
         setActiveStep('crop');
-        showStatus('4 sudut nota otomatis terkunci (FairScan Magnetic aktif)');
+        showStatus('4 sudut nota otomatis terkunci (FairScan Magnetic aktif) — sesuaikan titik sudut lalu proses');
       };
       img.src = event.target?.result as string;
     };
     reader.readAsDataURL(file);
   }, [showStatus]);
 
-  // Automatically load initialFile captured from native Camera app when modal opens
+  // Automatically load initialFile captured from native Camera app or selected from Gallery when modal opens
   useEffect(() => {
     if (isOpen && initialFile) {
       loadFileToCanvas(initialFile);
@@ -570,14 +575,19 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
                   </button>
                 </div>
 
-                <div className="flex items-center gap-2 w-full sm:w-auto">
+                <div className="flex items-center gap-2 w-full sm:w-auto flex-wrap sm:flex-nowrap">
                   <span className="hidden lg:inline text-[11px] text-teal-800 font-semibold bg-teal-50 px-2.5 py-1 rounded-lg border border-teal-200">
                     🧲 FairScan Magnetic Snap Aktif
                   </span>
-                  <label className="cursor-pointer w-full sm:w-auto px-3 py-1.5 rounded-lg bg-[#00204A] text-white font-bold hover:bg-[#002B7F] transition flex items-center justify-center gap-1.5 text-center shadow-2xs">
+                  <label className="cursor-pointer flex-1 sm:flex-initial px-3 py-1.5 rounded-lg bg-[#00204A] text-white font-bold hover:bg-[#002B7F] transition flex items-center justify-center gap-1.5 text-center shadow-2xs">
                     <Camera className="w-3.5 h-3.5 text-teal-300" />
-                    <span>Foto Ulang</span>
+                    <span>Foto Kamera</span>
                     <input type="file" accept="image/*" capture="environment" onChange={handleFileUpload} className="hidden" />
+                  </label>
+                  <label className="cursor-pointer flex-1 sm:flex-initial px-3 py-1.5 rounded-lg bg-[#0F9E8E] text-white font-bold hover:bg-[#0C8678] transition flex items-center justify-center gap-1.5 text-center shadow-2xs">
+                    <ImageIcon className="w-3.5 h-3.5 text-white" />
+                    <span>Pilih dari Galeri</span>
+                    <input type="file" accept="image/*" onChange={handleFileUpload} className="hidden" />
                   </label>
                 </div>
               </div>
@@ -588,15 +598,22 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
                   <div className="w-16 h-16 rounded-2xl bg-teal-50 border border-teal-200 flex items-center justify-center text-teal-600 mb-4 shadow-xs">
                     <Camera className="w-8 h-8" />
                   </div>
-                  <h4 className="text-base font-bold text-slate-800 mb-1">Ambil Foto Nota dengan Kamera</h4>
+                  <h4 className="text-base font-bold text-slate-800 mb-1">Ambil Foto Kamera atau Pilih Nota dari Galeri</h4>
                   <p className="text-xs text-slate-500 max-w-md mb-6 leading-relaxed">
-                    4 sudut nota akan dikunci otomatis dengan <strong>Magnetic FairScan</strong>, kertas putih dijernihkan otomatis dengan tulisan &amp; warna asli tetap tajam.
+                    Setiap foto nota wajib melalui proses <strong>4 sudut Magnetic FairScan</strong> &amp; penjernihan otomatis (brightness &amp; contrast kertas putih, tulisan &amp; warna tetap tajam) sebelum disubmit.
                   </p>
-                  <label className="cursor-pointer px-5 py-2.5 rounded-xl bg-[#00204A] hover:bg-[#002B7F] text-white font-bold text-xs flex items-center gap-2 shadow-sm transition">
-                    <Camera className="w-4 h-4 text-teal-300" />
-                    <span>Buka Kamera Sekarang</span>
-                    <input type="file" accept="image/*" capture="environment" onChange={handleFileUpload} className="hidden" />
-                  </label>
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2.5 w-full max-w-md">
+                    <label className="cursor-pointer flex-1 px-4 py-2.5 rounded-xl bg-[#00204A] hover:bg-[#002B7F] text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition">
+                      <Camera className="w-4 h-4 text-teal-300" />
+                      <span>Buka Kamera</span>
+                      <input type="file" accept="image/*" capture="environment" onChange={handleFileUpload} className="hidden" />
+                    </label>
+                    <label className="cursor-pointer flex-1 px-4 py-2.5 rounded-xl bg-[#0F9E8E] hover:bg-[#0C8678] text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition">
+                      <ImageIcon className="w-4 h-4 text-white" />
+                      <span>Upload Nota dari Galeri</span>
+                      <input type="file" accept="image/*" onChange={handleFileUpload} className="hidden" />
+                    </label>
+                  </div>
                 </div>
               ) : (
                 <div className="relative border-2 border-dashed border-slate-300 bg-slate-900 rounded-2xl overflow-hidden flex items-center justify-center p-2 select-none touch-none min-h-[380px]">

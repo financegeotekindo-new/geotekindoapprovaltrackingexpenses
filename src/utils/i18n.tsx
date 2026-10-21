@@ -3,6 +3,33 @@ import { ChevronDown, Check } from 'lucide-react';
 
 export type Language = 'id' | 'en' | 'zh';
 
+/**
+ * Normalizes any role identifier (including legacy L1/SM and L2/PM codes)
+ * into a proper, user-facing role title.
+ */
+export function formatRoleDisplayName(role?: string, lang: Language | any = 'id'): string {
+  const raw = (role || '').trim().toUpperCase();
+  if (raw === 'SITE_MANAGER' || raw === 'APPROVER_L1' || raw === 'SM' || raw === 'L1') {
+    return 'Site Manager';
+  }
+  if (raw === 'PROJECT_MANAGER' || raw === 'APPROVER_L2' || raw === 'PM' || raw === 'L2') {
+    return 'Project Manager';
+  }
+  if (raw === 'ADMIN' || raw === 'SUPER_ADMIN') {
+    return 'Administrator';
+  }
+  if (raw === 'MAKER') {
+    return 'Maker';
+  }
+  if (raw === 'OPERATOR') {
+    return 'Operator';
+  }
+  if (raw === 'VIEWER') {
+    return lang === 'zh' ? '只读访客 (Viewer)' : lang === 'en' ? 'Viewer' : 'Peninjau (Viewer)';
+  }
+  return role ? role.replace(/_/g, ' ') : 'User';
+}
+
 export interface Translations {
   // Brand & Nav
   brandTitle: string;
@@ -18,11 +45,21 @@ export interface Translations {
   summaryInquirySub: string;
   navSheetInspect: string;
   navSettings: string;
+  navCashOnHand: string;
+  navSetupHeader: string;
   navMainGroup: string;
   navFinanceGroup: string;
   navSystemGroup: string;
   logout: string;
   welcomeBack: string;
+  appStatusOnline: string;
+  appStatusOffline: string;
+  hideSidebar: string;
+  showSidebar: string;
+  profileBtn: string;
+  guideBtn: string;
+  webhookConnected: string;
+  webhookConfigure: string;
 
   // Login
   loginTitle: string;
@@ -57,6 +94,13 @@ export interface Translations {
   recentTxSub: string;
   viewAll: string;
   projectSite: string;
+  activeProjectsCount: string;
+  consolidatedLabel: string;
+  yourSiteBadge: string;
+  deptCashBannerTitle: string;
+  deptCashBannerSub: string;
+  openBtn: string;
+  noRecentTx: string;
 
   // Project Cash Balances
   projectBalancesTitle: string;
@@ -85,11 +129,19 @@ export interface Translations {
   // New Transaction Form
   formTitle: string;
   formSub: string;
+  step1Title: string;
+  step2Title: string;
+  step3Title: string;
   projectCode: string;
   txDate: string;
   category: string;
+  selectCategoryLabel: string;
   vendorName: string;
+  vendorPlaceholder: string;
   description: string;
+  descPlaceholder: string;
+  exampleLabel: string;
+  quickAmountLabel: string;
   dept: string;
   pic: string;
   invoiceNo: string;
@@ -99,9 +151,19 @@ export interface Translations {
   hasPpn: string;
   hasPph23: string;
   submitTxBtn: string;
+  saveAndSubmitBtn: string;
+  savingTxBusy: string;
   receiptAttachment: string;
   receiptAttachmentSub: string;
   openFairScan: string;
+  scanCameraBtn: string;
+  uploadGalleryBtn: string;
+  chooseFileBtn: string;
+  optionalLabel: string;
+  activeLabel: string;
+  viewBtn: string;
+  deleteBtn: string;
+  resetBtn: string;
 
   // Transactions List Table
   txListTitle: string;
@@ -111,6 +173,10 @@ export interface Translations {
   filterPending: string;
   filterApproved: string;
   filterRejected: string;
+  allDeptsFilter: string;
+  syncBtn: string;
+  syncingBtn: string;
+  sortByLabel: string;
   colDate: string;
   colVoucher: string;
   colDescVendor: string;
@@ -120,6 +186,7 @@ export interface Translations {
   colActions: string;
   viewDetail: string;
   printA5: string;
+  editBtn: string;
   bulkSelected: string;
   bulkTotal: string;
   bulkPrintVoucher: string;
@@ -147,6 +214,8 @@ export interface Translations {
   noPendingApprovalsSub: string;
   approveBtnSm: string;
   approveBtnPm: string;
+  approveDirectBothBtn: string;
+  approveFinalPmBtn: string;
   rejectBtn: string;
   confirmRejectBtn: string;
   rejectReasonLabel: string;
@@ -156,6 +225,11 @@ export interface Translations {
   bulkRejectModalTitle: string;
   bulkRejectModalSub: string;
   bulkRejectReasonPlaceholder: string;
+  inspectVoucherNotaBtn: string;
+  editNotaBtn: string;
+  notaAttached: string;
+  noNota: string;
+  readOnlyMode: string;
 
   // Print View
   printViewTitle: string;
@@ -164,6 +238,35 @@ export interface Translations {
   printBatchTitle: string;
   printCountTimes: string;
   printedVoucherSuccess: string;
+  waitingSmBadge: string;
+  waitingPmBadge: string;
+  noPrintVouchersTitle: string;
+  noPrintVouchersSub: string;
+
+  // Reports View
+  filterReportTitle: string;
+  resetFilterBtn: string;
+  selectProjectLabel: string;
+  startDateLabel: string;
+  endDateLabel: string;
+  quickPresetLabel: string;
+  presetAllTime: string;
+  presetToday: string;
+  presetThisMonth: string;
+  presetLastMonth: string;
+  presetLast30Days: string;
+  categoryBreakdownTitle: string;
+  filteredTxBadge: string;
+
+  // Settings View
+  adminConfigTitle: string;
+  saveChangesBtn: string;
+  resetLocalCacheTitle: string;
+  resetLocalCacheSub: string;
+  reloadBtn: string;
+  clearCacheBtn: string;
+  pullProjectDataBtn: string;
+  createSheetTabBtn: string;
 
   // Statuses
   statusApproved: string;
@@ -264,6 +367,26 @@ export interface Translations {
   umSearchPlaceholder: string;
   umConfirmDeleteTitle: string;
   umConfirmDeleteMsg: string;
+  navManageUsers: string;
+  scanCamera: string;
+  uploadGalleryReceipt: string;
+  chooseFile: string;
+  appOnlineStatus: string;
+  appOfflineStatus: string;
+  languageLabel: string;
+  configureWebhook: string;
+  submitBtn: string;
+  detailBtn: string;
+  editAddReceiptBtn: string;
+  delete: string;
+  inspectVoucherReceiptBtn: string;
+  approveBothBtn: string;
+  approveFinalBtn: string;
+  approveSmBtn: string;
+  approvePmBtn: string;
+  waitingSiteManager: string;
+  waitingProjectManager: string;
+  printPdfA5: string;
 }
 
 export const TRANSLATIONS: Record<Language, Translations> = {
@@ -281,11 +404,21 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     summaryInquirySub: 'Analisis kas per kategori & departemen.',
     navSheetInspect: 'Sync Sheet',
     navSettings: 'Pengaturan',
+    navCashOnHand: 'Kas Departemen',
+    navSetupHeader: 'Setup Header & Kolom',
     navMainGroup: 'Utama',
     navFinanceGroup: 'Keuangan',
     navSystemGroup: 'Sistem',
     logout: 'Keluar',
     welcomeBack: 'Selamat datang',
+    appStatusOnline: ' Aplikasi Online',
+    appStatusOffline: 'Aplikasi Offline',
+    hideSidebar: 'Sembunyikan Navigasi',
+    showSidebar: 'Tampilkan Navigasi',
+    profileBtn: 'Profil',
+    guideBtn: 'Panduan',
+    webhookConnected: 'Webhook Terhubung',
+    webhookConfigure: 'Atur Webhook',
 
     loginTitle: 'GATE Petty Cash',
     loginSubtitle: 'PT. GEOTEKINDO',
@@ -318,6 +451,13 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     recentTxSub: '10 mutasi terakhir',
     viewAll: 'Lihat Semua',
     projectSite: 'Proyek',
+    activeProjectsCount: 'Proyek Aktif',
+    consolidatedLabel: 'Konsolidasi',
+    yourSiteBadge: 'Site Anda',
+    deptCashBannerTitle: 'Kas Departemen',
+    deptCashBannerSub: 'Alokasi dan pemakaian kas per departemen.',
+    openBtn: 'Buka',
+    noRecentTx: 'Belum ada transaksi untuk ditampilkan.',
 
     // Project Cash Balances
     projectBalancesTitle: 'Saldo Kas Proyek',
@@ -345,23 +485,41 @@ export const TRANSLATIONS: Record<Language, Translations> = {
 
     formTitle: 'Input Pengeluaran',
     formSub: '',
+    step1Title: 'Proyek, Tanggal & Nominal',
+    step2Title: 'Kategori & Detail Pengeluaran',
+    step3Title: 'Bukti Nota & Opsi Pajak',
     projectCode: 'Proyek',
-    txDate: 'Tanggal',
+    txDate: 'Tanggal Transaksi',
     category: 'Kategori',
+    selectCategoryLabel: 'Pilih Kategori Biaya (1–9)',
     vendorName: 'Vendor / Toko',
-    description: 'Uraian',
+    vendorPlaceholder: 'Nama toko / penerima',
+    description: 'Uraian Pengeluaran',
+    descPlaceholder: 'Contoh: Pembelian BBM solar genset...',
+    exampleLabel: 'Contoh:',
+    quickAmountLabel: 'Nominal Cepat:',
     dept: 'Departemen',
     pic: 'PIC',
-    invoiceNo: 'No. Nota',
-    amountIdr: 'Nominal (IDR)',
-    taxSection: 'Pajak & Biaya Admin',
+    invoiceNo: 'No. Nota / Invoice (Opsional)',
+    amountIdr: 'Nominal Pengeluaran / DPP (IDR)',
+    taxSection: 'Pajak & Biaya Transfer (PPN / WHT / Bank Charge)',
     taxSectionSub: '',
     hasPpn: 'PPN',
     hasPph23: 'PPh 23',
     submitTxBtn: 'SUBMIT',
-    receiptAttachment: 'Lampiran Nota',
-    receiptAttachmentSub: '',
+    saveAndSubmitBtn: 'Simpan & Ajukan Transaksi',
+    savingTxBusy: 'Menyimpan Transaksi...',
+    receiptAttachment: 'Lampiran Nota / Kwitansi',
+    receiptAttachmentSub: 'Scan kamera, upload foto nota dari galeri (FairScan 4-sudut), atau pilih file dokumen',
     openFairScan: 'Scan Nota',
+    scanCameraBtn: 'Scan Kamera',
+    uploadGalleryBtn: 'Upload Nota Galeri',
+    chooseFileBtn: 'Pilih File',
+    optionalLabel: '(Opsional)',
+    activeLabel: 'Aktif',
+    viewBtn: 'Lihat',
+    deleteBtn: 'Hapus',
+    resetBtn: 'Reset',
 
     txListTitle: 'Daftar Transaksi',
     txListSub: '',
@@ -370,6 +528,10 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     filterPending: 'Menunggu',
     filterApproved: 'Disetujui',
     filterRejected: 'Ditolak',
+    allDeptsFilter: 'Semua Dept',
+    syncBtn: 'Sinkron',
+    syncingBtn: 'Sinkron...',
+    sortByLabel: 'Urutkan:',
     colDate: 'Tanggal',
     colVoucher: 'No. Voucher',
     colDescVendor: 'Uraian & Vendor',
@@ -379,6 +541,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     colActions: 'Aksi',
     viewDetail: 'Rincian',
     printA5: 'Cetak A5',
+    editBtn: 'Edit / Nota',
     bulkSelected: 'Dipilih',
     bulkTotal: 'Total',
     bulkPrintVoucher: 'Cetak A5',
@@ -394,26 +557,33 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     previewVoucherModal: 'Pratinjau Voucher (A5)',
 
     approvalTitle: 'Antrean Persetujuan',
-    approvalSub: 'Tahap 1 (SM) → Tahap 2 (PM)',
+    approvalSub: 'Tahap 1 (Site Manager) → Tahap 2 (Project Manager)',
     pendingCountLabel: 'Menunggu',
     roleSiteManagerInfo: 'Site Manager (Tahap 1)',
     roleProjectManagerInfo: 'Project Manager (Tahap 2)',
     stageAll: 'Semua',
-    stage1Sm: 'Tahap 1: SM',
-    stage2Pm: 'Tahap 2: PM',
+    stage1Sm: 'Tahap 1: Site Manager',
+    stage2Pm: 'Tahap 2: Project Manager',
     noPendingApprovals: 'Tidak Ada Antrean',
     noPendingApprovalsSub: 'Semua pengajuan telah diproses.',
-    approveBtnSm: 'Setujui (SM)',
-    approveBtnPm: 'Setujui (PM)',
+    approveBtnSm: 'Setujui (Site Manager)',
+    approveBtnPm: 'Setujui (Project Manager)',
+    approveDirectBothBtn: 'Setujui (Site Manager & Project Manager)',
+    approveFinalPmBtn: 'Setujui Final (Project Manager)',
     rejectBtn: 'Tolak',
-    confirmRejectBtn: 'Tolak',
-    rejectReasonLabel: 'Alasan:',
-    rejectReasonPlaceholder: 'Alasan penolakan...',
+    confirmRejectBtn: 'Konfirmasi Tolak',
+    rejectReasonLabel: 'Alasan Penolakan:',
+    rejectReasonPlaceholder: 'Tuliskan catatan perbaikan atau alasan penolakan...',
     bulkApproveAllBtn: 'Setujui Terpilih',
     bulkRejectAllBtn: 'Tolak Terpilih',
-    bulkRejectModalTitle: 'Tolak Massal',
-    bulkRejectModalSub: 'transaksi dipilih',
+    bulkRejectModalTitle: 'Konfirmasi Tolak Massal',
+    bulkRejectModalSub: 'transaksi akan ditolak',
     bulkRejectReasonPlaceholder: 'Alasan penolakan...',
+    inspectVoucherNotaBtn: 'Periksa Voucher & Nota',
+    editNotaBtn: 'Edit / + Nota',
+    notaAttached: 'Nota Terlampir',
+    noNota: 'Tanpa Nota',
+    readOnlyMode: 'Mode Baca Saja',
 
     printViewTitle: 'Cetak Voucher',
     printViewSub: 'Form A5 (FI-FIN-0213-04-RO)',
@@ -421,10 +591,37 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     printBatchTitle: 'Daftar Voucher',
     printCountTimes: 'Dicetak',
     printedVoucherSuccess: 'Voucher dicetak!',
+    waitingSmBadge: 'Menunggu Site Manager',
+    waitingPmBadge: 'Menunggu Project Manager',
+    noPrintVouchersTitle: 'Tidak Ada Voucher pada Kategori Ini',
+    noPrintVouchersSub: 'Silakan ubah filter atau input transaksi baru melalui menu Input Biaya.',
+
+    filterReportTitle: 'Filter Laporan & Periode Analisis',
+    resetFilterBtn: 'Reset Filter',
+    selectProjectLabel: 'Pilih Proyek:',
+    startDateLabel: 'Dari Tanggal:',
+    endDateLabel: 'Sampai Tanggal:',
+    quickPresetLabel: 'Preset Cepat:',
+    presetAllTime: 'Semua Waktu',
+    presetToday: 'Hari Ini',
+    presetThisMonth: 'Bulan Ini',
+    presetLastMonth: 'Bulan Lalu',
+    presetLast30Days: '30 Hari Terakhir',
+    categoryBreakdownTitle: 'Rincian Berdasarkan 9 Kategori Biaya',
+    filteredTxBadge: 'Transaksi Terfilter',
+
+    adminConfigTitle: 'Administrasi & Konfigurasi',
+    saveChangesBtn: 'Simpan Perubahan',
+    resetLocalCacheTitle: 'Reset Cache Lokal',
+    resetLocalCacheSub: 'Kosongkan cache lokal dan tarik ulang dari Google Sheets.',
+    reloadBtn: 'Muat Ulang',
+    clearCacheBtn: 'Bersihkan Cache',
+    pullProjectDataBtn: 'Tarik Data Proyek',
+    createSheetTabBtn: 'Buat Tab di Sheet',
 
     statusApproved: 'Disetujui',
-    statusPendingSm: 'Site Mgr',
-    statusPendingPm: 'Project Mgr',
+    statusPendingSm: 'Site Manager',
+    statusPendingPm: 'Project Manager',
     statusRejected: 'Ditolak',
 
     fairScanAutoBtn: 'Auto 4-Titik',
@@ -438,7 +635,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     fairScanAutoPdf: 'Simpan PDF',
 
     // v3.11.0: User Management & Profile
-    userMgmtTitle: 'Pengguna',
+    userMgmtTitle: 'Kelola Pengguna',
     userMgmtSub: 'Kelola akun & hak akses',
     addUserBtn: 'Tambah',
     editUserBtn: 'Edit',
@@ -517,6 +714,26 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     umSearchPlaceholder: 'Cari nama atau email...',
     umConfirmDeleteTitle: 'Hapus pengguna?',
     umConfirmDeleteMsg: 'Pengguna akan dihapus permanen.',
+    navManageUsers: 'Kelola Pengguna',
+    scanCamera: 'Scan Kamera',
+    uploadGalleryReceipt: 'Upload Galeri',
+    chooseFile: 'Pilih File',
+    appOnlineStatus: 'Aplikasi Online',
+    appOfflineStatus: 'Aplikasi Offline',
+    languageLabel: 'Bahasa',
+    configureWebhook: 'Atur Webhook',
+    submitBtn: 'Kirim Pengajuan',
+    detailBtn: 'Detail',
+    editAddReceiptBtn: 'Edit / + Nota',
+    delete: 'Hapus',
+    inspectVoucherReceiptBtn: 'Periksa Voucher & Nota',
+    approveBothBtn: 'Setujui Langsung (Site Manager & Project Manager)',
+    approveFinalBtn: 'Setujui Final (Project Manager)',
+    approveSmBtn: 'Setujui Site Manager',
+    approvePmBtn: 'Setujui Project Manager',
+    waitingSiteManager: 'Menunggu Site Manager',
+    waitingProjectManager: 'Menunggu Project Manager',
+    printPdfA5: 'Cetak / PDF A5',
   },
 
   en: {
@@ -533,11 +750,21 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     summaryInquirySub: 'Expense analytics by category & department.',
     navSheetInspect: 'Sheet Sync',
     navSettings: 'Settings',
+    navCashOnHand: 'Dept Cash on Hand',
+    navSetupHeader: 'Header & Column Setup',
     navMainGroup: 'Main',
     navFinanceGroup: 'Finance',
     navSystemGroup: 'System',
     logout: 'Log Out',
     welcomeBack: 'Welcome',
+    appStatusOnline: 'App Online',
+    appStatusOffline: 'App Offline',
+    hideSidebar: 'Hide Sidebar',
+    showSidebar: 'Show Sidebar',
+    profileBtn: 'Profile',
+    guideBtn: 'Guide',
+    webhookConnected: 'Webhook Connected',
+    webhookConfigure: 'Configure Webhook',
 
     loginTitle: 'GATE Petty Cash',
     loginSubtitle: 'PT. GEOTEKINDO',
@@ -570,6 +797,13 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     recentTxSub: 'Latest 10 entries',
     viewAll: 'View All',
     projectSite: 'Project',
+    activeProjectsCount: 'Active Projects',
+    consolidatedLabel: 'Consolidated',
+    yourSiteBadge: 'Your Site',
+    deptCashBannerTitle: 'Department Cash on Hand',
+    deptCashBannerSub: 'Cash allocation and utilization per department.',
+    openBtn: 'Open',
+    noRecentTx: 'No transactions to display yet.',
 
     // Project Cash Balances
     projectBalancesTitle: 'Project Balances',
@@ -597,23 +831,41 @@ export const TRANSLATIONS: Record<Language, Translations> = {
 
     formTitle: 'New Expense',
     formSub: '',
+    step1Title: 'Project, Date & Amount',
+    step2Title: 'Category & Expense Details',
+    step3Title: 'Receipt Attachment & Tax Options',
     projectCode: 'Project',
-    txDate: 'Date',
+    txDate: 'Transaction Date',
     category: 'Category',
-    vendorName: 'Vendor',
-    description: 'Description',
+    selectCategoryLabel: 'Select Expense Category (1–9)',
+    vendorName: 'Vendor / Store',
+    vendorPlaceholder: 'Store or payee name',
+    description: 'Expense Description',
+    descPlaceholder: 'Example: Purchase of generator diesel fuel...',
+    exampleLabel: 'Example:',
+    quickAmountLabel: 'Quick Amount:',
     dept: 'Department',
     pic: 'PIC',
-    invoiceNo: 'Invoice No.',
-    amountIdr: 'Amount (IDR)',
-    taxSection: 'Tax & Bank Fees',
+    invoiceNo: 'Invoice / Receipt No. (Optional)',
+    amountIdr: 'Expense Amount / Tax Base (IDR)',
+    taxSection: 'Tax & Transfer Fee (VAT / WHT / Bank Charge)',
     taxSectionSub: '',
     hasPpn: 'VAT',
     hasPph23: 'PPh 23',
     submitTxBtn: 'Submit',
-    receiptAttachment: 'Receipt',
-    receiptAttachmentSub: '',
+    saveAndSubmitBtn: 'Save & Submit Expense',
+    savingTxBusy: 'Saving Expense...',
+    receiptAttachment: 'Receipt / Invoice Attachment',
+    receiptAttachmentSub: 'Camera scan, upload receipt from gallery (4-corner FairScan), or choose document file',
     openFairScan: 'Scan Receipt',
+    scanCameraBtn: 'Camera Scan',
+    uploadGalleryBtn: 'Upload from Gallery',
+    chooseFileBtn: 'Choose File',
+    optionalLabel: '(Optional)',
+    activeLabel: 'Active',
+    viewBtn: 'View',
+    deleteBtn: 'Delete',
+    resetBtn: 'Reset',
 
     txListTitle: 'Transactions',
     txListSub: '',
@@ -622,6 +874,10 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     filterPending: 'Pending',
     filterApproved: 'Approved',
     filterRejected: 'Rejected',
+    allDeptsFilter: 'All Depts',
+    syncBtn: 'Sync',
+    syncingBtn: 'Syncing...',
+    sortByLabel: 'Sort by:',
     colDate: 'Date',
     colVoucher: 'Voucher',
     colDescVendor: 'Description & Vendor',
@@ -631,6 +887,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     colActions: 'Actions',
     viewDetail: 'Details',
     printA5: 'Print A5',
+    editBtn: 'Edit / Receipt',
     bulkSelected: 'Selected',
     bulkTotal: 'Total',
     bulkPrintVoucher: 'Print A5',
@@ -646,26 +903,33 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     previewVoucherModal: 'Voucher Preview (A5)',
 
     approvalTitle: 'Approval Queue',
-    approvalSub: 'Stage 1 (SM) → Stage 2 (PM)',
+    approvalSub: 'Stage 1 (Site Manager) → Stage 2 (Project Manager)',
     pendingCountLabel: 'Pending',
     roleSiteManagerInfo: 'Site Manager (Stage 1)',
     roleProjectManagerInfo: 'Project Manager (Stage 2)',
     stageAll: 'All',
-    stage1Sm: 'Stage 1: SM',
-    stage2Pm: 'Stage 2: PM',
+    stage1Sm: 'Stage 1: Site Manager',
+    stage2Pm: 'Stage 2: Project Manager',
     noPendingApprovals: 'No Pending Approvals',
     noPendingApprovalsSub: 'All items processed.',
-    approveBtnSm: 'Approve (SM)',
-    approveBtnPm: 'Approve (PM)',
+    approveBtnSm: 'Approve (Site Manager)',
+    approveBtnPm: 'Approve (Project Manager)',
+    approveDirectBothBtn: 'Approve (Site Manager & Project Manager)',
+    approveFinalPmBtn: 'Final Approve (Project Manager)',
     rejectBtn: 'Reject',
-    confirmRejectBtn: 'Reject',
-    rejectReasonLabel: 'Reason:',
-    rejectReasonPlaceholder: 'Rejection reason...',
+    confirmRejectBtn: 'Confirm Reject',
+    rejectReasonLabel: 'Rejection Reason:',
+    rejectReasonPlaceholder: 'Enter revision notes or rejection reason...',
     bulkApproveAllBtn: 'Approve Selected',
     bulkRejectAllBtn: 'Reject Selected',
-    bulkRejectModalTitle: 'Bulk Reject',
-    bulkRejectModalSub: 'items selected',
+    bulkRejectModalTitle: 'Confirm Bulk Reject',
+    bulkRejectModalSub: 'items will be rejected',
     bulkRejectReasonPlaceholder: 'Rejection reason...',
+    inspectVoucherNotaBtn: 'Inspect Voucher & Receipt',
+    editNotaBtn: 'Edit / + Receipt',
+    notaAttached: 'Receipt Attached',
+    noNota: 'No Receipt',
+    readOnlyMode: 'Read-Only Mode',
 
     printViewTitle: 'Print Vouchers',
     printViewSub: 'Form A5 (FI-FIN-0213-04-RO)',
@@ -673,10 +937,37 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     printBatchTitle: 'Vouchers',
     printCountTimes: 'Printed',
     printedVoucherSuccess: 'Vouchers printed!',
+    waitingSmBadge: 'Pending Site Manager',
+    waitingPmBadge: 'Pending Project Manager',
+    noPrintVouchersTitle: 'No Vouchers in This Category',
+    noPrintVouchersSub: 'Change the filter or submit a new expense via Add Expense.',
+
+    filterReportTitle: 'Report Filter & Analytics Period',
+    resetFilterBtn: 'Reset Filter',
+    selectProjectLabel: 'Select Project:',
+    startDateLabel: 'From Date:',
+    endDateLabel: 'To Date:',
+    quickPresetLabel: 'Quick Preset:',
+    presetAllTime: 'All Time',
+    presetToday: 'Today',
+    presetThisMonth: 'This Month',
+    presetLastMonth: 'Last Month',
+    presetLast30Days: 'Last 30 Days',
+    categoryBreakdownTitle: 'Breakdown by 9 Standard Cost Categories',
+    filteredTxBadge: 'Filtered Transactions',
+
+    adminConfigTitle: 'Administration & Configuration',
+    saveChangesBtn: 'Save Changes',
+    resetLocalCacheTitle: 'Reset Local Cache',
+    resetLocalCacheSub: 'Clear local cache and re-pull fresh data from Google Sheets.',
+    reloadBtn: 'Reload Live',
+    clearCacheBtn: 'Clear Cache',
+    pullProjectDataBtn: 'Pull Projects',
+    createSheetTabBtn: 'Init Sheet Tab',
 
     statusApproved: 'Approved',
-    statusPendingSm: 'Site Mgr',
-    statusPendingPm: 'Project Mgr',
+    statusPendingSm: 'Site Manager',
+    statusPendingPm: 'Project Manager',
     statusRejected: 'Rejected',
 
     fairScanAutoBtn: 'Auto 4-Point',
@@ -690,7 +981,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     fairScanAutoPdf: 'Save PDF',
 
     // v3.11.0: User Management & Profile
-    userMgmtTitle: 'Users',
+    userMgmtTitle: 'User Management',
     userMgmtSub: 'Manage accounts & permissions',
     addUserBtn: 'Add User',
     editUserBtn: 'Edit',
@@ -769,6 +1060,26 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     umSearchPlaceholder: 'Search name or email...',
     umConfirmDeleteTitle: 'Delete user?',
     umConfirmDeleteMsg: 'User will be permanently removed.',
+    navManageUsers: 'Manage Users',
+    scanCamera: 'Scan Camera',
+    uploadGalleryReceipt: 'Upload Gallery',
+    chooseFile: 'Choose File',
+    appOnlineStatus: 'App Online',
+    appOfflineStatus: 'App Offline',
+    languageLabel: 'Language',
+    configureWebhook: 'Configure Webhook',
+    submitBtn: 'Submit Expense',
+    detailBtn: 'Details',
+    editAddReceiptBtn: 'Edit / + Receipt',
+    delete: 'Delete',
+    inspectVoucherReceiptBtn: 'Inspect Voucher & Receipt',
+    approveBothBtn: 'Direct Approve (Site Manager & Project Manager)',
+    approveFinalBtn: 'Final Approve (Project Manager)',
+    approveSmBtn: 'Approve Site Manager',
+    approvePmBtn: 'Approve Project Manager',
+    waitingSiteManager: 'Waiting Site Manager',
+    waitingProjectManager: 'Waiting Project Manager',
+    printPdfA5: 'Print / PDF A5',
   },
 
   zh: {
@@ -785,11 +1096,21 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     summaryInquirySub: '按部门及类别查看支出统计。',
     navSheetInspect: '表格同步',
     navSettings: '设置',
+    navCashOnHand: '部门备用金',
+    navSetupHeader: '表头与列设置',
     navMainGroup: '主菜单',
     navFinanceGroup: '财务',
     navSystemGroup: '系统',
     logout: '退出',
     welcomeBack: '欢迎',
+    appStatusOnline: '系统在线',
+    appStatusOffline: '系统离线',
+    hideSidebar: '隐藏侧边栏',
+    showSidebar: '显示侧边栏',
+    profileBtn: '资料',
+    guideBtn: '指南',
+    webhookConnected: 'Webhook 已连接',
+    webhookConfigure: '配置 Webhook',
 
     loginTitle: 'GATE 备用金',
     loginSubtitle: 'PT. GEOTEKINDO',
@@ -822,6 +1143,13 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     recentTxSub: '最近 10 笔',
     viewAll: '全部',
     projectSite: '项目',
+    activeProjectsCount: '个活跃项目',
+    consolidatedLabel: '汇总',
+    yourSiteBadge: '当前项目',
+    deptCashBannerTitle: '部门备用金',
+    deptCashBannerSub: '各部门备用金拨入与支出明细。',
+    openBtn: '打开',
+    noRecentTx: '暂无交易记录。',
 
     // Project Cash Balances
     projectBalancesTitle: '项目余额',
@@ -849,23 +1177,41 @@ export const TRANSLATIONS: Record<Language, Translations> = {
 
     formTitle: '新增支出',
     formSub: '',
+    step1Title: '项目、日期与金额',
+    step2Title: '费用类别与明细',
+    step3Title: '单据附件与税费选项',
     projectCode: '项目',
-    txDate: '日期',
+    txDate: '交易日期',
     category: '类别',
-    vendorName: '收款方',
-    description: '说明',
+    selectCategoryLabel: '选择费用类别 (1–9)',
+    vendorName: '收款方 / 商户',
+    vendorPlaceholder: '商户或收款人名称',
+    description: '支出说明',
+    descPlaceholder: '例如：购买发电机柴油...',
+    exampleLabel: '示例：',
+    quickAmountLabel: '快捷金额：',
     dept: '部门',
     pic: '责任人',
-    invoiceNo: '单据号',
-    amountIdr: '金额 (IDR)',
-    taxSection: '税费调整',
+    invoiceNo: '单据号 / 发票号 (选填)',
+    amountIdr: '支出金额 / 税前金额 (IDR)',
+    taxSection: '税费与转账手续费 (VAT / WHT / Bank Charge)',
     taxSectionSub: '',
     hasPpn: 'PPN',
     hasPph23: 'PPh 23',
     submitTxBtn: '提交',
-    receiptAttachment: '单据附件',
-    receiptAttachmentSub: '',
+    saveAndSubmitBtn: '保存并提交申请',
+    savingTxBusy: '正在保存...',
+    receiptAttachment: '单据 / 收据附件',
+    receiptAttachmentSub: '拍照扫描、从相册上传单据 (FairScan 四角矫正) 或选择文件',
     openFairScan: '扫描单据',
+    scanCameraBtn: '拍照扫描',
+    uploadGalleryBtn: '相册上传单据',
+    chooseFileBtn: '选择文件',
+    optionalLabel: '(选填)',
+    activeLabel: '已启用',
+    viewBtn: '查看',
+    deleteBtn: '删除',
+    resetBtn: '重置',
 
     txListTitle: '收支明细',
     txListSub: '',
@@ -874,6 +1220,10 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     filterPending: '待审',
     filterApproved: '已批',
     filterRejected: '驳回',
+    allDeptsFilter: '全部部门',
+    syncBtn: '同步',
+    syncingBtn: '同步中...',
+    sortByLabel: '排序：',
     colDate: '日期',
     colVoucher: '凭证号',
     colDescVendor: '摘要与收款方',
@@ -883,6 +1233,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     colActions: '操作',
     viewDetail: '详情',
     printA5: '打印 A5',
+    editBtn: '编辑 / 单据',
     bulkSelected: '已选',
     bulkTotal: '合计',
     bulkPrintVoucher: '打印 A5',
@@ -898,26 +1249,33 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     previewVoucherModal: '凭证预览 (A5)',
 
     approvalTitle: '审批列表',
-    approvalSub: '阶段 1 (SM) → 阶段 2 (PM)',
+    approvalSub: '阶段 1 (Site Manager) → 阶段 2 (Project Manager)',
     pendingCountLabel: '待审',
-    roleSiteManagerInfo: '现场经理 (阶段 1)',
-    roleProjectManagerInfo: '项目经理 (阶段 2)',
+    roleSiteManagerInfo: 'Site Manager (阶段 1)',
+    roleProjectManagerInfo: 'Project Manager (阶段 2)',
     stageAll: '全部',
-    stage1Sm: '阶段 1: SM',
-    stage2Pm: '阶段 2: PM',
+    stage1Sm: '阶段 1: Site Manager',
+    stage2Pm: '阶段 2: Project Manager',
     noPendingApprovals: '暂无待审项',
     noPendingApprovalsSub: '所有单据均已处理。',
-    approveBtnSm: '批准 (SM)',
-    approveBtnPm: '批准 (PM)',
+    approveBtnSm: '批准 (Site Manager)',
+    approveBtnPm: '批准 (Project Manager)',
+    approveDirectBothBtn: '直接批准 (Site Manager & Project Manager)',
+    approveFinalPmBtn: '最终批准 (Project Manager)',
     rejectBtn: '驳回',
     confirmRejectBtn: '确认驳回',
-    rejectReasonLabel: '原因：',
-    rejectReasonPlaceholder: '输入驳回原因...',
+    rejectReasonLabel: '驳回原因：',
+    rejectReasonPlaceholder: '输入修改意见或驳回原因...',
     bulkApproveAllBtn: '批准所选',
     bulkRejectAllBtn: '驳回所选',
-    bulkRejectModalTitle: '批量驳回',
+    bulkRejectModalTitle: '确认批量驳回',
     bulkRejectModalSub: '项将被驳回',
     bulkRejectReasonPlaceholder: '输入驳回原因...',
+    inspectVoucherNotaBtn: '查看凭证与单据',
+    editNotaBtn: '编辑 / + 单据',
+    notaAttached: '已附单据',
+    noNota: '无单据',
+    readOnlyMode: '只读模式',
 
     printViewTitle: '凭证打印',
     printViewSub: 'A5 模板 (FI-FIN-0213-04-RO)',
@@ -925,10 +1283,37 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     printBatchTitle: '已批凭证',
     printCountTimes: '已印',
     printedVoucherSuccess: '凭证已生成打印！',
+    waitingSmBadge: '待 Site Manager 审批',
+    waitingPmBadge: '待 Project Manager 审批',
+    noPrintVouchersTitle: '当前分类下暂无凭证',
+    noPrintVouchersSub: '请切换筛选条件或通过“登记支出”新增记录。',
+
+    filterReportTitle: '报表筛选与分析周期',
+    resetFilterBtn: '重置筛选',
+    selectProjectLabel: '选择项目：',
+    startDateLabel: '开始日期：',
+    endDateLabel: '结束日期：',
+    quickPresetLabel: '快捷周期：',
+    presetAllTime: '全部时间',
+    presetToday: '今天',
+    presetThisMonth: '本月',
+    presetLastMonth: '上月',
+    presetLast30Days: '近 30 天',
+    categoryBreakdownTitle: '按 9 项标准费用类别统计',
+    filteredTxBadge: '条筛选记录',
+
+    adminConfigTitle: '系统管理与配置',
+    saveChangesBtn: '保存更改',
+    resetLocalCacheTitle: '重置本地缓存',
+    resetLocalCacheSub: '清空浏览器本地缓存并重新从 Google Sheets 拉取数据。',
+    reloadBtn: '重新加载',
+    clearCacheBtn: '清除缓存',
+    pullProjectDataBtn: '拉取项目数据',
+    createSheetTabBtn: '初始化工作表',
 
     statusApproved: '已批',
-    statusPendingSm: '待审 SM',
-    statusPendingPm: '待审 PM',
+    statusPendingSm: 'Site Manager',
+    statusPendingPm: 'Project Manager',
     statusRejected: '驳回',
 
     fairScanAutoBtn: '智能四点',
@@ -942,7 +1327,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     fairScanAutoPdf: '保存 PDF',
 
     // v3.11.0: User Management & Profile
-    userMgmtTitle: '用户',
+    userMgmtTitle: '用户管理',
     userMgmtSub: '管理账户与权限',
     addUserBtn: '添加用户',
     editUserBtn: '编辑',
@@ -1021,6 +1406,26 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     umSearchPlaceholder: '搜索姓名或邮箱...',
     umConfirmDeleteTitle: '删除用户?',
     umConfirmDeleteMsg: '用户将被永久删除。',
+    navManageUsers: '用户管理',
+    scanCamera: '相机扫描',
+    uploadGalleryReceipt: '从相册上传',
+    chooseFile: '选择文件',
+    appOnlineStatus: '系统在线',
+    appOfflineStatus: '系统离线',
+    languageLabel: '语言',
+    configureWebhook: '配置 Webhook',
+    submitBtn: '提交报销',
+    detailBtn: '详情',
+    editAddReceiptBtn: '编辑 / + 票据',
+    delete: '删除',
+    inspectVoucherReceiptBtn: '核对凭证与票据',
+    approveBothBtn: '直接批准 (Site Manager & Project Manager)',
+    approveFinalBtn: '最终批准 (Project Manager)',
+    approveSmBtn: '批准 Site Manager',
+    approvePmBtn: '批准 Project Manager',
+    waitingSiteManager: '等待 Site Manager',
+    waitingProjectManager: '等待 Project Manager',
+    printPdfA5: '打印 / PDF A5',
   }
 };
 
@@ -1088,6 +1493,8 @@ export function useLanguage(): LanguageContextType {
   }
   return context;
 }
+
+export const useTranslation = useLanguage;
 
 interface LanguageSwitcherProps {
   className?: string;

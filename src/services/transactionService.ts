@@ -290,7 +290,31 @@ export function getTransactions(): Transaction[] {
       return [];
     }
     const parsed: Transaction[] = JSON.parse(raw);
-    return normalizeProjectMonthlyVouchers(parsed);
+    const repaired = parsed.map(t => {
+      const rec = parseCurrency(t.receivedIdr);
+      const paid = parseCurrency(t.paidIdr);
+      const catUpper = `${(t as any).category || ''} ${t.simplifiedCategory || ''} ${t.description || ''}`.toUpperCase();
+      const isTopUpHint =
+        t.type === 'TOPUP' ||
+        String(t.voucherNo || '').toUpperCase().includes('/IN/') ||
+        catUpper.includes('KAS MASUK') ||
+        catUpper.includes('DROPPING') ||
+        catUpper.includes('TOP UP') ||
+        catUpper.includes('TOP-UP') ||
+        catUpper.includes('PENGISIAN KAS');
+
+      if (rec > 0 && paid === 0 && t.flow !== 'IN') {
+        return { ...t, flow: 'IN' as const, receivedIdr: rec, paidIdr: 0 };
+      }
+      if (isTopUpHint && !String(t.txId || '').endsWith('_PPN') && !String(t.txId || '').endsWith('_BC')) {
+        const finalRec = rec > 0 ? rec : paid;
+        if (finalRec > 0) {
+          return { ...t, flow: 'IN' as const, receivedIdr: finalRec, paidIdr: 0 };
+        }
+      }
+      return { ...t, receivedIdr: rec, paidIdr: paid };
+    });
+    return normalizeProjectMonthlyVouchers(repaired);
   } catch (e) {
     return [];
   }
@@ -742,10 +766,10 @@ export function processApproval(
   if (action === 'approve') {
     if (newStatus === 'APPROVED') {
       msg = isAdmin
-        ? 'Disetujui langsung L1 & L2 oleh Administrator (APPROVED). Nomor voucher resmi diterbitkan.'
+        ? 'Disetujui langsung (Site Manager & Project Manager) oleh Administrator (APPROVED). Nomor voucher resmi diterbitkan.'
         : 'Disetujui penuh oleh Project Manager (APPROVED). Nomor voucher resmi diterbitkan.';
     } else {
-      msg = 'Disetujui oleh Site Manager & diteruskan ke antrian Project Manager.';
+      msg = 'Disetujui oleh Site Manager & diteruskan ke antrean Project Manager.';
     }
   } else {
     msg = newStatus === 'REJECT_SM'
@@ -1036,7 +1060,7 @@ export function mergeSheetWithLocalPending(sheetTxs: Transaction[]): Transaction
   const pendingLocal = local.filter(l => {
     if (l.txId && sheetTxIdSet.has(l.txId)) return false;
     if (l.voucherNo && sheetVoucherSet.has(l.voucherNo)) return false;
-    return l.syncStatus === 'pending_sync' || l.source === 'webapp';
+    return l.syncStatus === 'pending_sync';
   });
 
   // Combine and deduplicate strictly by txId

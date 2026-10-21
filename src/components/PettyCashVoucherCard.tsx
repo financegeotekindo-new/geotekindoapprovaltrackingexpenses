@@ -5,6 +5,7 @@ import { GEOTEKINDO_WARNA_LOGO_BASE64 } from '../constants/logoData';
 import { formatRupiah, formatVoucherDateEn } from '../utils/formatters';
 import { buildApprovalLogQrUrl, generateQrDataUrl } from '../utils/approvalLogHelper';
 import { getSettings } from '../services/transactionService';
+import { useTranslation } from '../utils/i18n';
 
 interface PettyCashVoucherCardProps {
   tx: Transaction;
@@ -21,6 +22,7 @@ export const PettyCashVoucherCard: React.FC<PettyCashVoucherCardProps> = ({
   onPrint,
   showToolbar = true
 }) => {
+  const { t, language } = useTranslation();
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
 
   useEffect(() => {
@@ -109,7 +111,7 @@ export const PettyCashVoucherCard: React.FC<PettyCashVoucherCardProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-2 border-b border-slate-200">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="px-2 py-0.5 rounded bg-teal-100 text-teal-800 font-bold text-[10px] uppercase tracking-wider">
-              1. Formulir Kas Kecil (A5)
+              {language === 'zh' ? '1. 备用金凭证单 (A5)' : language === 'en' ? '1. Petty Cash Voucher (A5)' : '1. Formulir Kas Kecil (A5)'}
             </span>
             <span className="text-xs font-mono font-bold text-slate-700">{tx.voucherNo || tx.txId}</span>
           </div>
@@ -119,10 +121,10 @@ export const PettyCashVoucherCard: React.FC<PettyCashVoucherCardProps> = ({
                 type="button"
                 onClick={onOpenApprovalLog}
                 className="px-3 py-1.5 bg-teal-50 hover:bg-teal-100 text-[#00204A] border border-teal-300 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition shadow-2xs"
-                title="Buka Metadata Log Persetujuan Digital"
+                title={language === 'zh' ? '查看数字审批日志' : language === 'en' ? 'Open Digital Approval Log' : 'Buka Metadata Log Persetujuan Digital'}
               >
                 <QrCode className="w-3.5 h-3.5 text-teal-700" />
-                <span>Log Metadata QR</span>
+                <span>{language === 'zh' ? '二维码审批日志' : language === 'en' ? 'QR Audit Log' : 'Log Metadata QR'}</span>
               </button>
             )}
             {onPrint && (
@@ -130,10 +132,10 @@ export const PettyCashVoucherCard: React.FC<PettyCashVoucherCardProps> = ({
                 type="button"
                 onClick={onPrint}
                 className="px-3.5 py-1.5 bg-[#0F9E8E] hover:bg-[#0C8678] text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-xs transition"
-                title="Cetak Formulir A5 (PDF)"
+                title={t.printPdfA5}
               >
                 <Printer className="w-3.5 h-3.5" />
-                <span>Cetak PDF A5</span>
+                <span>{t.printPdfA5}</span>
               </button>
             )}
           </div>

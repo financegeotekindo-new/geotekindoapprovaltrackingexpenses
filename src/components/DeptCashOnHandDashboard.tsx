@@ -87,7 +87,11 @@ function matchDepartment(txDept?: string, userDept?: string): boolean {
   const u = userDept.trim().toLowerCase();
   if (u === 'all' || u === '*' || u === 'semua' || u === 'semua departemen') return true;
   if (!txDept || !txDept.trim()) return false;
-  return txDept.trim().toLowerCase() === u;
+  const t = txDept.trim().toLowerCase();
+  if (t === u) return true;
+  const cleanT = t.replace(/[&/\\_-]/g, ' ').replace(/\s+/g, ' ').trim();
+  const cleanU = u.replace(/[&/\\_-]/g, ' ').replace(/\s+/g, ' ').trim();
+  return cleanT === cleanU;
 }
 
 export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = ({
@@ -220,8 +224,12 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
         setEntries(getSavedCashOnHandEntries());
       }
     };
-    const handleCustomUpdate = () => {
-      setEntries(getSavedCashOnHandEntries());
+    const handleCustomUpdate = (e: any) => {
+      if (e?.detail && Array.isArray(e.detail)) {
+        setEntries(e.detail);
+      } else {
+        setEntries(getSavedCashOnHandEntries());
+      }
     };
 
     window.addEventListener('storage', handleStorageChange);
@@ -232,7 +240,7 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
       window.removeEventListener('storage', handleStorageChange);
       window.removeEventListener('gate_cash_on_hand_updated', handleCustomUpdate);
     };
-  }, [sheetId, webhookUrl]);
+  }, [sheetId, webhookUrl, currentUser?.email, currentUser?.department]);
 
   const handleRefreshFromSheet = async () => {
     setIsLoading(true);
@@ -382,7 +390,7 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
   }, [visibleEntries, selectedDeptFilter, searchQuery]);
 
   return (
-    <div className="space-y-5 animate-fadeIn max-w-7xl mx-auto">
+    <div className="space-y-5 animate-fadeIn w-full">
       {/* 1. Header Toolbar */}
       <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>

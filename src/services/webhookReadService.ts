@@ -20,19 +20,27 @@ export interface WebhookReadResponse {
 }
 
 import { CANDIDATE_WEBHOOK_URLS } from '../config/webhookConfig';
-import { saveWebhookUrl } from './autoSyncService';
+import { saveWebhookUrl, getActorEmail } from './autoSyncService';
 
 /** Generic webhook POST helper for read actions. */
 async function callWebhookRead(action: string, extra: Record<string, any> = {}): Promise<any | null> {
   const { url, authKey } = getWebhookEndpoint();
   if (!url || !authKey) return null;
+  const actorEmail = getActorEmail() || 'finance.geotekindo@gmail.com';
 
   const tryCall = async (targetUrl: string): Promise<any | null> => {
     try {
       const res = await fetch(targetUrl, {
         method: 'POST',
+        cache: 'no-store',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action, authKey, ...extra }),
+        body: JSON.stringify({
+          action,
+          authKey,
+          actorEmail,
+          _ts: Date.now(),
+          ...extra
+        }),
       });
       if (!res.ok) return null;
       const json = await res.json();

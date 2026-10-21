@@ -571,8 +571,9 @@ export async function inspectSheetsHeaderSetup(
       try {
         const res = await fetch(url, {
           method: 'POST',
+          cache: 'no-store',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({ action: 'read_sheet', sheetName, authKey })
+          body: JSON.stringify({ action: 'read_sheet', sheetName, authKey, _ts: Date.now() })
         });
         if (!res.ok) {
           throw new Error(`Webhook error (${res.status})`);
@@ -649,6 +650,7 @@ export async function inspectSheetsHeaderSetup(
   let metaRes: Response;
   try {
     metaRes = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${ssId}?fields=sheets.properties`, {
+      cache: 'no-store',
       headers: { Authorization: `Bearer ${token}` }
     });
   } catch (netErr: any) {
@@ -733,7 +735,7 @@ export async function inspectSheetsHeaderSetup(
     // Fetch range A1:ZZ500
     const valuesRes = await fetch(
       `https://sheets.googleapis.com/v4/spreadsheets/${ssId}/values/'${encodeURIComponent(title)}'!A1:ZZ500`,
-      { headers: { Authorization: `Bearer ${token}` } }
+      { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } }
     );
 
     let rows: string[][] = [];

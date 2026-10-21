@@ -1,8 +1,10 @@
-import { CONTAINER_SPREADSHEET_ID } from './sheetInspector';
+import { CONTAINER_SPREADSHEET_ID, fetchSheetRowsViaGviz } from './sheetInspector';
 import { getWebhookUrl, getWebhookAuthKey, getActorEmail } from './autoSyncService';
 // v3.14.4 (MUST-3): cash-on-hand writes are money actions — the server now
 // requires a valid session token on every write request.
 import { getSessionTokenForWebhook } from './sessionService';
+import { fetchSheetViaWebhook } from './webhookReadService';
+import { parseCurrency, formatToYmd } from '../utils/formatters';
 import { Transaction } from '../types';
 
 export interface CashOnHandEntry {
@@ -70,8 +72,14 @@ export function getSavedCashOnHandEntries(): CashOnHandEntry[] {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
-        // Purge any legacy dummy sample data (e.g. COH-2026-001 s/d 005)
-        const realEntries = parsed.filter(item => !String(item.id || '').startsWith('COH-2026-00'));
+        // Purge any legacy dummy sample data (e.g. COH-2026-001 s/d 005) and normalize numeric values
+        const realEntries = parsed
+          .filter(item => !String(item.id || '').startsWith('COH-2026-00'))
+          .map(item => ({
+            ...item,
+            transfer: parseCurrency(item.transfer),
+            expense: parseCurrency(item.expense)
+          }));
         return realEntries;
       }
     }
@@ -140,19 +148,35 @@ export function calculateDepartmentOverview(
     //    v3.11.2: strict match only — no compound splitting, no fuzzy grouping.
     //    "PROJECT DIRECTOR / DRIVER" stays as-is, "PROJECT DIRECTOR DRIVER" stays as-is.
     const deptEntries = entries.filter(e => normalizeDepartmentName(e.department) === dept);
-    const deptTransfer = deptEntries.reduce((sum, e) => sum + (Number(e.transfer) || 0), 0);
-    const deptDirectExpense = deptEntries.reduce((sum, e) => sum + (Number(e.expense) || 0), 0);
+    const deptSheetTransfer = deptEntries.reduce((sum, e) => sum + (parseCurrency(e.transfer) || 0), 0);
+    const deptDirectExpense = deptEntries.reduce((sum, e) => sum + (parseCurrency(e.expense) || 0), 0);
+
+    // 1b. Also check direct 'IN' inflows in sheet 'db' for this department (excluding WHT child rows)
+    const deptInflowTxs = transactions.filter(t => {
+      if (t.status === 'DELETED') return false;
+      if (String(t.txId || '').endsWith('_WHT')) return false;
+      if (t.flow !== 'IN' && !(parseCurrency(t.receivedIdr) > 0 && parseCurrency(t.paidIdr) === 0)) return false;
+      const norm = normalizeDepartmentName(String((t.dept || (t as any).department || (t as any).DEPT) || ''));
+      return norm === dept;
+    });
+    const deptDbInflow = deptInflowTxs.reduce(
+      (sum, t) => sum + (parseCurrency(t.receivedIdr) || parseCurrency(t.paidIdr) || 0),
+      0
+    );
+
+    const deptTransfer = deptSheetTransfer > 0 ? deptSheetTransfer : deptDbInflow;
 
     // 2. Petty cash expenses in sheet 'db' for this department (strict match)
     const deptTxs = transactions.filter(t => {
       if (t.status === 'DELETED') return false;
-      if (t.flow !== 'OUT' && !(Number(t.paidIdr) > 0)) return false;
+      if (t.flow === 'IN' || (parseCurrency(t.receivedIdr) > 0 && parseCurrency(t.paidIdr) === 0)) return false;
+      if (t.flow !== 'OUT' && !(parseCurrency(t.paidIdr) > 0)) return false;
       const norm = normalizeDepartmentName(String((t.dept || (t as any).department || (t as any).DEPT) || ''));
       return norm === dept;
     });
 
     const deptPettyCashExpense = deptTxs.reduce(
-      (sum, t) => sum + (Number(t.paidIdr) || 0),
+      (sum, t) => sum + (parseCurrency(t.paidIdr) || 0),
       0
     );
 
@@ -160,7 +184,7 @@ export function calculateDepartmentOverview(
     const cashOnHand = deptTransfer - totalUsed;
     const utilization = deptTransfer > 0 ? Math.min(100, Math.round((totalUsed / deptTransfer) * 100)) : totalUsed > 0 ? 100 : 0;
 
-    const hasCashOnHandRecord = deptsInCashOnHand.has(dept);
+    const hasCashOnHandRecord = deptsInCashOnHand.has(dept) || deptDbInflow > 0;
     const isSafetyNetFromDb = !hasCashOnHandRecord && deptsInDb.has(dept);
 
     let status: 'HEALTHY' | 'LOW' | 'CRITICAL' = 'HEALTHY';
@@ -300,60 +324,224 @@ export async function initializeCashOnHandSheet(
 }
 
 /**
- * Fetches all rows from the 'CashOnHand' sheet tab.
+ * Parses raw 2D sheet rows from the 'CashOnHand' tab using client-side parseCurrency
+ * so US comma thousands ("10,000,000"), Indonesian dot+decimal ("10.000.000,00"),
+ * and flexible Uang Masuk / Transfer column headers are always parsed accurately.
+ */
+export function parseRawCashOnHandRows(rawRows: any[][]): CashOnHandEntry[] {
+  if (!Array.isArray(rawRows) || rawRows.length < 2) return [];
+
+  const normKey = (s: any) =>
+    String(s || '')
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+
+  // Locate header row within the first 5 rows
+  let headerRowIdx = 0;
+  for (let r = 0; r < Math.min(rawRows.length, 5); r++) {
+    const rowKeys = (rawRows[r] || []).map(normKey);
+    if (
+      rowKeys.some(k =>
+        [
+          'SOURCE', 'SUMBER', 'DEPARTMENT', 'DEPARTEMEN', 'DEPT',
+          'TRANSFER', 'UANG_MASUK', 'KAS_MASUK', 'DANA_MASUK', 'DROP_DANA', 'INFLOW'
+        ].includes(k)
+      )
+    ) {
+      headerRowIdx = r;
+      break;
+    }
+  }
+
+  const headers = (rawRows[headerRowIdx] || []).map(normKey);
+  const findCol = (candidates: string[], fallback = -1): number => {
+    const normCandidates = candidates.map(normKey);
+    for (const c of normCandidates) {
+      const idx = headers.indexOf(c);
+      if (idx !== -1) return idx;
+    }
+    for (let i = 0; i < headers.length; i++) {
+      const h = headers[i];
+      if (!h) continue;
+      if (normCandidates.some(c => c.length >= 4 && h.includes(c))) return i;
+    }
+    return fallback;
+  };
+
+  const srcIdx = findCol(['SOURCE', 'SUMBER', 'SUMBER_DANA', 'PROYEK', 'PROJECT', 'DARI'], 0);
+  const deptIdx = findCol(['DEPARTMENT', 'DEPARTEMEN', 'DEPT', 'DIVISI', 'BAGIAN'], 1);
+  const trfIdx = findCol([
+    'TRANSFER', 'NOMINAL_TRANSFER', 'UANG_MASUK', 'KAS_MASUK', 'DANA_MASUK',
+    'DROP_DANA', 'DROPPING', 'TOP_UP', 'TOPUP', 'INFLOW', 'TERIMA',
+    'PENERIMAAN', 'RECEIVED', 'RECEIVED_IDR', 'DEBIT', 'DEBET', 'NOMINAL', 'JUMLAH', 'AMOUNT'
+  ], 2);
+  const expIdx = findCol(['EXPENSE', 'PENGELUARAN', 'OUTFLOW', 'PEMAKAIAN', 'KELUAR', 'KAS_KELUAR', 'PAID', 'PAID_IDR', 'KREDIT'], 3);
+  const dateIdx = findCol(['DATE', 'TANGGAL', 'TGL', 'TX_DATE'], 4);
+  const monthIdx = findCol(['MONTH', 'BULAN'], 5);
+  const yearIdx = findCol(['YEAR', 'TAHUN'], 6);
+  const detailIdx = findCol(['DETAIL', 'URAIAN', 'KETERANGAN', 'DESCRIPTION', 'CATATAN'], 7);
+  const picIdx = findCol(['PIC', 'PENANGGUNG_JAWAB', 'NAMA', 'PENERIMA'], 8);
+  const orderIdx = findCol(['NO_ORDER', 'ORDER', 'REFERENSI', 'REF', 'NO_REF', 'VOUCHER_NO'], 9);
+
+  const parsed: CashOnHandEntry[] = [];
+  for (let r = headerRowIdx + 1; r < rawRows.length; r++) {
+    const row = rawRows[r];
+    if (!row || !Array.isArray(row)) continue;
+
+    const dept = deptIdx >= 0 ? String(row[deptIdx] || '').trim() : '';
+    const trf = trfIdx >= 0 ? parseCurrency(row[trfIdx]) : 0;
+    const exp = expIdx >= 0 ? parseCurrency(row[expIdx]) : 0;
+    const src = srcIdx >= 0 ? String(row[srcIdx] || '').trim() : '';
+    const detail = detailIdx >= 0 ? String(row[detailIdx] || '').trim() : '';
+
+    if (!dept && trf === 0 && exp === 0) continue;
+    // Skip summary/total rows
+    if (dept.toUpperCase() === 'TOTAL' || src.toUpperCase() === 'TOTAL') continue;
+
+    const rawDate = dateIdx >= 0 ? String(row[dateIdx] || '').trim() : '';
+    const dateStr = formatToYmd(rawDate) || rawDate || new Date().toISOString().slice(0, 10);
+    const monthStr = monthIdx >= 0 && row[monthIdx] ? String(row[monthIdx]).trim() : '';
+    const yearNum = yearIdx >= 0 && row[yearIdx] ? parseInt(String(row[yearIdx]), 10) || new Date().getFullYear() : new Date().getFullYear();
+    const picStr = picIdx >= 0 ? String(row[picIdx] || '').trim() : '';
+    const noOrderStr = orderIdx >= 0 ? String(row[orderIdx] || '').trim() : '';
+
+    parsed.push({
+      id: noOrderStr || `SHEET-COH-${r}`,
+      source: src || 'Proyek 26IN04',
+      department: dept || 'UMUM',
+      transfer: trf,
+      expense: exp,
+      date: dateStr,
+      month: monthStr,
+      year: yearNum,
+      detail,
+      pic: picStr,
+      noOrder: noOrderStr || `COH-ROW-${r}`,
+      sourceType: 'spreadsheet'
+    });
+  }
+
+  return parsed;
+}
+
+/**
+ * Fetches all rows from the 'CashOnHand' sheet tab with zero cache staleness.
+ * Combines raw sheet row parsing (via parseCurrency) with get_cash_on_hand webhook action
+ * so Uang Masuk (transfer) is always accurately read immediately upon user login.
  */
 export async function fetchCashOnHandFromSheet(
   customSpreadsheetId?: string
 ): Promise<{ success: boolean; entries: CashOnHandEntry[]; message: string }> {
   const ssId = customSpreadsheetId || CONTAINER_SPREADSHEET_ID;
-
-  // v3.14.2: Webhook is the ONLY read path (direct Sheets API OAuth read removed).
-  // Row parsing (header synonyms, IDR thousands separators, date formatting) now
-  // happens server-side in webhook.gs (action get_cash_on_hand / read_cash_on_hand).
   const webhookUrl = getWebhookUrl();
-  if (!webhookUrl) {
+
+  let webhookEntries: CashOnHandEntry[] = [];
+  let rawParsedEntries: CashOnHandEntry[] = [];
+  let anySuccess = false;
+
+  // Path 1: Read raw 2D rows via Webhook 'read_sheet' and parse with client-side parseCurrency
+  // (Immune to Apps Script getDisplayValues() comma/decimal parseFloat truncation!)
+  if (webhookUrl) {
+    try {
+      const sheetData = await fetchSheetViaWebhook(CASH_ON_HAND_SHEET_NAME);
+      if (sheetData && (sheetData.headers.length > 0 || sheetData.rows.length > 0)) {
+        const combinedRows = sheetData.headers.length > 0 ? [sheetData.headers, ...sheetData.rows] : sheetData.rows;
+        rawParsedEntries = parseRawCashOnHandRows(combinedRows);
+        if (rawParsedEntries.length > 0) {
+          anySuccess = true;
+        }
+      }
+    } catch (rawErr) {
+      console.warn('Webhook read_sheet CashOnHand notice:', rawErr);
+    }
+  }
+
+  // Path 2: Call dedicated 'get_cash_on_hand' webhook action with cache: 'no-store'
+  if (webhookUrl) {
+    try {
+      const res = await fetch(webhookUrl, {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'get_cash_on_hand',
+          authKey: getWebhookAuthKey(),
+          actorEmail: getActorEmail(),
+          spreadsheetId: ssId,
+          sheetName: CASH_ON_HAND_SHEET_NAME,
+          _ts: Date.now()
+        })
+      });
+      const data = await res.json().catch(() => null);
+      if (data && data.success && Array.isArray(data.entries)) {
+        webhookEntries = data.entries.map((e: any, idx: number) => ({
+          ...e,
+          id: e.id || e.noOrder || `SHEET-COH-${idx + 1}`,
+          source: String(e.source || e.SOURCE || 'Proyek 26IN04').trim(),
+          department: String(e.department || e.DEPARTMENT || 'UMUM').trim(),
+          transfer: parseCurrency(e.transfer ?? e.TRANSFER ?? e.uangMasuk ?? 0),
+          expense: parseCurrency(e.expense ?? e.EXPENSE ?? 0),
+          date: formatToYmd(e.date || e.Date) || String(e.date || '').trim(),
+          month: String(e.month || e.MONTH || '').trim(),
+          year: Number(e.year || e.Year) || new Date().getFullYear(),
+          detail: String(e.detail || e.DETAIL || '').trim(),
+          pic: String(e.pic || e.PIC || '').trim(),
+          noOrder: String(e.noOrder || e.NO_ORDER || `COH-ROW-${idx + 1}`).trim(),
+          sourceType: 'spreadsheet'
+        }));
+        anySuccess = true;
+      }
+    } catch (e: any) {
+      console.warn('Webhook get_cash_on_hand notice:', e);
+    }
+  }
+
+  // Path 3: If both webhook paths yielded 0 transfer total or failed, try Gviz raw row reader
+  const rawTotalTransfer = rawParsedEntries.reduce((s, e) => s + (Number(e.transfer) || 0), 0);
+  const whTotalTransfer = webhookEntries.reduce((s, e) => s + (Number(e.transfer) || 0), 0);
+
+  if (rawTotalTransfer === 0 && whTotalTransfer === 0) {
+    try {
+      const gvizRows = await fetchSheetRowsViaGviz(ssId, CASH_ON_HAND_SHEET_NAME);
+      const gvizEntries = parseRawCashOnHandRows(gvizRows);
+      if (gvizEntries.length > 0) {
+        rawParsedEntries = gvizEntries;
+        anySuccess = true;
+      }
+    } catch {}
+  }
+
+  // Choose the most complete entry set (prefer rawParsedEntries when its total transfer >= webhookEntries,
+  // because old webhook.gs parseIdrNumber truncated "10,000,000" to 10)
+  const finalRawTrf = rawParsedEntries.reduce((s, e) => s + (Number(e.transfer) || 0), 0);
+  const finalWhTrf = webhookEntries.reduce((s, e) => s + (Number(e.transfer) || 0), 0);
+
+  const chosenEntries =
+    finalRawTrf > finalWhTrf
+      ? rawParsedEntries
+      : webhookEntries.length > 0
+      ? webhookEntries
+      : rawParsedEntries;
+
+  if (anySuccess) {
+    saveCashOnHandEntries(chosenEntries);
+    try {
+      window.dispatchEvent(new CustomEvent('gate_cash_on_hand_updated', { detail: chosenEntries }));
+    } catch {}
     return {
-      success: false,
-      entries: getSavedCashOnHandEntries(),
-      message: 'Koneksi Webhook belum tersedia. Menggunakan data tersimpan lokal.'
+      success: true,
+      entries: chosenEntries,
+      message: `Berhasil memuat ${chosenEntries.length} baris Cash on Hand dari Google Sheet.`
     };
   }
 
-  try {
-    const res = await fetch(webhookUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({
-        action: 'get_cash_on_hand',
-        authKey: getWebhookAuthKey(),
-        spreadsheetId: ssId,
-        sheetName: CASH_ON_HAND_SHEET_NAME
-      })
-    });
-    const data = await res.json().catch(() => null);
-    if (data && data.success && Array.isArray(data.entries)) {
-      saveCashOnHandEntries(data.entries);
-      return {
-        success: true,
-        entries: data.entries,
-        message: `Berhasil memuat ${data.entries.length} baris Cash on Hand via Webhook.`
-      };
-    }
-    // v3.14.2: webhook-style error, degrade gracefully to local cache.
-    const errText = data && data.error ? String(data.error) : `HTTP ${res.status}`;
-    return {
-      success: false,
-      entries: getSavedCashOnHandEntries(),
-      message: `Tidak dapat terhubung ke server: ${errText}. Menggunakan data tersimpan lokal.`
-    };
-  } catch (e: any) {
-    console.warn('Webhook fetch_cash_on_hand notice:', e);
-    return {
-      success: false,
-      entries: getSavedCashOnHandEntries(),
-      message: 'Tidak dapat terhubung ke server, coba lagi. Menggunakan data tersimpan lokal.'
-    };
-  }
+  return {
+    success: false,
+    entries: getSavedCashOnHandEntries(),
+    message: 'Tidak dapat terhubung ke server, menggunakan data tersimpan lokal.'
+  };
 }
 
 /**

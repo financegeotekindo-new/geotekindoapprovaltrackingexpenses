@@ -18,7 +18,8 @@ import {
   ExternalLink,
   RefreshCw,
   Trash2,
-  Eye
+  Eye,
+  Image as ImageIcon
 } from 'lucide-react';
 import { Transaction } from '../types';
 import { CATEGORIES } from '../services/coaEngine';
@@ -60,6 +61,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
   const [isSaving, setIsSaving] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
+  const galleryInputRef = useRef<HTMLInputElement>(null);
 
   // Mother transaction nominal in db tab is ALWAYS the DPP (Dasar Pengenaan Pajak)!
   // For OUT transactions, tx.paidIdr represents DPP. For IN transactions, tx.receivedIdr.
@@ -266,8 +268,8 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                 </div>
               )}
 
-              {/* Action Buttons: Scan Kamera (Direct Camera App), Pilih File (Direct File Manager), Link Drive */}
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {/* Action Buttons: Scan Kamera (Direct Camera App), Upload Nota Galeri (Gallery -> FairScan Deskew), Pilih File (Direct File Manager), Link Drive */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 <input
                   ref={cameraInputRef}
                   type="file"
@@ -286,6 +288,22 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                 </button>
 
                 <input
+                  ref={galleryInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={handleCameraCapture}
+                />
+                <button
+                  type="button"
+                  onClick={() => galleryInputRef.current?.click()}
+                  className="px-3 py-2.5 rounded-xl bg-[#0F9E8E] hover:bg-[#0C8678] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition shadow-2xs"
+                >
+                  <ImageIcon className="w-3.5 h-3.5 text-white flex-shrink-0" />
+                  <span>Upload Nota Galeri</span>
+                </button>
+
+                <input
                   ref={fileInputRef}
                   type="file"
                   multiple
@@ -296,16 +314,16 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="px-3 py-2.5 rounded-xl bg-[#0F9E8E] hover:bg-[#0C8678] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition shadow-2xs"
+                  className="px-3 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition shadow-2xs"
                 >
-                  <Paperclip className="w-3.5 h-3.5 flex-shrink-0" />
+                  <Paperclip className="w-3.5 h-3.5 text-slate-500 flex-shrink-0" />
                   <span>Pilih File</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setShowDriveLinkInput(prev => !prev)}
-                  className="col-span-2 sm:col-span-1 px-3 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition"
+                  className="px-3 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition"
                 >
                   <ExternalLink className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
                   <span>{showDriveLinkInput ? 'Tutup Link' : 'Link Google Drive'}</span>

@@ -360,7 +360,7 @@ export const UserManagementDashboard: React.FC<UserManagementDashboardProps> = (
         return (
           <span className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-blue-100 text-blue-900 border border-blue-200 flex items-center gap-1">
             <CheckCircle className="w-3 h-3 text-blue-700" />
-            <span>Site Manager (L1)</span>
+            <span>Site Manager</span>
           </span>
         );
       case 'PROJECT_MANAGER':
@@ -368,7 +368,7 @@ export const UserManagementDashboard: React.FC<UserManagementDashboardProps> = (
         return (
           <span className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-emerald-100 text-emerald-900 border border-emerald-200 flex items-center gap-1">
             <CheckCircle className="w-3 h-3 text-emerald-700" />
-            <span>Project Manager (L2)</span>
+            <span>Project Manager</span>
           </span>
         );
       case 'OPERATOR':
@@ -416,7 +416,7 @@ export const UserManagementDashboard: React.FC<UserManagementDashboardProps> = (
     : (selfUsers.length > 0 ? selfUsers : [currentUser]);
 
   return (
-    <div className="max-w-6xl mx-auto space-y-5">
+    <div className="w-full space-y-5">
       {/* Header Banner */}
       <div className="bg-gradient-to-r from-[#00204A] via-[#002B7F] to-[#00204A] text-white p-5 rounded-2xl shadow-md border border-slate-700/30 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="space-y-1">
@@ -894,8 +894,8 @@ export const UserManagementDashboard: React.FC<UserManagementDashboardProps> = (
                     <option value="VIEWER">VIEWER (Demo Showcase)</option>
                     <option value="OPERATOR">OPERATOR (Lihat Semua Dept & Cetak, Tanpa Approval)</option>
                     <option value="MAKER">MAKER (Pembuat Pengajuan)</option>
-                    <option value="SITE_MANAGER">SITE_MANAGER (Approval L1)</option>
-                    <option value="PROJECT_MANAGER">PROJECT_MANAGER (Approval L2)</option>
+                    <option value="SITE_MANAGER">Site Manager (Persetujuan Tahap 1)</option>
+                    <option value="PROJECT_MANAGER">Project Manager (Persetujuan Tahap 2)</option>
                     <option value="ADMIN">ADMIN (Super Admin)</option>
                   </select>
                 </div>
