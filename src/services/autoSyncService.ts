@@ -18,7 +18,7 @@ export interface AutoSyncStatus {
   lastError: string | null;
 }
 
-import { CANONICAL_WEBHOOK_URL, CANONICAL_WEBHOOK_SECRET, getResolvedWebhookEndpoint } from '../config/webhookConfig';
+import { CANONICAL_WEBHOOK_URL, CANONICAL_WEBHOOK_SECRET, getResolvedWebhookEndpoint, assertCanonicalWebhookUrl } from '../config/webhookConfig';
 
 const SYNC_META_KEY = 'gate_auto_sync_metadata_v1';
 const WEBHOOK_URL_KEY = 'gate_shared_drive_webhook_v1';
@@ -58,7 +58,10 @@ export function getActorEmail(): string {
 }
 
 export function getWebhookUrl(): string {
-  return CANONICAL_WEBHOOK_URL;
+  // v3.15.10 hardening (item 3): every consumer funnels through here, so the
+  // canonical-prefix assertion at this single choke point guards ALL webhook
+  // fetches app-wide against any stale / foreign URL regression.
+  return assertCanonicalWebhookUrl(CANONICAL_WEBHOOK_URL);
 }
 
 export function saveWebhookUrl(_url?: string) {
@@ -316,6 +319,9 @@ export async function fetchTransactionsViaWebhook(
   if (!url) {
     return { success: false, transactions: [], count: 0, message: 'URL Webhook belum dikonfigurasi.' };
   }
+  // v3.15.10 hardening (item 3): assert immediately before fetch — this is the
+  // only call site that may receive a URL from outside getWebhookUrl().
+  assertCanonicalWebhookUrl(url);
 
   // 1. Try GET request first
   try {

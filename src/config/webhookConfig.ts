@@ -31,6 +31,21 @@ export function sanitizeWebhookUrl(_raw?: string | null): string {
   return PRODUCTION_CANONICAL_URL;
 }
 
+/**
+ * v3.15.10 hardening (item 3): runtime canonical-prefix assertion.
+ * Call immediately before any webhook fetch. If any code path ever resurrects
+ * a stale / foreign webhook URL (regression, stale cache, bad override), this
+ * throws fail-loud instead of silently calling the wrong endpoint.
+ * Returns the URL unchanged when it is canonical.
+ */
+export function assertCanonicalWebhookUrl(url: string): string {
+  const clean = (url || '').trim();
+  if (clean.indexOf(PRODUCTION_CANONICAL_URL) !== 0) {
+    throw new Error('[GATE] URL Webhook non-kanonik diblokir demi keamanan: ' + clean.slice(0, 60) + '...');
+  }
+  return clean;
+}
+
 export function sanitizeWebhookSecret(raw?: string | null): string {
   const clean = (raw || '').trim();
   if (!clean || clean === 'GATE_SECURITY_KEY_2026') {

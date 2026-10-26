@@ -14,6 +14,17 @@
           }
         }).catch(function() {});
       }
+      // v3.15.10 hardening (item 1): clear ALL Cache API storage too, so no
+      // stale service-worker-cached response survives a redeploy.
+      try {
+        if ('caches' in window) {
+          window.caches.keys().then(function(names) {
+            for (var i = 0; i < names.length; i++) {
+              window.caches.delete(names[i]);
+            }
+          }).catch(function() {});
+        }
+      } catch (e) {}
       // Single source of truth enforcement: purge any stale local webhook overrides
       try {
         localStorage.removeItem('gate_shared_drive_webhook_v1');

@@ -1,7 +1,7 @@
 /**
  * GATE APP - CENTRALIZED GOOGLE WORKSPACE BRIDGE (Webhook.gs)
  * PT. GEOTEKINDO - PETTY CASH SYSTEM
- * VERSION: v3.15.5
+ * VERSION: v3.15.10
  * 
  * =========================================================================
  * DAFTAR PERBAIKAN 10 BUG UTAMA, TAB CASHONHAND & FITUR IDEMPOTENCY WAJIB:
@@ -239,9 +239,9 @@ function getActorRole(ss, email) {
   return '';
 }
 
-var RBAC_READ_ACTIONS = ['get_headers', 'get_transactions', 'read_transactions', 'read', 'list', 'get_cash_on_hand', 'read_cash_on_hand', 'read_users', 'read_sheet'];
+var RBAC_READ_ACTIONS = ['get_headers', 'get_transactions', 'read_transactions', 'read', 'list', 'get_cash_on_hand', 'read_cash_on_hand', 'read_users', 'read_sheet', 'inspect_header_setup'];
 var RBAC_CREATE_ACTIONS = ['upload_attachment', 'append_transaction', 'batch_append'];
-var RBAC_ADMIN_ACTIONS = ['delete_transaction', 'init_cash_on_hand', 'add_cash_on_hand', 'migrate_passwords', 'reset_all_passwords', 'revoke_user_session', 'update_user'];
+var RBAC_ADMIN_ACTIONS = ['delete_transaction', 'init_cash_on_hand', 'add_cash_on_hand', 'migrate_passwords', 'reset_all_passwords', 'revoke_user_session', 'update_user', 'apply_header_format'];
 
 function checkRbac(action, role, data) {
   // Login & baca: sudah digerbang authKey/rate-limit sendiri; semua user internal boleh.
@@ -410,6 +410,810 @@ function getMaxNoUrut(sheet, noUrutIdx, lastRow) {
 // Normalisasi string untuk pencocokan header & kunci idempotensi
 function cleanKey(str) {
   return String(str || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+// =========================================================================
+// v3.15.10 — HEADER & COLUMN FORMAT STANDARDIZATION (inspect + apply)
+// Definisi standar disalin SATU-PER-SATU dari
+// src/services/headerFormatService.ts (DB_STANDARD_FIELDS /
+// USERS_STANDARD_FIELDS) agar hasil matching server identik dengan frontend.
+// Jaminan keamanan data:
+//   1. HANYA baris 1 (header) dan format kolom yang ditulis — nilai baris 2+
+//      TIDAK pernah disentuh.
+//   2. Posisi kolom existing dipertahankan (mis. PIC di kolom M tetap di M).
+//   3. Kolom kustom dipertahankan utuh (judul & posisi).
+//   4. Kolom standar yang hilang diisi ke slot kosong, bila tidak ada baru
+//      ditambahkan di ujung kanan.
+//   5. Idempotent: dijalankan berulang kali hasilnya tetap sama.
+// =========================================================================
+
+var HF_DB_STANDARD_FIELDS = [
+  {
+    key: 'DATE',
+    standardTitle: 'DATE',
+    aliases: ['DATE', 'TX_DATE', 'TANGGAL', 'TGL', 'DATE_TX'],
+    formatType: 'DATE',
+    numberFormatPattern: 'dd/mm/yyyy',
+    description: 'Tanggal transaksi (Format DD/MM/YYYY, contoh: 06/09/2026)',
+    isRequired: true
+  },
+  {
+    key: 'FROM_TO',
+    standardTitle: 'FROM_TO',
+    aliases: ['FROM_TO', 'FROM/TO', 'FROM_TO_VENDOR', 'VENDOR', 'TO', 'DIBAYAR_KEPADA', 'PENERIMA', 'TOKO', 'REKANAN'],
+    formatType: 'TEXT',
+    description: 'Toko / Rekanan / Vendor / Pihak penerima',
+    isRequired: true
+  },
+  {
+    key: 'COST_CODE',
+    standardTitle: 'COST_CODE',
+    aliases: ['COST_CODE', 'KODE_AKUN', 'COA', 'AKUN', 'KODE_COA', 'COSTCODE'],
+    formatType: 'TEXT',
+    description: 'Kode akun COA Geotekindo (misal: 101, 102, dst.)',
+    isRequired: true
+  },
+  {
+    key: 'DESCRIPTION',
+    standardTitle: 'DESCRIPTION',
+    aliases: ['DESCRIPTION', 'URAIAN', 'KETERANGAN', 'DESC', 'KEPERLUAN', 'RINCIAN'],
+    formatType: 'TEXT',
+    description: 'Rincian / Uraian keperluan pengeluaran',
+    isRequired: true
+  },
+  {
+    key: 'RECEIVED_IDR',
+    standardTitle: 'RECEIVED_IDR',
+    aliases: ['RECEIVED_IDR', 'RECEIVED', 'MASUK', 'KAS_MASUK', 'PENERIMAAN', 'DEBET', 'DEBIT', 'TOPUP', 'TOP_UP'],
+    formatType: 'NUMBER',
+    numberFormatPattern: '#,##0',
+    description: 'Nominal kas masuk / dropping / top-up (IDR)',
+    isRequired: false
+  },
+  {
+    key: 'PAID_IDR',
+    standardTitle: 'PAID_IDR',
+    aliases: ['PAID_IDR', 'PAID', 'KELUAR', 'KAS_KELUAR', 'PENGELUARAN', 'KREDIT', 'NOMINAL', 'JUMLAH', 'AMOUNT', 'BIAYA'],
+    formatType: 'NUMBER',
+    numberFormatPattern: '#,##0',
+    description: 'Nominal kas keluar / nota belanja (IDR)',
+    isRequired: true
+  },
+  {
+    key: 'BALANCE',
+    standardTitle: 'BALANCE',
+    aliases: ['BALANCE', 'SALDO', 'SISA_SALDO', 'SISA', 'SALDO_AKHIR'],
+    formatType: 'NUMBER',
+    numberFormatPattern: '#,##0',
+    description: 'Saldo berjalan kas proyek (IDR)',
+    isRequired: false
+  },
+  {
+    key: 'VOUCHER_NO',
+    standardTitle: 'VOUCHER_NO',
+    aliases: ['VOUCHER_NO', 'VOUCHER', 'NO_VOUCHER', 'NOMOR_VOUCHER', 'NO_VCHR'],
+    formatType: 'TEXT',
+    description: 'Nomor voucher petty cash resmi',
+    isRequired: true
+  },
+  {
+    key: 'INV_NO',
+    standardTitle: 'INV_NO',
+    aliases: ['INV_NO', 'INVOICE', 'NO_NOTA', 'NOTA', 'NO_INVOICE', 'INV'],
+    formatType: 'TEXT',
+    description: 'Nomor nota / invoice fisik toko',
+    isRequired: false
+  },
+  {
+    key: 'ATTACHMENT_IDS',
+    standardTitle: 'ATTACHMENT_IDS',
+    aliases: ['ATTACHMENT_IDS', 'NAMA_FILE_NOTA', 'FILE_NOTA', 'BUKTI_NOTA', 'NOTA_FILE', 'FILE_NAME', 'ATTACH_ID'],
+    formatType: 'TEXT',
+    description: 'ID file nota di Google Drive',
+    isRequired: false
+  },
+  {
+    key: 'ATTACHMENT_URLS',
+    standardTitle: 'ATTACHMENT_URLS',
+    aliases: [
+      'ATTACHMENT_URLS', 'ATTACHMENT_URL', 'ATTACHMENTS', 'ATTACHMENT',
+      'PDF_LINK', 'PDFLINK', 'LINK_PDF', 'LINKPDF', 'PDF_URL', 'URL_PDF', 'LINK_NOTA', 'NOTA_URL', 'URL_NOTA',
+      'DRIVE_URL', 'LINK_DRIVE', 'GOOGLE_DRIVE', 'DRIVE', 'LAMPIRAN', 'LAMPIRAN_PDF',
+      'LINK', 'URL', 'BUKTI', 'BUKTI_BAYAR', 'FILE_URL', 'KOLOM_AE', 'COL_AE', 'AE'
+    ],
+    formatType: 'TEXT',
+    description: 'Tautan Google Drive pratinjau bukti nota',
+    isRequired: false
+  },
+  {
+    key: 'PIC',
+    standardTitle: 'PIC',
+    aliases: ['PIC', 'PENANGGUNG_JAWAB', 'PENANGGUNG JAWAB', 'PELAKSANA', 'NAMA', 'PERSON_IN_CHARGE'],
+    formatType: 'TEXT',
+    description: 'Penanggung jawab lapangan (Person in Charge)',
+    isRequired: true
+  },
+  {
+    key: 'DEPT',
+    standardTitle: 'DEPT',
+    aliases: ['DEPT', 'DEPARTEMEN', 'DEPARTMENT', 'DIVISI', 'BAGIAN'],
+    formatType: 'TEXT',
+    description: 'Departemen pemohon biaya',
+    isRequired: false
+  },
+  {
+    key: 'TYPE',
+    standardTitle: 'TYPE',
+    aliases: ['TYPE', 'TIPE', 'JENIS', 'TIPE_BIAYA'],
+    formatType: 'TEXT',
+    description: 'Tipe pengeluaran (SITE / HO / ASSET)',
+    isRequired: false
+  },
+  {
+    key: 'NO_URUT',
+    standardTitle: 'NO_URUT',
+    aliases: ['NO_URUT', 'NO', 'URUT', 'URUTAN', 'NO.'],
+    formatType: 'TEXT',
+    description: 'Nomor urut pencatatan',
+    isRequired: false
+  },
+  {
+    key: 'APPROVAL_SM',
+    standardTitle: 'APPROVAL_SM',
+    aliases: ['APPROVAL_SM', 'SETUJU_SM', 'SM_APPROVAL', 'APPROVED_BY_SM', 'SITE_MANAGER', 'SM'],
+    formatType: 'TEXT',
+    description: 'Status persetujuan Site Manager (L1)',
+    isRequired: false
+  },
+  {
+    key: 'SM_APPROVE_TIME',
+    standardTitle: 'SM_APPROVE_TIME',
+    aliases: [
+      'SM_APPROVE_TIME', 'SM_APPROVED_AT', 'WAKTU_SM', 'SM_TIME',
+      'TGL_APPROVE_SM', 'TANGGAL_APPROVE_SM', 'SM_TIMESTAMP', 'TIME_SM'
+    ],
+    formatType: 'DATE_TIME',
+    numberFormatPattern: 'dd/mm/yyyy hh:mm:ss',
+    description: 'Waktu persetujuan Site Manager (L1) untuk validasi Scan QR',
+    isRequired: false
+  },
+  {
+    key: 'APPROVAL_PM',
+    standardTitle: 'APPROVAL_PM',
+    aliases: ['APPROVAL_PM', 'SETUJU_PM', 'PM_APPROVAL', 'APPROVED_BY_PM', 'PROJECT_MANAGER', 'PM'],
+    formatType: 'TEXT',
+    description: 'Status persetujuan Project Manager (L2)',
+    isRequired: false
+  },
+  {
+    key: 'PM_APPROVE_TIME',
+    standardTitle: 'PM_APPROVE_TIME',
+    aliases: [
+      'PM_APPROVE_TIME', 'PM_APPROVED_AT', 'WAKTU_PM', 'PM_TIME',
+      'TGL_APPROVE_PM', 'TANGGAL_APPROVE_PM', 'PM_TIMESTAMP', 'TIME_PM'
+    ],
+    formatType: 'DATE_TIME',
+    numberFormatPattern: 'dd/mm/yyyy hh:mm:ss',
+    description: 'Waktu persetujuan Project Manager (L2) untuk validasi Scan QR',
+    isRequired: false
+  },
+  {
+    key: 'STATUS',
+    standardTitle: 'STATUS',
+    aliases: ['STATUS', 'STATUS_PERSETUJUAN', 'APPROVAL_STATUS', 'STATUS_APPROVAL'],
+    formatType: 'TEXT',
+    description: 'Status transaksi (DRAFT / APPROVED / PAID / REJECTED)',
+    isRequired: true
+  },
+  {
+    key: 'CREATED_BY',
+    standardTitle: 'CREATED_BY',
+    aliases: ['CREATED_BY', 'PEMBUAT', 'INPUT_BY', 'OLEH', 'AUTHOR'],
+    formatType: 'TEXT',
+    description: 'Email pembuat catatan transaksi',
+    isRequired: true
+  },
+  {
+    key: 'PROJECT_SITE_ID',
+    standardTitle: 'PROJECT_SITE_ID',
+    aliases: ['PROJECT_SITE_ID', 'PROJECT_CODE', 'KODE_PROYEK', 'PROYEK', 'PROJECT', 'SITE'],
+    formatType: 'TEXT',
+    description: 'Kode proyek (misal: 26IN04, 22IN06, atau ALL)',
+    isRequired: true
+  },
+  {
+    key: 'TX_ID',
+    standardTitle: 'TX_ID',
+    aliases: ['TX_ID', 'ID_TRANSAKSI', 'TRANSACTION_ID', 'TXID'],
+    formatType: 'TEXT',
+    description: 'ID unik transaksi untuk sinkronisasi',
+    isRequired: true
+  },
+  {
+    key: 'FLOW',
+    standardTitle: 'FLOW',
+    aliases: ['FLOW', 'ARUS_KAS', 'ARUS', 'TYPE_FLOW', 'CASH_FLOW', 'IN_OUT'],
+    formatType: 'TEXT',
+    description: 'Arah aliran kas (OUT atau IN)',
+    isRequired: true
+  },
+  {
+    key: 'SIMPLIFIED_CATEGORY',
+    standardTitle: 'SIMPLIFIED_CATEGORY',
+    aliases: [
+      'SIMPLIFIED_CATEGORY', 'CATEGORY', 'KATEGORI', 'KATEGORI_BIAYA',
+      'JENIS_BIAYA', 'JENIS_PENGELUARAN', 'KLASIFIKASI', 'KELOMPOK_BIAYA',
+      'POS_BIAYA', 'EXPENSE_CATEGORY', 'KATEGORI_TRANSAKSI', 'POS_PENGELUARAN'
+    ],
+    formatType: 'TEXT',
+    description: 'Kategori biaya terstandar Geotekindo',
+    isRequired: true
+  },
+  {
+    key: 'WHT_NUMBER',
+    standardTitle: 'WHT_NUMBER',
+    aliases: [
+      'WHT_NUMBER', 'WHT', 'PPH', 'POTONGAN_WHT', 'WHT_NO', 'NOMINAL_WHT',
+      'WHT_AMOUNT', 'NILAI_WHT', 'PAJAK_WHT', 'WHT_IDR'
+    ],
+    formatType: 'NUMBER',
+    numberFormatPattern: '#,##0',
+    description: 'Nominal potongan WHT / PPh (anak transaksi WHT menambah kas/received)',
+    isRequired: false
+  },
+  {
+    key: 'PPN_NUMBER',
+    standardTitle: 'PPN_NUMBER',
+    aliases: [
+      'PPN_NUMBER', 'PPN', 'VAT', 'PPN_NO', 'NOMINAL_PPN',
+      'PPN_AMOUNT', 'NILAI_PPN', 'PAJAK_PPN', 'PPN_IDR', 'VAT_NUMBER'
+    ],
+    formatType: 'NUMBER',
+    numberFormatPattern: '#,##0',
+    description: 'Nominal PPN / VAT (anak transaksi PPN mengurangi kas/paid)',
+    isRequired: false
+  }
+];
+
+var HF_USERS_STANDARD_FIELDS = [
+  {
+    key: 'Email',
+    standardTitle: 'Email',
+    aliases: ['EMAIL', 'SUREL', 'MAIL', 'USER_EMAIL', 'ACCOUNT', 'AKUN'],
+    formatType: 'TEXT',
+    description: 'Email login pengguna (kunci unik akun)',
+    isRequired: true
+  },
+  {
+    key: 'Nama',
+    standardTitle: 'Nama',
+    aliases: ['NAMA', 'NAME', 'FULL_NAME', 'NAMA_LENGKAP', 'KARYAWAN', 'PERSONEL', 'EMPLOYEE'],
+    formatType: 'TEXT',
+    description: 'Nama lengkap personel / karyawan',
+    isRequired: true
+  },
+  {
+    key: 'Role',
+    standardTitle: 'Role',
+    aliases: ['ROLE', 'PERAN', 'AKSES', 'HAK_AKSES', 'USER_ROLE', 'LEVEL'],
+    formatType: 'TEXT',
+    description: 'Hak akses: ADMIN, SITE_MANAGER, PROJECT_MANAGER, MAKER, VIEWER',
+    isRequired: true
+  },
+  {
+    key: 'Project',
+    standardTitle: 'Project',
+    aliases: ['PROJECT', 'PROYEK', 'SITE', 'ASSIGNED_PROJECT', 'PENUGASAN', 'KODE_PROYEK'],
+    formatType: 'TEXT',
+    description: 'Proyek penugasan (misal: 26IN04 atau ALL)',
+    isRequired: true
+  },
+  {
+    key: 'Password',
+    standardTitle: 'Password',
+    aliases: ['PASSWORD', 'SANDI', 'KATA_SANDI', 'PASS', 'PASSWD', 'KODE'],
+    formatType: 'TEXT',
+    description: 'Kata sandi login pengguna',
+    isRequired: true
+  },
+  {
+    key: 'Preferred_Language',
+    standardTitle: 'Preferred_Language',
+    aliases: ['PREFERRED_LANGUAGE', 'PREFERED_LANGUAGE', 'LANGUAGE', 'BAHASA', 'BHS', 'LANG', 'PREFER', 'PILIHAN_BAHASA'],
+    formatType: 'TEXT',
+    description: 'Bahasa pilihan pengguna (id, en, atau zh)',
+    isRequired: false
+  },
+  {
+    key: 'Profile_Picture',
+    standardTitle: 'Profile_Picture',
+    aliases: ['PROFILE_PICTURE', 'FOTO', 'PHOTO', 'PICTURE', 'AVATAR', 'IMAGE', 'GAMBAR', 'FOTO_PROFIL'],
+    formatType: 'TEXT',
+    description: 'URL atau Base64 foto profil pengguna',
+    isRequired: false
+  },
+  {
+    key: 'Departemen',
+    standardTitle: 'Departemen',
+    aliases: ['DEPARTEMEN', 'DEPARTMENT', 'DEPT', 'DIVISI', 'BAGIAN'],
+    formatType: 'TEXT',
+    description: 'Departemen kerja (misal: COMMERCIAL ENGINEERING)',
+    isRequired: false
+  },
+  {
+    key: 'Posisi',
+    standardTitle: 'Posisi',
+    aliases: ['POSISI', 'POSITION', 'JABATAN', 'TITLE'],
+    formatType: 'TEXT',
+    description: 'Jabatan operasional pengguna',
+    isRequired: false
+  },
+  {
+    key: 'Phone',
+    standardTitle: 'Phone',
+    aliases: ['PHONE', 'TELEPON', 'TELP', 'NO_HP', 'HP', 'MOBILE', 'WHATSAPP', 'WA'],
+    formatType: 'TEXT',
+    description: 'Nomor WhatsApp / telepon seluler',
+    isRequired: false
+  },
+  {
+    key: 'Status',
+    standardTitle: 'Status',
+    aliases: ['STATUS', 'KEAKTIFAN', 'STATE', 'KONDISI'],
+    formatType: 'TEXT',
+    description: 'Status keaktifan akun (Active / Inactive)',
+    isRequired: false
+  },
+  {
+    key: 'Last_Updated',
+    standardTitle: 'Last_Updated',
+    aliases: ['LAST_UPDATED', 'UPDATED_AT', 'TERAKHIR_DIPERBARUI', 'WAKTU_UBAH', 'LOG_UBAH', 'TIMESTAMP'],
+    formatType: 'DATE_TIME',
+    numberFormatPattern: 'dd/mm/yyyy hh:mm',
+    description: 'Waktu log pembaruan kata sandi / profil',
+    isRequired: false
+  }
+];
+
+// Normalisasi judul kolom — identik dengan normalize() di headerFormatService.ts
+function hfNormalize_(s) {
+  return String(s == null ? '' : s).trim().toUpperCase().replace(/[\s\-_\/.]+/g, '_');
+}
+
+// Konversi indeks kolom (0-based) menjadi huruf — identik dengan columnToLetter() di frontend
+function hfColumnToLetter_(colIndex) {
+  var temp = 0;
+  var letter = '';
+  var col = colIndex + 1;
+  while (col > 0) {
+    temp = (col - 1) % 26;
+    letter = String.fromCharCode(65 + temp) + letter;
+    col = Math.floor((col - temp - 1) / 26);
+  }
+  return letter;
+}
+
+// =========================================================================
+// hfMatchAndBuildLayout_ — cermin ES5 dari matchAndBuildColumnLayout() di
+// src/services/headerFormatService.ts. Urutan PASS 1 (exact key/title ->
+// exact alias -> fuzzy mutual containment), PASS 2 (slot kosong lalu append),
+// dan status MATCH / TITLE_UPDATE / NEW_COLUMN / CUSTOM_FIELD sama persis.
+// =========================================================================
+function hfMatchAndBuildLayout_(existingHeaders, standardDefs) {
+  var result = [];
+  var assigned = {}; // colIndex -> true
+  var usedKeys = {}; // standardDefs[].key -> true
+  var i, j, k;
+
+  // PASS 1: kolom existing non-kosong dicocokkan ke definisi standar
+  for (var c = 0; c < existingHeaders.length; c++) {
+    var rawTitle = String(existingHeaders[c] == null ? '' : existingHeaders[c]).trim();
+    if (!rawTitle) continue;
+    var norm = hfNormalize_(rawTitle);
+    var matched = null;
+
+    // 1. exact key / standardTitle
+    for (i = 0; i < standardDefs.length && !matched; i++) {
+      if (usedKeys[standardDefs[i].key]) continue;
+      if (hfNormalize_(standardDefs[i].key) === norm || hfNormalize_(standardDefs[i].standardTitle) === norm) {
+        matched = standardDefs[i];
+      }
+    }
+    // 2. exact alias
+    if (!matched) {
+      for (i = 0; i < standardDefs.length && !matched; i++) {
+        if (usedKeys[standardDefs[i].key]) continue;
+        for (j = 0; j < standardDefs[i].aliases.length; j++) {
+          if (hfNormalize_(standardDefs[i].aliases[j]) === norm) { matched = standardDefs[i]; break; }
+        }
+      }
+    }
+    // 3. fuzzy mutual containment (alias >= 4 karakter)
+    if (!matched) {
+      for (i = 0; i < standardDefs.length && !matched; i++) {
+        if (usedKeys[standardDefs[i].key]) continue;
+        for (j = 0; j < standardDefs[i].aliases.length; j++) {
+          var normA = hfNormalize_(standardDefs[i].aliases[j]);
+          if (norm === normA || norm.indexOf(normA) !== -1 || (normA.length >= 4 && normA.indexOf(norm) !== -1)) {
+            matched = standardDefs[i];
+            break;
+          }
+        }
+      }
+    }
+
+    if (matched) {
+      usedKeys[matched.key] = true;
+      assigned[c] = true;
+      var isSameTitle = rawTitle.toUpperCase() === matched.standardTitle.toUpperCase();
+      result.push({
+        index: c,
+        letter: hfColumnToLetter_(c),
+        key: matched.key,
+        standardTitle: matched.standardTitle,
+        currentTitle: rawTitle,
+        formatType: matched.formatType,
+        numberFormatPattern: matched.numberFormatPattern,
+        description: matched.description,
+        isRequired: matched.isRequired,
+        status: isSameTitle ? 'MATCH' : 'TITLE_UPDATE'
+      });
+    } else {
+      // Kolom kustom: JANGAN pernah ditimpa — posisi & judul dipertahankan.
+      assigned[c] = true;
+      result.push({
+        index: c,
+        letter: hfColumnToLetter_(c),
+        key: 'CUSTOM_' + c + '_' + norm,
+        standardTitle: rawTitle,
+        currentTitle: rawTitle,
+        formatType: 'TEXT',
+        description: 'Kolom kustom yang ada di spreadsheet (posisi & data dipertahankan utuh)',
+        isRequired: false,
+        status: 'CUSTOM_FIELD'
+      });
+    }
+  }
+
+  // PASS 2: field standar yang hilang -> slot kosong pertama, bila tidak ada
+  // baru append di ujung kanan.
+  var emptySearchIdx = 0;
+  var nextAppendIdx = Math.max(existingHeaders.length, 0);
+  for (k = 0; k < standardDefs.length; k++) {
+    var miss = standardDefs[k];
+    if (usedKeys[miss.key]) continue;
+    var targetIdx = -1;
+    while (emptySearchIdx < existingHeaders.length) {
+      if (!existingHeaders[emptySearchIdx] && !assigned[emptySearchIdx]) {
+        targetIdx = emptySearchIdx;
+        emptySearchIdx++;
+        break;
+      }
+      emptySearchIdx++;
+    }
+    if (targetIdx === -1) {
+      while (assigned[nextAppendIdx]) nextAppendIdx++;
+      targetIdx = nextAppendIdx;
+      nextAppendIdx++;
+    }
+    assigned[targetIdx] = true;
+    usedKeys[miss.key] = true;
+    result.push({
+      index: targetIdx,
+      letter: hfColumnToLetter_(targetIdx),
+      key: miss.key,
+      standardTitle: miss.standardTitle,
+      currentTitle: existingHeaders[targetIdx] || '(Kosong)',
+      formatType: miss.formatType,
+      numberFormatPattern: miss.numberFormatPattern,
+      description: miss.description,
+      isRequired: miss.isRequired,
+      status: 'NEW_COLUMN'
+    });
+  }
+
+  result.sort(function (a, b) { return a.index - b.index; });
+  return result;
+}
+
+// Cari tab: 1) exact case-insensitive nama utama, 2) exact kandidat/legacy,
+// 3) partial substring kandidat — meniru findSheetObj() di frontend.
+function hfFindSheet_(ss, primaryName, legacyNames) {
+  var sheets = ss.getSheets();
+  var i, j;
+  for (i = 0; i < sheets.length; i++) {
+    if (String(sheets[i].getName()).trim().toLowerCase() === primaryName.toLowerCase()) return sheets[i];
+  }
+  for (i = 0; i < sheets.length; i++) {
+    var t = String(sheets[i].getName()).trim().toLowerCase();
+    for (j = 0; j < legacyNames.length; j++) {
+      if (t === legacyNames[j].toLowerCase()) return sheets[i];
+    }
+  }
+  for (i = 0; i < sheets.length; i++) {
+    var t2 = String(sheets[i].getName()).trim().toLowerCase();
+    for (j = 0; j < legacyNames.length; j++) {
+      if (t2.indexOf(legacyNames[j].toLowerCase()) !== -1) return sheets[i];
+    }
+  }
+  return null;
+}
+
+// Susun laporan audit satu tab untuk inspect_header_setup
+function hfBuildSheetReport_(sheet, standardDefs, fallbackName) {
+  if (!sheet) {
+    var emptyCols = [];
+    for (var e = 0; e < standardDefs.length; e++) {
+      var d = standardDefs[e];
+      emptyCols.push({
+        index: e,
+        letter: hfColumnToLetter_(e),
+        key: d.key,
+        standardTitle: d.standardTitle,
+        currentTitle: '',
+        formatType: d.formatType,
+        numberFormatPattern: d.numberFormatPattern,
+        description: d.description,
+        isRequired: d.isRequired,
+        status: 'NEW_COLUMN'
+      });
+    }
+    return {
+      sheetTitle: fallbackName,
+      sheetId: 0,
+      exists: false,
+      totalRows: 0,
+      dataRowCount: 0,
+      columns: emptyCols,
+      customColumns: []
+    };
+  }
+  var maxCol = Math.max(1, sheet.getLastColumn());
+  var headerVals = sheet.getRange(1, 1, 1, maxCol).getValues()[0];
+  var headers = [];
+  for (var h = 0; h < headerVals.length; h++) {
+    headers.push(String(headerVals[h] == null ? '' : headerVals[h]).trim());
+  }
+  var lastRow = findLastDataRow(sheet);
+  var all = hfMatchAndBuildLayout_(headers, standardDefs);
+  var stdCols = [];
+  var customCols = [];
+  for (var i2 = 0; i2 < all.length; i2++) {
+    if (all[i2].status === 'CUSTOM_FIELD') customCols.push(all[i2]);
+    else stdCols.push(all[i2]);
+  }
+  return {
+    sheetTitle: sheet.getName(),
+    sheetId: sheet.getSheetId(),
+    exists: true,
+    totalRows: lastRow,
+    dataRowCount: Math.max(0, lastRow - 1),
+    columns: stdCols,
+    customColumns: customCols
+  };
+}
+
+// Handler aksi 'inspect_header_setup' (read-only)
+function handleInspectHeaderSetup(ss) {
+  var dbSheet = hfFindSheet_(ss, 'db', ['database', 'transaksi']);
+  var usersSheet = hfFindSheet_(ss, 'Users', ['usersauth', 'userauth', 'user', 'pengguna']);
+  var tz = 'Asia/Jakarta';
+  try { tz = Session.getScriptTimeZone() || tz; } catch (eTz) {}
+  return {
+    success: true,
+    spreadsheetId: ss.getId(),
+    connected: true,
+    dbReport: hfBuildSheetReport_(dbSheet, HF_DB_STANDARD_FIELDS, 'db'),
+    usersReport: hfBuildSheetReport_(usersSheet, HF_USERS_STANDARD_FIELDS, 'Users'),
+    lastChecked: Utilities.formatDate(new Date(), tz, 'dd/MM/yyyy HH:mm:ss')
+  };
+}
+
+// Validasi layout hasil hitungan frontend (blind apply). Return null bila
+// tidak valid -> handler jatuh ke matching server-side (lebih aman daripada
+// memakai indeks yang rusak).
+function hfLayoutFromPayload_(rawLayout) {
+  if (!rawLayout || Object.prototype.toString.call(rawLayout) !== '[object Array]' || rawLayout.length === 0) return null;
+  var out = [];
+  var seenIdx = {};
+  for (var i = 0; i < rawLayout.length; i++) {
+    var e = rawLayout[i];
+    if (!e) return null;
+    var idx = parseInt(e.index, 10);
+    if (isNaN(idx) || idx < 0 || idx > 500) return null;
+    if (seenIdx[idx]) return null; // indeks duplikat = layout rusak
+    seenIdx[idx] = true;
+    var status = String(e.status || '');
+    if (status !== 'MATCH' && status !== 'TITLE_UPDATE' && status !== 'NEW_COLUMN' && status !== 'CUSTOM_FIELD') return null;
+    var formatType = String(e.formatType || 'TEXT');
+    if (formatType !== 'DATE' && formatType !== 'TEXT' && formatType !== 'NUMBER' && formatType !== 'CURRENCY' && formatType !== 'DATE_TIME') {
+      formatType = 'TEXT';
+    }
+    out.push({
+      index: idx,
+      letter: hfColumnToLetter_(idx),
+      key: String(e.key || ''),
+      standardTitle: String(e.standardTitle == null ? '' : e.standardTitle),
+      currentTitle: String(e.currentTitle == null ? '' : e.currentTitle),
+      formatType: formatType,
+      numberFormatPattern: e.numberFormatPattern ? String(e.numberFormatPattern) : undefined,
+      description: '',
+      isRequired: false,
+      status: status
+    });
+  }
+  return out;
+}
+
+// Pola number format per kolom — identik dengan logika repeatCell di frontend.
+// TEXT memakai '@' (pola plain-text Google Sheets).
+function hfNumberFormatFor_(col, isUsersTarget) {
+  var t = col.formatType;
+  if (t === 'DATE') return col.numberFormatPattern || 'dd/mm/yyyy';
+  if (t === 'NUMBER' || t === 'CURRENCY') return col.numberFormatPattern || '#,##0';
+  if (t === 'DATE_TIME') return col.numberFormatPattern || (isUsersTarget ? 'dd/mm/yyyy hh:mm' : 'dd/mm/yyyy hh:mm:ss');
+  return '@';
+}
+
+// =========================================================================
+// hfApplyToSheet_ — eksekusi standardisasi SATU tab.
+// Jaminan: hanya baris 1 + format kolom (baris 2-5000) yang ditulis;
+// NILAI baris 2+ tidak pernah disentuh.
+// =========================================================================
+function hfApplyToSheet_(ss, target, layoutFromClient, options, details) {
+  var isUsers = target === 'users';
+  var standardDefs = isUsers ? HF_USERS_STANDARD_FIELDS : HF_DB_STANDARD_FIELDS;
+  var headerBg = isUsers ? '#0F9E8E' : '#00204A';
+  var result = {
+    applied: false,
+    sheetTitle: isUsers ? 'Users' : 'db',
+    sheetId: 0,
+    renamedFrom: '',
+    headerUpdated: 0,
+    columnsStandardized: 0,
+    columnsAdded: 0,
+    customColumnsPreserved: 0,
+    formatsApplied: 0,
+    headerFrozen: false,
+    headerStyled: false,
+    columns: []
+  };
+
+  var sheet = hfFindSheet_(ss, isUsers ? 'Users' : 'db',
+    isUsers ? ['usersauth', 'userauth', 'user', 'pengguna'] : ['database', 'transaksi']);
+
+  // Konsolidasi tab legacy UsersAuth/user -> Users (hanya bila 'Users' belum ada)
+  if (isUsers) {
+    var exactUsers = hfFindSheet_(ss, 'Users', []);
+    if (!exactUsers && sheet && String(sheet.getName()).trim().toLowerCase() !== 'users') {
+      var oldTitle = sheet.getName();
+      sheet.setName('Users');
+      result.renamedFrom = oldTitle;
+      details.push("Tab '" + oldTitle + "' disatukan dan diubah namanya menjadi 'Users' sebagai standar tunggal.");
+    }
+  }
+
+  if (!sheet) {
+    sheet = ss.insertSheet(isUsers ? 'Users' : 'db');
+    try { sheet.setTabColor(headerBg); } catch (eTab) {}
+    details.push("Tab baru '" + sheet.getName() + "' berhasil dibuat.");
+  }
+
+  result.sheetTitle = sheet.getName();
+  result.sheetId = sheet.getSheetId();
+
+  // Baca header baris 1 yang ada sekarang (hanya membaca, belum menulis)
+  var maxCol = Math.max(1, sheet.getLastColumn());
+  var headerVals = sheet.getRange(1, 1, 1, maxCol).getValues()[0];
+  var existingHeaders = [];
+  for (var h = 0; h < headerVals.length; h++) {
+    existingHeaders.push(String(headerVals[h] == null ? '' : headerVals[h]));
+  }
+
+  // Layout: pakai hasil hitungan frontend bila valid, otherwise hitung di server
+  var layout = layoutFromClient || hfMatchAndBuildLayout_(existingHeaders, standardDefs);
+
+  // Susun header final: isi dulu dengan header existing agar sel kustom tidak
+  // terhapus, lalu terapkan judul standar pada indeks hasil matching.
+  var maxIdx = existingHeaders.length - 1;
+  var li;
+  for (li = 0; li < layout.length; li++) {
+    if (layout[li].index > maxIdx) maxIdx = layout[li].index;
+  }
+  var finalHeaders = [];
+  for (var f = 0; f <= maxIdx; f++) finalHeaders.push(existingHeaders[f] || '');
+  for (li = 0; li < layout.length; li++) {
+    var col = layout[li];
+    if (col.status === 'CUSTOM_FIELD') {
+      finalHeaders[col.index] = col.currentTitle || existingHeaders[col.index] || '';
+    } else {
+      finalHeaders[col.index] = col.standardTitle;
+    }
+  }
+
+  // TULIS HANYA BARIS 1 — nilai baris 2+ tidak disentuh sama sekali.
+  sheet.getRange(1, 1, 1, finalHeaders.length).setValues([finalHeaders]);
+  result.headerUpdated = finalHeaders.length;
+
+  var endLetter = hfColumnToLetter_(finalHeaders.length - 1);
+  details.push("Header tab '" + result.sheetTitle + "' disesuaikan di posisi kolom aslinya (Kolom A s/d " + endLetter + "). Data baris 2+ aman.");
+
+  // Bekukan baris 1
+  if (options.freezeHeader !== false) {
+    sheet.setFrozenRows(1);
+    result.headerFrozen = true;
+  }
+
+  // Styling header baris 1: latar warna, teks putih tebal ukuran 10, rata tengah
+  if (options.styleHeader !== false) {
+    var hdrRange = sheet.getRange(1, 1, 1, finalHeaders.length);
+    hdrRange.setBackground(headerBg);
+    hdrRange.setFontColor('#FFFFFF');
+    hdrRange.setFontWeight('bold');
+    hdrRange.setFontSize(10);
+    hdrRange.setHorizontalAlignment('center');
+    hdrRange.setVerticalAlignment('middle');
+    result.headerStyled = true;
+  }
+
+  // Format kolom baris 2 s/d 5000 (hanya format sel, nilai tidak berubah)
+  if (options.applyFormats !== false) {
+    for (var ci = 0; ci < layout.length; ci++) {
+      var colF = layout[ci];
+      var pattern = hfNumberFormatFor_(colF, isUsers);
+      var fmtRange = sheet.getRange(2, colF.index + 1, 4999, 1);
+      fmtRange.setNumberFormat(pattern);
+      var halign = (colF.formatType === 'NUMBER' || colF.formatType === 'CURRENCY')
+        ? 'right'
+        : ((colF.formatType === 'DATE' || colF.formatType === 'DATE_TIME') ? 'center' : 'left');
+      fmtRange.setHorizontalAlignment(halign);
+    }
+    result.formatsApplied = layout.length;
+    details.push("Format tipe data untuk " + layout.length + " kolom tab '" + result.sheetTitle + "' (baris 2 s/d 5000) berhasil diatur.");
+  }
+
+  for (var si = 0; si < layout.length; si++) {
+    var st = layout[si].status;
+    if (st === 'MATCH' || st === 'TITLE_UPDATE') result.columnsStandardized++;
+    else if (st === 'NEW_COLUMN') result.columnsAdded++;
+    else if (st === 'CUSTOM_FIELD') result.customColumnsPreserved++;
+  }
+  result.columns = layout;
+  result.applied = true;
+  return result;
+}
+
+// Handler aksi 'apply_header_format' (write, ADMIN-only, POST-only)
+function handleApplyHeaderFormat(ss, data) {
+  var actorEmail = String(data.actorEmail || '').trim().toLowerCase();
+  if (!actorEmail) {
+    return { success: false, error: 'Email pelaku tidak boleh kosong.' };
+  }
+  var target = String(data.target || '').trim().toLowerCase();
+  if (target !== 'db' && target !== 'users' && target !== 'both') {
+    return { success: false, error: "target tidak valid: harus 'db', 'users', atau 'both'." };
+  }
+  var options = (data.options && typeof data.options === 'object') ? data.options : {};
+  var payloadLayout = (data.layout && typeof data.layout === 'object') ? data.layout : {};
+  var details = [];
+  var results = {};
+
+  if (target === 'db' || target === 'both') {
+    results.db = hfApplyToSheet_(ss, 'db', hfLayoutFromPayload_(payloadLayout.db), options, details);
+  }
+  if (target === 'users' || target === 'both') {
+    results.users = hfApplyToSheet_(ss, 'users', hfLayoutFromPayload_(payloadLayout.users), options, details);
+  }
+
+  return {
+    success: true,
+    message: 'Standardisasi header dan format kolom berhasil diterapkan dengan menyesuaikan kolom yang sudah ada!',
+    target: target,
+    idempotent: true,
+    details: details,
+    results: results,
+    timestamp: new Date().toISOString()
+  };
 }
 
 // PERBAIKAN 2: Kamus alias nama kolom — alias ambigu seperti "NO" & "ID" dihapus agar tidak menang lebih dulu
@@ -1745,7 +2549,7 @@ function doGet(e) {
 
     // CSRF guard (P1-5 audit): GET hanya boleh aksi baca, TIDAK boleh
     // aksi ubah state (tulis/hapus/upload). Semua perubahan wajib via POST.
-    var readOnlyActions = ['ping', 'test', 'status', 'get_headers', 'get_transactions', 'read_transactions', 'read', 'list'];
+    var readOnlyActions = ['ping', 'test', 'status', 'get_headers', 'get_transactions', 'read_transactions', 'read', 'list', 'inspect_header_setup'];
     var payload = params.data ? safeParse(params.data) : params;
     var reqAction = (payload && payload.action) || action || '';
     if (readOnlyActions.indexOf(reqAction) === -1) {
@@ -2125,7 +2929,8 @@ function handlePayload(data) {
     'append_transaction', 'batch_append',
     'update_transaction', 'delete_transaction',
     'init_cash_on_hand', 'add_cash_on_hand',
-    'migrate_passwords'
+    'migrate_passwords',
+    'apply_header_format'
   ];
   if (SESSION_REQUIRED_ACTIONS.indexOf(action) !== -1) {
     var sessCheck = requireValidSession_(data);
@@ -2245,6 +3050,13 @@ function handlePayload(data) {
         return out;
       })
     }, reqIdempotencyKey);
+  }
+
+  // 2c. INSPECT HEADER SETUP (v3.15.10): audit read-only header tab 'db' + 'Users'
+  // terhadap definisi standar (status MATCH / TITLE_UPDATE / NEW_COLUMN /
+  // CUSTOM_FIELD, kolom hilang & kolom kustom). Tidak menulis apa pun.
+  if (action === 'inspect_header_setup') {
+    return jsonResponse(handleInspectHeaderSetup(ss), reqIdempotencyKey);
   }
 
   // 3. READ TRANSACTIONS (CRUD - READ)
@@ -3044,6 +3856,15 @@ function handlePayload(data) {
           message: 'Distribusi kas departemen berhasil ditambahkan ke sheet ' + cohSheetName
         }, reqIdempotencyKey);
       }
+    }
+
+    // 11. APPLY HEADER FORMAT (v3.15.10): standardisasi header + format kolom
+    // sepenuhnya via Webhook (tanpa sesi Google OAuth). ADMIN-only: authKey,
+    // session gate, dan RBAC sudah diverifikasi di gerbang generik di atas;
+    // eksekusi berjalan di dalam LockService script-lock yang sama dengan
+    // semua operasi tulis sehingga tidak bisa balapan dengan transaksi lain.
+    if (action === 'apply_header_format') {
+      return jsonResponse(handleApplyHeaderFormat(ss, data), reqIdempotencyKey);
     }
 
     return jsonResponse({ success: false, error: 'Aksi "' + action + '" tidak dikenali' });

@@ -1,6 +1,24 @@
 # Changelog
 All notable changes to this project will be documented in this file.
 
+## [v3.15.10] - 2026-10-26
+### Setup Header 100% via Webhook (tanpa sesi Google OAuth) + Pengerasan URL Kanonik
+- **Backend — aksi baru `inspect_header_setup` (`webhook.gs`, read-only)**:
+  - Audit header tab `db` + `Users` terhadap definisi standar (27 field db, 12 field Users — disalin satu-per-satu dari `headerFormatService.ts`): setiap kolom dilaporkan dengan indeks, huruf kolom, judul saat ini, dan status `MATCH` / `TITLE_UPDATE` / `NEW_COLUMN` / `CUSTOM_FIELD`, plus daftar kolom kustom, jumlah baris, dan `sheetId`.
+  - Terdaftar di `RBAC_READ_ACTIONS` dan `readOnlyActions` doGet (boleh via GET/POST, semua role internal, tanpa session gate — sama seperti `read_sheet`). Tidak menulis apa pun.
+- **Backend — aksi baru `apply_header_format` (`webhook.gs`, write, ADMIN-only, POST-only)**:
+  - Standardisasi penuh via Webhook: rapikan judul baris 1 ke nama standar, tambah field standar yang hilang (slot kosong dulu, baru append di ujung), set format kolom baris 2–5000 (DATE `dd/mm/yyyy`, NUMBER `#,##0`, DATE_TIME `dd/mm/yyyy hh:mm:ss` db / `dd/mm/yyyy hh:mm` Users, TEXT `@` + alignment), bekukan baris 1, styling header (db `#00204A`, Users `#0F9E8E`, teks putih tebal ukuran 10, rata tengah), dan rename tab legacy `UsersAuth`/`user` → `Users` bila tab resmi belum ada.
+  - Otorisasi berlapis pola existing: `authKey` (timingSafeEqual) → session gate (`SESSION_REQUIRED_ACTIONS`) → role dibaca SERVER-SIDE dari sheet Users (`RBAC_ADMIN_ACTIONS`, non-ADMIN ditolak) → idempotency cache request → eksekusi di dalam LockService script-lock yang sama dengan semua operasi tulis.
+  - **Jaminan keamanan data**: hanya baris 1 + format kolom yang ditulis; NILAI baris 2+ tidak pernah disentuh; posisi kolom existing dipertahankan (PIC di M tetap di M); kolom kustom dipertahankan utuh; idempotent (dijalankan berulang hasilnya sama).
+  - Layout boleh dikirim client (blind apply) atau dihitung server dari baris header asli bila payload layout absen/rusak.
+- **Frontend — `src/services/headerFormatService.ts`**:
+  - `applyHeaderAndColumnFormatting` kini, bila tidak ada token Google OAuth, otomatis menempuh jalur Webhook (`applyHeaderFormattingViaWebhook`) — ADMIN bisa menerapkan standardisasi dari perangkat apa pun tanpa sesi Google lama.
+  - Inspect lebih dulu memakai `inspect_header_setup` bila tersedia; fallback `read_sheet` lama tetap ada untuk deployment webhook lama.
+- **Pengerasan URL kanonik (item murah dari audit URL)**:
+  - Item 1 — `index.html`: skrip purge inline kini juga mengosongkan seluruh Cache API (`caches.keys()` → delete), bukan hanya unregister Service Worker.
+  - Item 3 — `src/config/webhookConfig.ts`: `assertCanonicalWebhookUrl()` baru; diasersikan di choke point `getWebhookUrl()` (mencakup semua fetch webhook se-aplikasi), di `fetchTransactionsViaWebhook` (satu-satunya situs yang menerima URL dari luar), dan tepat sebelum fetch baru di `headerFormatService.ts`. URL non-kanonik dilempar fail-loud, tidak pernah dipanggil diam-diam. Item 2 & 4 sengaja dilewati sesuai keputusan Phase 1.
+- **Versi**: `src/config/version.ts` v3.15.9 → v3.15.10; komentar VERSION `webhook.gs` diselaraskan.
+
 ## [v3.15.8] - 2026-10-21
 ### Auto-Force-Refresh Saat Versi Baru Terdeteksi (FIX-4) + Panel Versi & Kesegaran Data di Settings (B)
 - **FIX-4 — Auto-Force-Refresh (`src/components/VersionCheckBanner.tsx`)**:

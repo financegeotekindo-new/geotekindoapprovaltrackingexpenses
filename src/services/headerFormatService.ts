@@ -5,7 +5,9 @@
 
 import { CONTAINER_SPREADSHEET_ID } from './sheetInspector';
 import { getAccessToken, clearSharedDriveSession } from './auth';
-import { getWebhookUrl, getWebhookAuthKey } from './autoSyncService';
+import { getWebhookUrl, getWebhookAuthKey, getActorEmail } from './autoSyncService';
+import { getSessionTokenForWebhook } from './sessionService';
+import { assertCanonicalWebhookUrl } from '../config/webhookConfig';
 
 export type ColumnFormatType = 'DATE' | 'TEXT' | 'NUMBER' | 'CURRENCY' | 'DATE_TIME';
 
@@ -567,6 +569,39 @@ export async function inspectSheetsHeaderSetup(
       throw new Error('Sesi Google OAuth kedaluwarsa dan URL Webhook belum terpasang. Data utama tetap aman.');
     }
 
+    // v3.15.10: prefer the dedicated server-side audit action when the
+    // deployed webhook supports it — one round trip, exact column indices.
+    // Older deployments (unknown action) fall through to read_sheet below.
+    try {
+      const inspectRes = await fetch(assertCanonicalWebhookUrl(url), {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'inspect_header_setup',
+          authKey,
+          actorEmail: getActorEmail(),
+          _ts: Date.now()
+        })
+      });
+      if (inspectRes.ok) {
+        const inspectData = await inspectRes.json();
+        if (inspectData && inspectData.success && inspectData.dbReport && inspectData.usersReport) {
+          return {
+            spreadsheetId: inspectData.spreadsheetId || ssId,
+            connected: true,
+            dbReport: inspectData.dbReport,
+            usersReport: inspectData.usersReport,
+            lastChecked:
+              inspectData.lastChecked ||
+              new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+          };
+        }
+      }
+    } catch (e) {
+      // Fall through to the read_sheet fallback below.
+    }
+
     const fetchSheetData = async (sheetName: string, standardDefs: StandardFieldDefinition[]): Promise<SheetSetupReport> => {
       try {
         const res = await fetch(url, {
@@ -803,11 +838,10 @@ export async function applyHeaderAndColumnFormatting(
   const ssId = options.customSpreadsheetId || CONTAINER_SPREADSHEET_ID;
 
   if (!token) {
-    return {
-      success: false,
-      message: 'Perbaikan format header memerlukan sesi Google lama (Super Admin) yang tidak tersedia di perangkat ini.',
-      details: ['Fitur ini bersifat administratif dan tidak memengaruhi data utama, yang berjalan melalui koneksi Webhook.']
-    };
+    // v3.15.10: no Google OAuth session needed anymore — ADMIN applies the
+    // standardization from ANY device through the canonical webhook. The
+    // server re-reads the actor's role from the Users tab (ADMIN-only).
+    return await applyHeaderFormattingViaWebhook(options);
   }
 
   const details: string[] = [];
@@ -1087,6 +1121,147 @@ export async function applyHeaderAndColumnFormatting(
       success: false,
       message: err.message || 'Terjadi kesalahan saat menerapkan format kolom ke Google Sheets.',
       details
+    };
+  }
+}
+
+
+
+/**
+ * v3.15.10 — Webhook path for header & column standardization.
+ * Works with ZERO Google OAuth token: the server reads the actor's role from
+ * the Users tab and only ADMIN may execute (enforced server-side).
+ *
+ * Design (Phase 1 unified brief): the final column layout is computed by the
+ * client side of this conversation — via the dedicated inspect_header_setup
+ * audit when the deployed webhook supports it — and sent to
+ * apply_header_format, which applies it blindly (no algorithm re-run).
+ * When the audit action is unavailable (older deployment), the request is
+ * sent WITHOUT a layout and the server computes the layout itself from the
+ * REAL header row — deliberately never from read_sheet output, whose Users
+ * password-column filtering would shift column indices.
+ */
+export async function applyHeaderFormattingViaWebhook(
+  options: {
+    applyDb?: boolean;
+    applyUsers?: boolean;
+  } = { applyDb: true, applyUsers: true }
+): Promise<{ success: boolean; message: string; details: string[] }> {
+  try {
+    // Canonical-prefix assertion immediately before any webhook fetch.
+    const url = assertCanonicalWebhookUrl(getWebhookUrl());
+    const authKey = getWebhookAuthKey();
+    const actorEmail = getActorEmail();
+    const sessionToken = getSessionTokenForWebhook();
+
+    if (!url || !authKey) {
+      return {
+        success: false,
+        message: 'URL Webhook belum terpasang. Data utama tetap aman.',
+        details: []
+      };
+    }
+
+    const wantDb = options.applyDb !== false;
+    const wantUsers = options.applyUsers !== false;
+    if (!wantDb && !wantUsers) {
+      return { success: true, message: 'Tidak ada target yang dipilih.', details: [] };
+    }
+    const target = wantDb && wantUsers ? 'both' : wantDb ? 'db' : 'users';
+
+    // 1. Prefer the server-computed audit (carries exact column indices and
+    //    statuses — the same shape matchAndBuildColumnLayout produces).
+    const layout: { db?: any[]; users?: any[] } = {};
+    try {
+      const auditRes = await fetch(url, {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'inspect_header_setup',
+          authKey,
+          actorEmail,
+          _ts: Date.now()
+        })
+      });
+      if (auditRes.ok) {
+        const audit = await auditRes.json();
+        if (audit && audit.success) {
+          const toLayout = (report: any): any[] | null => {
+            if (!report || !Array.isArray(report.columns)) return null;
+            const all = [...(report.columns || []), ...(report.customColumns || [])].sort(
+              (a: any, b: any) => a.index - b.index
+            );
+            return all.map((c: any) => ({
+              index: c.index,
+              letter: c.letter,
+              key: c.key,
+              standardTitle: c.standardTitle,
+              currentTitle: c.currentTitle || '',
+              formatType: c.formatType,
+              numberFormatPattern: c.numberFormatPattern,
+              status: c.status
+            }));
+          };
+          if (wantDb && audit.dbReport) {
+            const dbLayout = toLayout(audit.dbReport);
+            if (dbLayout) layout.db = dbLayout;
+          }
+          if (wantUsers && audit.usersReport) {
+            const usersLayout = toLayout(audit.usersReport);
+            if (usersLayout) layout.users = usersLayout;
+          }
+        }
+      }
+    } catch (e) {
+      // Older webhook without inspect_header_setup — the server-side layout
+      // fallback applies (request goes out without a layout).
+    }
+
+    // 2. Apply via webhook — ADMIN enforcement happens server-side.
+    const applyRes = await fetch(url, {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        action: 'apply_header_format',
+        authKey,
+        actorEmail,
+        sessionToken,
+        target,
+        layout,
+        options: { freezeHeader: true, styleHeader: true, applyFormats: true },
+        idempotencyKey: 'HFAPPLY-' + Date.now() + '-' + Math.random().toString(16).slice(2, 10),
+        _ts: Date.now()
+      })
+    });
+
+    if (!applyRes.ok) {
+      return {
+        success: false,
+        message: `Webhook error (${applyRes.status}) saat menerapkan format header.`,
+        details: []
+      };
+    }
+
+    const data = await applyRes.json();
+    if (data && data.success) {
+      return {
+        success: true,
+        message: data.message || 'Standardisasi header dan format kolom berhasil diterapkan melalui Webhook!',
+        details: Array.isArray(data.details) ? data.details : []
+      };
+    }
+    return {
+      success: false,
+      message: (data && data.error) || 'Gagal menerapkan format header melalui Webhook.',
+      details: data && Array.isArray(data.details) ? data.details : []
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      message: err.message || 'Terjadi kesalahan saat menerapkan format kolom melalui Webhook.',
+      details: []
     };
   }
 }
