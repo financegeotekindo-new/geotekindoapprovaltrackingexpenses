@@ -23,6 +23,8 @@ export interface SheetSyncSummary {
 }
 
 let isSyncingInProgress = false;
+let inFlightSyncPromise: Promise<SheetSyncSummary> | null = null;
+let inFlightStartTimestamp = 0;
 let lastSyncTimestamp = 0;
 const MIN_SYNC_INTERVAL_MS = 4000; // Prevent spamming within 4 seconds
 
@@ -40,7 +42,15 @@ export async function autoSyncAllConnectedSheetData(options: {
   force?: boolean;
 } = {}): Promise<SheetSyncSummary> {
   const now = Date.now();
-  if (!options.force && (isSyncingInProgress || now - lastSyncTimestamp < MIN_SYNC_INTERVAL_MS)) {
+
+  // Single-flight coalescing: if a sync is already in-flight right now (e.g. triggered
+  // within the last 8 seconds during startup/login), reuse the active promise so we
+  // never fire 4x duplicate parallel webhook requests that block the main thread.
+  if (isSyncingInProgress && inFlightSyncPromise && now - inFlightStartTimestamp < 8000) {
+    return inFlightSyncPromise;
+  }
+
+  if (!options.force && now - lastSyncTimestamp < MIN_SYNC_INTERVAL_MS) {
     return {
       timestamp: lastSyncTimestamp,
       dateStr: new Date(lastSyncTimestamp || now).toLocaleTimeString(),
@@ -57,6 +67,7 @@ export async function autoSyncAllConnectedSheetData(options: {
   }
 
   isSyncingInProgress = true;
+  inFlightStartTimestamp = now;
   const targetSheetId = options.sheetId || CONTAINER_SPREADSHEET_ID;
 
   const summary: SheetSyncSummary = {
@@ -68,141 +79,146 @@ export async function autoSyncAllConnectedSheetData(options: {
     transactions: { success: false }
   };
 
-  try {
-    // Run all 4 domain synchronizations in parallel with resilient error isolation
-    const [cohResult, projResult, userResult, txResult] = await Promise.allSettled([
-      // 1. Cash on Hand
-      fetchCashOnHandFromSheet(targetSheetId).then(res => {
-        if (res.success) {
-          // v3.15.7 FIX-1: { items, stamp } shape — reconciler drops stale duplicates.
-          window.dispatchEvent(new CustomEvent('gate_cash_on_hand_updated', { detail: { items: res.entries, stamp: res.stamp } }));
-        }
-        return res;
-      }),
-
-      // 2. Projects
-      fetchProjectsFromGoogleSheet(targetSheetId).then(res => {
-        if (res.success && res.projects?.length > 0) {
-          window.dispatchEvent(new CustomEvent('gate_projects_updated', { detail: res.projects }));
-        }
-        return res;
-      }),
-
-      // 3. Users
-      fetchUsersFromGoogleSheet().then(res => {
-        if (res.success && res.users?.length > 0) {
-          window.dispatchEvent(new CustomEvent('gate_users_updated', { detail: res.users }));
-        }
-        return res;
-      }),
-
-      // 4. Transactions & pending push
-      (async () => {
-        let pulledCount = 0;
-        let pushedCount = 0;
-
-        // Push pending local changes to sheet first if any
-        try {
-          const pending = getPendingSyncTransactions();
-          if (pending.length > 0) {
-            const pRes = await pushPendingTransactionsToSheets(options.token);
-            if (pRes.success) {
-              pushedCount = pRes.pushedCount;
-            }
+  const runSync = async (): Promise<SheetSyncSummary> => {
+    try {
+      // Run all 4 domain synchronizations in parallel with resilient error isolation
+      const [cohResult, projResult, userResult, txResult] = await Promise.allSettled([
+        // 1. Cash on Hand
+        fetchCashOnHandFromSheet(targetSheetId).then(res => {
+          if (res.success) {
+            // v3.15.7 FIX-1: { items, stamp } shape — reconciler drops stale duplicates.
+            window.dispatchEvent(new CustomEvent('gate_cash_on_hand_updated', { detail: { items: res.entries, stamp: res.stamp } }));
           }
-        } catch (pushErr) {
-          console.warn('Auto-sync push pending error:', pushErr);
-        }
+          return res;
+        }),
 
-        // Pull live sheet transactions (always bypass cache so spreadsheet is single source of truth)
-        try {
-          // v3.15.7 FIX-1: stamp captured when this pull STARTS — the reconciler
-          // uses it to discard late responses from older fetch rounds.
-          const pullStamp = Date.now();
-          clearSheetInspectionCache();
-          const report = await inspectLiveGoogleSheet(options.token || null, targetSheetId, true);
-          if (report.sampleTransactions && report.sampleTransactions.length > 0) {
-            const merged = mergeSheetWithLocalPending(report.sampleTransactions);
-            const normalized = normalizeProjectMonthlyVouchers(merged);
-            saveTransactions(normalized);
-            pulledCount = normalized.length;
-            window.dispatchEvent(new CustomEvent('gate_transactions_updated', { detail: { items: normalized, stamp: pullStamp } }));
-            saveTransactionsToCloud(normalized, false).catch(() => {});
-          } else {
-            // Fallback to cloud if sheet returned empty
-            const cloudTxs = await fetchTransactionsFromCloud();
-            if (cloudTxs && cloudTxs.length > 0) {
-              const normalized = normalizeProjectMonthlyVouchers(cloudTxs);
+        // 2. Projects
+        fetchProjectsFromGoogleSheet(targetSheetId).then(res => {
+          if (res.success && res.projects?.length > 0) {
+            window.dispatchEvent(new CustomEvent('gate_projects_updated', { detail: res.projects }));
+          }
+          return res;
+        }),
+
+        // 3. Users
+        fetchUsersFromGoogleSheet().then(res => {
+          if (res.success && res.users?.length > 0) {
+            window.dispatchEvent(new CustomEvent('gate_users_updated', { detail: res.users }));
+          }
+          return res;
+        }),
+
+        // 4. Transactions & pending push
+        (async () => {
+          let pulledCount = 0;
+          let pushedCount = 0;
+
+          // Push pending local changes to sheet first if any
+          try {
+            const pending = getPendingSyncTransactions();
+            if (pending.length > 0) {
+              const pRes = await pushPendingTransactionsToSheets(options.token);
+              if (pRes.success) {
+                pushedCount = pRes.pushedCount;
+              }
+            }
+          } catch (pushErr) {
+            console.warn('Auto-sync push pending error:', pushErr);
+          }
+
+          // Pull live sheet transactions (always bypass cache so spreadsheet is single source of truth)
+          try {
+            // v3.15.7 FIX-1: stamp captured when this pull STARTS — the reconciler
+            // uses it to discard late responses from older fetch rounds.
+            const pullStamp = Date.now();
+            clearSheetInspectionCache();
+            const report = await inspectLiveGoogleSheet(options.token || null, targetSheetId, true);
+            if (report.sampleTransactions && report.sampleTransactions.length > 0) {
+              const merged = mergeSheetWithLocalPending(report.sampleTransactions);
+              const normalized = normalizeProjectMonthlyVouchers(merged);
               saveTransactions(normalized);
               pulledCount = normalized.length;
               window.dispatchEvent(new CustomEvent('gate_transactions_updated', { detail: { items: normalized, stamp: pullStamp } }));
+              saveTransactionsToCloud(normalized, false).catch(() => {});
+            } else {
+              // Fallback to cloud if sheet returned empty
+              const cloudTxs = await fetchTransactionsFromCloud();
+              if (cloudTxs && cloudTxs.length > 0) {
+                const normalized = normalizeProjectMonthlyVouchers(cloudTxs);
+                saveTransactions(normalized);
+                pulledCount = normalized.length;
+                window.dispatchEvent(new CustomEvent('gate_transactions_updated', { detail: { items: normalized, stamp: pullStamp } }));
+              }
             }
+          } catch (pullErr) {
+            console.warn('Auto-sync pull live sheet error:', pullErr);
           }
-        } catch (pullErr) {
-          console.warn('Auto-sync pull live sheet error:', pullErr);
-        }
 
-        return {
-          success: true,
-          pulledCount,
-          pushedCount
+          return {
+            success: true,
+            pulledCount,
+            pushedCount
+          };
+        })()
+      ]);
+
+      // Format results
+      if (cohResult.status === 'fulfilled') {
+        summary.cashOnHand = {
+          success: cohResult.value.success,
+          count: cohResult.value.entries?.length || 0,
+          message: cohResult.value.message
         };
-      })()
-    ]);
+      } else {
+        summary.cashOnHand = { success: false, message: cohResult.reason?.message || 'Error CashOnHand' };
+      }
 
-    // Format results
-    if (cohResult.status === 'fulfilled') {
-      summary.cashOnHand = {
-        success: cohResult.value.success,
-        count: cohResult.value.entries?.length || 0,
-        message: cohResult.value.message
-      };
-    } else {
-      summary.cashOnHand = { success: false, message: cohResult.reason?.message || 'Error CashOnHand' };
+      if (projResult.status === 'fulfilled') {
+        summary.projects = {
+          success: projResult.value.success,
+          count: projResult.value.projects?.length || 0,
+          message: projResult.value.message
+        };
+      } else {
+        summary.projects = { success: false, message: projResult.reason?.message || 'Error Projects' };
+      }
+
+      if (userResult.status === 'fulfilled') {
+        summary.users = {
+          success: userResult.value.success,
+          count: userResult.value.users?.length || 0,
+          message: userResult.value.message
+        };
+      } else {
+        summary.users = { success: false, message: userResult.reason?.message || 'Error Users' };
+      }
+
+      if (txResult.status === 'fulfilled') {
+        summary.transactions = {
+          success: txResult.value.success,
+          count: txResult.value.pulledCount,
+          pushedPending: txResult.value.pushedCount,
+          message: `Tarik ${txResult.value.pulledCount} tx, push ${txResult.value.pushedCount} pending.`
+        };
+      } else {
+        summary.transactions = { success: false, message: txResult.reason?.message || 'Error Transactions' };
+      }
+
+      lastSyncTimestamp = Date.now();
+      try {
+        localStorage.setItem('gate_last_all_sheets_sync_v1', JSON.stringify(summary));
+      } catch {}
+
+      window.dispatchEvent(new CustomEvent('gate_all_sheets_synced', { detail: summary }));
+      return summary;
+    } finally {
+      isSyncingInProgress = false;
+      inFlightSyncPromise = null;
     }
+  };
 
-    if (projResult.status === 'fulfilled') {
-      summary.projects = {
-        success: projResult.value.success,
-        count: projResult.value.projects?.length || 0,
-        message: projResult.value.message
-      };
-    } else {
-      summary.projects = { success: false, message: projResult.reason?.message || 'Error Projects' };
-    }
-
-    if (userResult.status === 'fulfilled') {
-      summary.users = {
-        success: userResult.value.success,
-        count: userResult.value.users?.length || 0,
-        message: userResult.value.message
-      };
-    } else {
-      summary.users = { success: false, message: userResult.reason?.message || 'Error Users' };
-    }
-
-    if (txResult.status === 'fulfilled') {
-      summary.transactions = {
-        success: txResult.value.success,
-        count: txResult.value.pulledCount,
-        pushedPending: txResult.value.pushedCount,
-        message: `Tarik ${txResult.value.pulledCount} tx, push ${txResult.value.pushedCount} pending.`
-      };
-    } else {
-      summary.transactions = { success: false, message: txResult.reason?.message || 'Error Transactions' };
-    }
-
-    lastSyncTimestamp = Date.now();
-    try {
-      localStorage.setItem('gate_last_all_sheets_sync_v1', JSON.stringify(summary));
-    } catch {}
-
-    window.dispatchEvent(new CustomEvent('gate_all_sheets_synced', { detail: summary }));
-  } finally {
-    isSyncingInProgress = false;
-  }
-
-  return summary;
+  inFlightSyncPromise = runSync();
+  return inFlightSyncPromise;
 }
 
 /**

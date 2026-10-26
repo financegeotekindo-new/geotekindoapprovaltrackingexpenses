@@ -21,23 +21,28 @@ export const GateSplashScreen: React.FC<GateSplashScreenProps> = ({
   }, [onFinish]);
 
   useEffect(() => {
-    const startTime = Date.now();
+    finishedRef.current = false;
+    const startTime = performance.now();
     let fadeTimeout: ReturnType<typeof setTimeout> | null = null;
+    let hardBackupTimeout: ReturnType<typeof setTimeout> | null = null;
+
+    const completeNow = () => {
+      if (onFinishRef.current) {
+        onFinishRef.current();
+      }
+    };
 
     const triggerFinish = () => {
       if (finishedRef.current) return;
       finishedRef.current = true;
       setProgress(100);
       setIsFadingOut(true);
-      fadeTimeout = setTimeout(() => {
-        if (onFinishRef.current) {
-          onFinishRef.current();
-        }
-      }, 350);
+      fadeTimeout = setTimeout(completeNow, 260);
+      hardBackupTimeout = setTimeout(completeNow, 500);
     };
 
-    const interval = setInterval(() => {
-      const elapsed = Date.now() - startTime;
+    const tick = () => {
+      const elapsed = Math.max(0, performance.now() - startTime);
       const pct = Math.min(100, Math.floor((elapsed / minDurationMs) * 100));
       setProgress(pct);
 
@@ -45,24 +50,40 @@ export const GateSplashScreen: React.FC<GateSplashScreenProps> = ({
         clearInterval(interval);
         triggerFinish();
       }
-    }, 30);
+    };
 
-    // Failsafe so mobile timer throttling never leaves the splash screen stuck
+    const interval = setInterval(tick, 50);
+
+    // Failsafe so background tab / mobile timer throttling never leaves the splash screen stuck
     const failsafe = setTimeout(() => {
       clearInterval(interval);
       triggerFinish();
-    }, minDurationMs + 600);
+    }, minDurationMs + 450);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        tick();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
       clearInterval(interval);
       clearTimeout(failsafe);
       if (fadeTimeout) clearTimeout(fadeTimeout);
+      if (hardBackupTimeout) clearTimeout(hardBackupTimeout);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [minDurationMs]);
 
   return (
     <div
-      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center bg-gradient-to-br from-[#001129] via-[#00204A] to-[#000d20] text-white transition-opacity duration-350 ease-out select-none overflow-hidden ${
+      onClick={() => {
+        if (progress >= 100 || isFadingOut) {
+          onFinishRef.current?.();
+        }
+      }}
+      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center bg-gradient-to-br from-[#001129] via-[#00204A] to-[#000d20] text-white transition-opacity duration-300 ease-out select-none overflow-hidden ${
         isFadingOut ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
     >

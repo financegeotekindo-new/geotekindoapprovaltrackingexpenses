@@ -8,7 +8,7 @@ import { verifyUserPasswordViaWebhook, changePasswordViaWebhook } from '../servi
 import { storeLocalSession } from '../services/sessionService';
 import { getWebhookUrl, saveWebhookUrl, saveWebhookAuthKey } from '../services/autoSyncService';
 import { subscribeToSharedWorkspace, fetchSharedWorkspaceFromCloud } from '../services/firestoreService';
-import { resetAllLocalCacheAndReload } from '../config/webhookConfig';
+import { resetAllLocalCacheAndReload, sanitizeWebhookUrl } from '../config/webhookConfig';
 
 interface LoginPageProps {
   // v3.14.0: param kedua = sesi persisten (token 64-hex + sessionId), opsional.
@@ -24,8 +24,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, webhookUrl
     let isMounted = true;
 
     if (webhookUrl && webhookUrl.trim().length > 0) {
+      const clean = sanitizeWebhookUrl(webhookUrl);
       setHasWebhook(true);
-      saveWebhookUrl(webhookUrl);
+      saveWebhookUrl(clean);
     } else {
       const local = getWebhookUrl();
       if (local && local.trim().length > 0) {
@@ -37,8 +38,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, webhookUrl
     fetchSharedWorkspaceFromCloud().then(session => {
       if (!isMounted) return;
       if (session?.webhookUrl) {
+        const clean = sanitizeWebhookUrl(session.webhookUrl);
         setHasWebhook(true);
-        saveWebhookUrl(session.webhookUrl);
+        saveWebhookUrl(clean);
         if (session.authKey) {
           saveWebhookAuthKey(session.authKey);
         }
@@ -49,8 +51,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, webhookUrl
     const unsub = subscribeToSharedWorkspace((session) => {
       if (!isMounted) return;
       if (session.isConnected && session.webhookUrl) {
+        const clean = sanitizeWebhookUrl(session.webhookUrl);
         setHasWebhook(true);
-        saveWebhookUrl(session.webhookUrl);
+        saveWebhookUrl(clean);
         if (session.authKey) {
           saveWebhookAuthKey(session.authKey);
         }

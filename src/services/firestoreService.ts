@@ -146,6 +146,8 @@ export async function clearSharedWorkspaceFromCloud(): Promise<void> {
   return;
 }
 
+import { sanitizeWebhookUrl, sanitizeWebhookSecret } from '../config/webhookConfig';
+
 /**
  * Fetches the shared Google Workspace connection from Cloud Firestore once.
  * Ensures freshly opened devices and browsers instantly inherit Super Admin's connection.
@@ -158,7 +160,11 @@ export async function fetchSharedWorkspaceFromCloud(): Promise<SharedWorkspaceDo
     if (snapshot.exists()) {
       const data = snapshot.data() as SharedWorkspaceDoc;
       if (data && (data.webhookUrl || data.token)) {
-        return data;
+        return {
+          ...data,
+          webhookUrl: data.webhookUrl ? sanitizeWebhookUrl(data.webhookUrl) : null,
+          authKey: data.authKey ? sanitizeWebhookSecret(data.authKey) : null
+        };
       }
     }
     const ref2 = doc(db, 'system_config', 'shared_workspace');
@@ -166,7 +172,11 @@ export async function fetchSharedWorkspaceFromCloud(): Promise<SharedWorkspaceDo
     if (snap2.exists()) {
       const data2 = snap2.data() as SharedWorkspaceDoc;
       if (data2 && (data2.webhookUrl || data2.token)) {
-        return data2;
+        return {
+          ...data2,
+          webhookUrl: data2.webhookUrl ? sanitizeWebhookUrl(data2.webhookUrl) : null,
+          authKey: data2.authKey ? sanitizeWebhookSecret(data2.authKey) : null
+        };
       }
     }
   } catch (err: any) {
@@ -183,12 +193,14 @@ export async function fetchSharedWorkspaceFromCloud(): Promise<SharedWorkspaceDo
 
 /**
  * Subscribes to real-time changes to the shared Google Workspace connection across all devices.
+ * Deduplicates emissions by connection signature so `updatedAt` heartbeats never cause infinite sync loops.
  */
 export function subscribeToSharedWorkspace(
   onChange: (session: { isConnected: boolean; token: string | null; webhookUrl: string | null; authKey?: string | null; meta: any }) => void
 ): Unsubscribe | null {
   if (!db || isFirestoreQuotaExhausted()) return null;
   let unsub: Unsubscribe | null = null;
+  let lastEmittedSig: string | null = null;
   try {
     const ref = doc(db, 'system_config', 'google_workspace');
     unsub = onSnapshot(
@@ -196,17 +208,26 @@ export function subscribeToSharedWorkspace(
       snapshot => {
         if (snapshot.exists()) {
           const data = snapshot.data() as SharedWorkspaceDoc;
-          const hasConn = Boolean(data && (data.token || data.webhookUrl));
+          const cleanWebhookUrl = data?.webhookUrl ? sanitizeWebhookUrl(data.webhookUrl) : null;
+          const cleanAuthKey = data?.authKey ? sanitizeWebhookSecret(data.authKey) : null;
+          const cleanToken = data?.token || null;
+          const hasConn = Boolean(data && (cleanToken || cleanWebhookUrl));
           if (data && data.isConnected && hasConn) {
+            const sig = `1|${cleanToken || ''}|${cleanWebhookUrl || ''}|${cleanAuthKey || ''}`;
+            if (sig === lastEmittedSig) return;
+            lastEmittedSig = sig;
             onChange({
               isConnected: true,
-              token: data.token || null,
-              webhookUrl: data.webhookUrl || null,
-              authKey: data.authKey || null,
+              token: cleanToken,
+              webhookUrl: cleanWebhookUrl,
+              authKey: cleanAuthKey,
               meta: data.userMeta
             });
             return;
           } else if (data && (data.isConnected === false || !hasConn)) {
+            const sig = '0|||';
+            if (sig === lastEmittedSig) return;
+            lastEmittedSig = sig;
             // Explicitly disconnected in Cloud Firestore by Super Admin
             onChange({
               isConnected: false,

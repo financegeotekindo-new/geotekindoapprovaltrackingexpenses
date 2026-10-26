@@ -299,6 +299,15 @@ export default function App() {
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [showInstructionModal, setShowInstructionModal] = useState(false);
 
+  // Parent-level failsafe so GateSplashScreen never hangs even if browser throttles child timers
+  useEffect(() => {
+    if (!isGateOpening) return;
+    const splashFailsafe = setTimeout(() => {
+      setIsGateOpening(false);
+    }, 2300);
+    return () => clearTimeout(splashFailsafe);
+  }, [isGateOpening]);
+
   useEffect(() => {
     const handleOnline = () => setIsAppOnline(true);
     const handleOffline = () => setIsAppOnline(false);
@@ -679,6 +688,7 @@ export default function App() {
     testFirestoreConnection().catch(e => console.warn('Firestore test notice:', e));
 
     // 4. Real-time Cloud Firestore Workspace Listener (Works across different devices & incognito tabs!)
+    let isFirstWorkspaceSnapshot = true;
     const unsubWorkspace = subscribeToSharedWorkspace((cloudSession) => {
       if (cloudSession.isConnected) {
         if (cloudSession.webhookUrl) {
@@ -700,8 +710,8 @@ export default function App() {
             displayName: 'Google Workspace Geotekindo'
           });
         }
-        // Auto-refresh connected Google Sheet data on workspace update only when logged in (bypass cache)
-        if (localStorage.getItem('gate_active_user_v1')) {
+        // Only trigger a fresh sync on subsequent workspace connection changes (initial mount is handled by single-flight startup sync)
+        if (!isFirstWorkspaceSnapshot && localStorage.getItem('gate_active_user_v1')) {
           clearSheetInspectionCache();
           autoSyncAllConnectedSheetData({
             token: cloudSession.token,
@@ -710,7 +720,9 @@ export default function App() {
             force: true
           }).catch(e => console.warn('Workspace all sheets sync notice:', e));
         }
+        isFirstWorkspaceSnapshot = false;
       } else {
+        isFirstWorkspaceSnapshot = false;
         // Disconnected by Super Admin
         setWebhookUrlState(null);
         saveWebhookUrl('');
@@ -920,8 +932,13 @@ export default function App() {
   }, [googleToken, sheetIdInput]);
 
   // Tab Navigation Auto-Sync: Auto-pull and sync domain-specific Google Sheet data when switching tabs (bypass cache)!
+  const prevTabRef = useRef<string>(activeTab);
   useEffect(() => {
     if (!currentUser) return;
+    // Skip redundant initial mount run since startup/login already runs autoSyncAllConnectedSheetData for all sheets
+    if (prevTabRef.current === activeTab) return;
+    prevTabRef.current = activeTab;
+
     if (activeTab === 'cash_on_hand') {
       syncCashOnHandOnly(sheetIdInput.trim());
     } else if (activeTab === 'tambah' || activeTab === 'transaksi' || activeTab === 'cetak') {
