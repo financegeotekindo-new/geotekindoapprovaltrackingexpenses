@@ -886,7 +886,7 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
                         className="py-1.5 px-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition"
                         title="Buka rincian transaksi departemen di daftar transaksi"
                       >
-                        <span>Nota db ({dept.txCount})</span>
+                        <span>Transaction ({dept.txCount})</span>
                         <ChevronRight className="w-3 h-3 text-slate-400" />
                       </button>
                     )}
