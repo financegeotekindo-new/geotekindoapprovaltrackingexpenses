@@ -13,6 +13,7 @@ import {
   Shield,
   ExternalLink
 } from 'lucide-react';
+import { useLanguage } from '../utils/i18n';
 
 interface InstructionModalProps {
   isOpen: boolean;
@@ -25,6 +26,7 @@ export const InstructionModal: React.FC<InstructionModalProps> = ({
   onClose,
   onNavigateTab
 }) => {
+  const { t } = useLanguage();
   const [activeTopic, setActiveTopic] = useState<'input' | 'print' | 'laporan' | 'summary'>('input');
 
   if (!isOpen) return null;
@@ -32,25 +34,25 @@ export const InstructionModal: React.FC<InstructionModalProps> = ({
   const topics = [
     {
       id: 'input' as const,
-      label: 'Input Transaksi',
+      label: t.instrTabInput,
       icon: PlusSquare,
       color: 'teal'
     },
     {
       id: 'print' as const,
-      label: 'Cetak Voucher',
+      label: t.instrTabPrint,
       icon: Printer,
       color: 'blue'
     },
     {
       id: 'laporan' as const,
-      label: 'Laporan Proyek',
+      label: t.instrTabReport,
       icon: BarChart2,
       color: 'purple'
     },
     {
       id: 'summary' as const,
-      label: 'Summary Dept',
+      label: t.instrTabSummary,
       icon: MessageSquare,
       color: 'emerald'
     }
@@ -63,17 +65,17 @@ export const InstructionModal: React.FC<InstructionModalProps> = ({
         <div className="p-4 sm:p-5 bg-gradient-to-r from-[#00204A] via-[#002B7F] to-[#00204A] text-white flex items-center justify-between flex-shrink-0">
           <div className="space-y-0.5">
             <span className="text-[10px] font-bold text-teal-300 uppercase tracking-widest block">
-              PANDUAN OPERASIONAL CEPAT
+              {t.instrEyebrow}
             </span>
             <h3 className="text-base sm:text-lg font-bold flex items-center gap-2">
-              <span>Instruksi Penggunaan Sistem GATE</span>
+              <span>{t.instrTitle}</span>
             </h3>
           </div>
           <button
             type="button"
             onClick={onClose}
             className="p-1.5 text-white/70 hover:text-white hover:bg-white/10 rounded-xl transition"
-            aria-label="Tutup panduan"
+            aria-label={t.instrCloseAria}
           >
             <X className="w-5 h-5" />
           </button>
@@ -81,14 +83,14 @@ export const InstructionModal: React.FC<InstructionModalProps> = ({
 
         {/* Topic Tabs */}
         <div className="flex border-b border-slate-200 bg-slate-50/80 p-1.5 gap-1.5 overflow-x-auto no-scrollbar flex-shrink-0">
-          {topics.map(t => {
-            const Icon = t.icon;
-            const isActive = activeTopic === t.id;
+          {topics.map(topic => {
+            const Icon = topic.icon;
+            const isActive = activeTopic === topic.id;
             return (
               <button
-                key={t.id}
+                key={topic.id}
                 type="button"
-                onClick={() => setActiveTopic(t.id)}
+                onClick={() => setActiveTopic(topic.id)}
                 className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition whitespace-nowrap ${
                   isActive
                     ? 'bg-white text-[#00204A] shadow-xs border border-slate-200'
@@ -96,7 +98,7 @@ export const InstructionModal: React.FC<InstructionModalProps> = ({
                 }`}
               >
                 <Icon className={`w-3.5 h-3.5 ${isActive ? 'text-teal-600' : 'text-slate-400'}`} />
-                <span>{t.label}</span>
+                <span>{topic.label}</span>
               </button>
             );
           })}
@@ -109,9 +111,9 @@ export const InstructionModal: React.FC<InstructionModalProps> = ({
               <div className="p-3.5 rounded-xl bg-teal-50/60 border border-teal-200/80 flex items-start gap-3">
                 <PlusSquare className="w-5 h-5 text-teal-700 flex-shrink-0 mt-0.5" />
                 <div className="space-y-1">
-                  <h4 className="font-bold text-sm text-[#00204A]">Input Transaksi Cepat (3 Langkah)</h4>
+                  <h4 className="font-bold text-sm text-[#00204A]">{t.instrInputTitle}</h4>
                   <p className="text-slate-600 leading-relaxed text-[11px]">
-                    Dirancang agar input pengeluaran harian selesai dalam hitungan detik.
+                    {t.instrInputSubtitle}
                   </p>
                 </div>
               </div>
@@ -122,9 +124,9 @@ export const InstructionModal: React.FC<InstructionModalProps> = ({
                     1
                   </span>
                   <div>
-                    <strong className="text-slate-900 block">Isi 4 Kolom Inti</strong>
+                    <strong className="text-slate-900 block">{t.instrInputS1Title}</strong>
                     <span className="text-slate-600">
-                      Pilih <strong>Kode Proyek</strong>, <strong>Tanggal</strong>, <strong>Nominal (IDR)</strong>, dan <strong>Keterangan Pengeluaran</strong>.
+                      {t.instrInputS1Pre}<strong>{t.instrInputS1F1}</strong>{t.instrInputS1Sep1}<strong>{t.instrInputS1F2}</strong>{t.instrInputS1Sep2}<strong>{t.instrInputS1F3}</strong>{t.instrInputS1Sep3}<strong>{t.instrInputS1F4}</strong>{t.instrInputS1End}
                     </span>
                   </div>
                 </div>
@@ -134,9 +136,9 @@ export const InstructionModal: React.FC<InstructionModalProps> = ({
                     2
                   </span>
                   <div>
-                    <strong className="text-slate-900 block">Pajak & Biaya Admin (Opsional)</strong>
+                    <strong className="text-slate-900 block">{t.instrInputS2Title}</strong>
                     <span className="text-slate-600">
-                      Klik panel <strong>"+ Pajak & Biaya Admin (Opsional)"</strong> hanya jika transaksi memiliki PPN, PPh (23/21/4(2)), atau biaya admin bank.
+                      {t.instrInputS2Pre}<strong>{t.instrInputS2F1}</strong>{t.instrInputS2Post}
                     </span>
                   </div>
                 </div>
@@ -146,9 +148,9 @@ export const InstructionModal: React.FC<InstructionModalProps> = ({
                     3
                   </span>
                   <div>
-                    <strong className="text-slate-900 block">Unggah, Scan, atau Susulkan Nota via Edit</strong>
+                    <strong className="text-slate-900 block">{t.instrInputS3Title}</strong>
                     <span className="text-slate-600">
-                      Klik <strong>Pilih File</strong> atau <strong>Buka Scanner & PDF Studio</strong>, lalu tekan <strong>SUBMIT EXPENSE</strong>. Jika nota fisik baru ada belakangan, Anda dapat menyusulkan foto/PDF kapan saja lewat tombol <strong>Edit</strong> (termasuk setelah transaksi disetujui) tanpa mereset status approval.
+                      {t.instrInputS3Pre}<strong>{t.instrInputS3F1}</strong>{t.instrInputS3M1}<strong>{t.instrInputS3F2}</strong>{t.instrInputS3M2}<strong>{t.instrInputS3F3}</strong>{t.instrInputS3M3}<strong>{t.instrInputS3F4}</strong>{t.instrInputS3Post}
                     </span>
                   </div>
                 </div>
@@ -164,7 +166,7 @@ export const InstructionModal: React.FC<InstructionModalProps> = ({
                   className="w-full py-2.5 rounded-xl bg-[#00204A] hover:bg-[#002B7F] text-white font-bold transition flex items-center justify-center gap-1.5 shadow-xs"
                 >
                   <PlusSquare className="w-4 h-4 text-teal-300" />
-                  <span>Buka Form Input Transaksi</span>
+                  <span>{t.instrInputOpenBtn}</span>
                 </button>
               )}
             </div>
@@ -175,9 +177,9 @@ export const InstructionModal: React.FC<InstructionModalProps> = ({
               <div className="p-3.5 rounded-xl bg-blue-50/60 border border-blue-200/80 flex items-start gap-3">
                 <Printer className="w-5 h-5 text-blue-700 flex-shrink-0 mt-0.5" />
                 <div className="space-y-1">
-                  <h4 className="font-bold text-sm text-[#00204A]">Cara Mencetak Voucher Resmi 2-in-1</h4>
+                  <h4 className="font-bold text-sm text-[#00204A]">{t.instrPrintTitle}</h4>
                   <p className="text-slate-600 leading-relaxed text-[11px]">
-                    Format standar A5 resmi PT Geotekindo dilengkapi QR Code verifikasi approval.
+                    {t.instrPrintSubtitle}
                   </p>
                 </div>
               </div>
@@ -188,9 +190,9 @@ export const InstructionModal: React.FC<InstructionModalProps> = ({
                     1
                   </span>
                   <div>
-                    <strong className="text-slate-900 block">Pilih Voucher yang Akan Dicetak</strong>
+                    <strong className="text-slate-900 block">{t.instrPrintS1Title}</strong>
                     <span className="text-slate-600">
-                      Buka menu <strong>Cetak Voucher</strong>, cari berdasarkan nomor BKK/BKM, nama vendor, atau proyek.
+                      {t.instrPrintS1Pre}<strong>{t.instrPrintS1F1}</strong>{t.instrPrintS1Post}
                     </span>
                   </div>
                 </div>
@@ -200,9 +202,9 @@ export const InstructionModal: React.FC<InstructionModalProps> = ({
                     2
                   </span>
                   <div>
-                    <strong className="text-slate-900 block">Pilih Opsi Cetak Standar atau 2-in-1</strong>
+                    <strong className="text-slate-900 block">{t.instrPrintS2Title}</strong>
                     <span className="text-slate-600">
-                      Gunakan tombol <strong>Cetak 2-in-1</strong> untuk menggabungkan voucher form A5 dengan pratinjau nota fisik dari Google Drive dalam satu dokumen cetak.
+                      {t.instrPrintS2Pre}<strong>{t.instrPrintS2F1}</strong>{t.instrPrintS2Post}
                     </span>
                   </div>
                 </div>
@@ -212,9 +214,9 @@ export const InstructionModal: React.FC<InstructionModalProps> = ({
                     3
                   </span>
                   <div>
-                    <strong className="text-slate-900 block">Verifikasi QR Code Log Approval</strong>
+                    <strong className="text-slate-900 block">{t.instrPrintS3Title}</strong>
                     <span className="text-slate-600">
-                      Setiap voucher mencantumkan QR Code otentik yang dapat di-scan dengan HP tanpa perlu login untuk memverifikasi keabsahan tanda tangan Site Manager &amp; Project Manager.
+                      {t.instrPrintS3Body}
                     </span>
                   </div>
                 </div>
@@ -230,7 +232,7 @@ export const InstructionModal: React.FC<InstructionModalProps> = ({
                   className="w-full py-2.5 rounded-xl bg-[#00204A] hover:bg-[#002B7F] text-white font-bold transition flex items-center justify-center gap-1.5 shadow-xs"
                 >
                   <Printer className="w-4 h-4 text-teal-300" />
-                  <span>Buka Menu Cetak Voucher</span>
+                  <span>{t.instrPrintOpenBtn}</span>
                 </button>
               )}
             </div>
@@ -241,9 +243,9 @@ export const InstructionModal: React.FC<InstructionModalProps> = ({
               <div className="p-3.5 rounded-xl bg-purple-50/60 border border-purple-200/80 flex items-start gap-3">
                 <BarChart2 className="w-5 h-5 text-purple-700 flex-shrink-0 mt-0.5" />
                 <div className="space-y-1">
-                  <h4 className="font-bold text-sm text-[#00204A]">Cara Filter Laporan & Analitik Biaya</h4>
+                  <h4 className="font-bold text-sm text-[#00204A]">{t.instrReportTitle}</h4>
                   <p className="text-slate-600 leading-relaxed text-[11px]">
-                    Rekapitulasi realisasi anggaran per proyek dan periode waktu tertentu.
+                    {t.instrReportSubtitle}
                   </p>
                 </div>
               </div>
@@ -254,9 +256,9 @@ export const InstructionModal: React.FC<InstructionModalProps> = ({
                     1
                   </span>
                   <div>
-                    <strong className="text-slate-900 block">Filter Berdasarkan Proyek</strong>
+                    <strong className="text-slate-900 block">{t.instrReportS1Title}</strong>
                     <span className="text-slate-600">
-                      Gunakan dropdown proyek untuk memilih <strong>Semua Proyek</strong> atau proyek spesifik (misal: <strong>26IN04</strong>, <strong>22IN06</strong>).
+                      {t.instrReportS1Pre}<strong>{t.instrReportS1F1}</strong>{t.instrReportS1M1}<strong>{t.instrReportS1F2}</strong>{t.instrReportS1Sep}<strong>{t.instrReportS1F3}</strong>{t.instrReportS1End}
                     </span>
                   </div>
                 </div>
@@ -266,9 +268,9 @@ export const InstructionModal: React.FC<InstructionModalProps> = ({
                     2
                   </span>
                   <div>
-                    <strong className="text-slate-900 block">Pilih Rentang Tanggal atau Preset Cepat</strong>
+                    <strong className="text-slate-900 block">{t.instrReportS2Title}</strong>
                     <span className="text-slate-600">
-                      Pilih tanggal mulai & selesai, atau klik preset cepat seperti <strong>Bulan Ini</strong>, <strong>Bulan Lalu</strong>, atau <strong>30 Hari Terakhir</strong>.
+                      {t.instrReportS2Pre}<strong>{t.instrReportS2F1}</strong>{t.instrReportS2Sep1}<strong>{t.instrReportS2F2}</strong>{t.instrReportS2Sep2}<strong>{t.instrReportS2F3}</strong>{t.instrReportS2End}
                     </span>
                   </div>
                 </div>
@@ -278,9 +280,9 @@ export const InstructionModal: React.FC<InstructionModalProps> = ({
                     3
                   </span>
                   <div>
-                    <strong className="text-slate-900 block">Pantau Rincian 9 Kategori Biaya</strong>
+                    <strong className="text-slate-900 block">{t.instrReportS3Title}</strong>
                     <span className="text-slate-600">
-                      Sistem menampilkan persentase dan total rupiah riil per pos pengeluaran secara terstruktur tanpa ada kategori yang tertukar.
+                      {t.instrReportS3Body}
                     </span>
                   </div>
                 </div>
@@ -296,7 +298,7 @@ export const InstructionModal: React.FC<InstructionModalProps> = ({
                   className="w-full py-2.5 rounded-xl bg-[#00204A] hover:bg-[#002B7F] text-white font-bold transition flex items-center justify-center gap-1.5 shadow-xs"
                 >
                   <BarChart2 className="w-4 h-4 text-teal-300" />
-                  <span>Buka Laporan Proyek</span>
+                  <span>{t.instrReportOpenBtn}</span>
                 </button>
               )}
             </div>
@@ -307,9 +309,9 @@ export const InstructionModal: React.FC<InstructionModalProps> = ({
               <div className="p-3.5 rounded-xl bg-emerald-50/60 border border-emerald-200/80 flex items-start gap-3">
                 <MessageSquare className="w-5 h-5 text-emerald-700 flex-shrink-0 mt-0.5" />
                 <div className="space-y-1">
-                  <h4 className="font-bold text-sm text-[#00204A]">Melihat Ringkasan Finansial Departemen</h4>
+                  <h4 className="font-bold text-sm text-[#00204A]">{t.instrSummaryTitle}</h4>
                   <p className="text-slate-600 leading-relaxed text-[11px]">
-                    Analisis belanja per departemen (SHE, Sipil, Mekanik, HRD, dsb.) dengan privasi hak akses yang aman.
+                    {t.instrSummarySubtitle}
                   </p>
                 </div>
               </div>
@@ -320,9 +322,9 @@ export const InstructionModal: React.FC<InstructionModalProps> = ({
                     1
                   </span>
                   <div>
-                    <strong className="text-slate-900 block">Hak Akses Otomatis Sesuai Departemen</strong>
+                    <strong className="text-slate-900 block">{t.instrSummaryS1Title}</strong>
                     <span className="text-slate-600">
-                      Pengguna umum hanya melihat ringkasan departemennya sendiri. Project Manager, Site Manager, dan Finance memiliki akses seluruh departemen.
+                      {t.instrSummaryS1Body}
                     </span>
                   </div>
                 </div>
@@ -332,9 +334,9 @@ export const InstructionModal: React.FC<InstructionModalProps> = ({
                     2
                   </span>
                   <div>
-                    <strong className="text-slate-900 block">Filter Proyek & Periode Aktif</strong>
+                    <strong className="text-slate-900 block">{t.instrSummaryS2Title}</strong>
                     <span className="text-slate-600">
-                      Gunakan filter proyek dan tanggal di bagian atas untuk mempersempit analisis keuangan yang ingin Anda evaluasi.
+                      {t.instrSummaryS2Body}
                     </span>
                   </div>
                 </div>
@@ -344,9 +346,9 @@ export const InstructionModal: React.FC<InstructionModalProps> = ({
                     3
                   </span>
                   <div>
-                    <strong className="text-slate-900 block">Klik Pertanyaan Cepat atau Pos Kategori</strong>
+                    <strong className="text-slate-900 block">{t.instrSummaryS3Title}</strong>
                     <span className="text-slate-600">
-                      Klik tombol pos biaya (misal: <em>Meals & Staff Welfare</em>) atau pertanyaan cepat untuk langsung mendapatkan audit transaksi instan.
+                      {t.instrSummaryS3Pre}<em>{t.instrSummaryS3Em}</em>{t.instrSummaryS3Post}
                     </span>
                   </div>
                 </div>
@@ -362,7 +364,7 @@ export const InstructionModal: React.FC<InstructionModalProps> = ({
                   className="w-full py-2.5 rounded-xl bg-[#00204A] hover:bg-[#002B7F] text-white font-bold transition flex items-center justify-center gap-1.5 shadow-xs"
                 >
                   <MessageSquare className="w-4 h-4 text-teal-300" />
-                  <span>Buka Ringkasan Finansial</span>
+                  <span>{t.instrSummaryOpenBtn}</span>
                 </button>
               )}
             </div>
@@ -372,14 +374,14 @@ export const InstructionModal: React.FC<InstructionModalProps> = ({
         {/* Footer */}
         <div className="p-3.5 sm:p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between flex-shrink-0">
           <span className="text-[11px] text-slate-500">
-            Sistem Finansial Kas Kecil GATE · PT Geotekindo
+            {t.instrFooterBrand}
           </span>
           <button
             type="button"
             onClick={onClose}
             className="px-4 py-1.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold transition"
           >
-            Tutup Panduan
+            {t.instrCloseBtn}
           </button>
         </div>
       </div>

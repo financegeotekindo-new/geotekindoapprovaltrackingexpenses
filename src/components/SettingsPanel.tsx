@@ -10,6 +10,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { MonitorSmartphone, RefreshCw, LogOut, ShieldCheck } from 'lucide-react';
 import { UserProfile } from '../types';
 import { getActiveSessionList, logoutAllDevices, SessionInfo } from '../services/sessionService';
+import { useLanguage, TranslationFunction } from '../utils/i18n';
 
 interface SettingsPanelProps {
   currentUser: UserProfile | null;
@@ -17,18 +18,21 @@ interface SettingsPanelProps {
   showToast: (text: string, type?: 'ok' | 'err' | 'info') => void;
 }
 
-/** Parse userAgent menjadi label perangkat yang mudah dibaca. */
-function describeDevice(ua?: string): { device: string; browser: string } {
+/** Parse userAgent menjadi label perangkat yang mudah dibaca.
+ *  v3.16.0 P1 — generic device/browser labels come from i18n; platform &
+ *  browser BRAND names (iPhone/Android/Mac/Windows/Linux, Chrome, ...) stay
+ *  literal proper nouns in every language. */
+function describeDevice(ua: string | undefined, t: TranslationFunction): { device: string; browser: string } {
   const s = String(ua || '').toLowerCase();
-  if (!s) return { device: 'Perangkat tidak dikenal', browser: '-' };
-  let device = 'Desktop';
+  if (!s) return { device: t.settingsDeviceUnknown, browser: '-' };
+  let device = t.settingsDeviceDesktop;
   if (/iphone|ipad|ipod/.test(s)) device = 'iPhone / iPad';
   else if (/android/.test(s)) device = 'Android';
-  else if (/mobile/.test(s)) device = 'Perangkat mobile';
+  else if (/mobile/.test(s)) device = t.settingsDeviceMobile;
   else if (/macintosh|mac os/.test(s)) device = 'Mac';
   else if (/windows/.test(s)) device = 'Windows';
   else if (/linux/.test(s)) device = 'Linux';
-  let browser = 'Browser lain';
+  let browser = t.settingsBrowserOther;
   if (s.indexOf('edg/') !== -1) browser = 'Microsoft Edge';
   else if (s.indexOf('opr/') !== -1 || s.indexOf('opera') !== -1) browser = 'Opera';
   else if (s.indexOf('chrome') !== -1 || s.indexOf('crios') !== -1) browser = 'Chrome';
@@ -56,6 +60,7 @@ function formatTs(iso?: string): string {
 }
 
 export default function SettingsPanel({ currentUser, onAllSessionsRevoked, showToast }: SettingsPanelProps) {
+  const { t } = useLanguage(); // v3.16.0 P1 — i18n
   const [sessions, setSessions] = useState<SessionInfo[]>([]);
   const [loading, setLoading] = useState(false);
   const [revoking, setRevoking] = useState(false);
@@ -87,14 +92,15 @@ export default function SettingsPanel({ currentUser, onAllSessionsRevoked, showT
     try {
       const res = await logoutAllDevices();
       if (res.success) {
-        showToast(`Semua sesi dicabut (${res.sessionsRevoked ?? 0} sesi). Anda akan keluar.`, 'ok');
+        showToast(t('settingsAllSessionsRevoked', { count: res.sessionsRevoked ?? 0 }), 'ok');
         setConfirming(false);
         onAllSessionsRevoked();
       } else {
+        // res.message comes from sessionService (out of i18n scope, v3.16.0).
         showToast(res.message, 'err');
       }
     } catch {
-      showToast('Gagal menghubungi server.', 'err');
+      showToast(t.settingsServerUnreachable, 'err');
     } finally {
       setRevoking(false);
     }
@@ -108,9 +114,9 @@ export default function SettingsPanel({ currentUser, onAllSessionsRevoked, showT
             <MonitorSmartphone className="w-4 h-4" />
           </div>
           <div>
-            <h4 className="font-bold text-xs text-[#00204A]">Sesi Aktif</h4>
+            <h4 className="font-bold text-xs text-[#00204A]">{t.settingsActiveSessionsTitle}</h4>
             <p className="text-[11px] text-slate-500">
-              Perangkat yang sedang login ke akun ini.
+              {t.settingsActiveSessionsSubtitle}
             </p>
           </div>
         </div>
@@ -121,7 +127,7 @@ export default function SettingsPanel({ currentUser, onAllSessionsRevoked, showT
           className="px-3.5 py-2 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1.5 transition self-start sm:self-auto"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          <span>{loading ? 'Memuat...' : 'Muat Ulang'}</span>
+          <span>{loading ? t.settingsLoading : t.settingsReloadBtn}</span>
         </button>
       </div>
 
@@ -129,11 +135,11 @@ export default function SettingsPanel({ currentUser, onAllSessionsRevoked, showT
       <div className="space-y-2">
         {sessions.length === 0 && (
           <p className="text-[11px] text-slate-400 italic">
-            {loading ? 'Memuat...' : 'Tidak ada sesi aktif.'}
+            {loading ? t.settingsLoading : t.settingsNoActiveSessions}
           </p>
         )}
         {sessions.map((s) => {
-          const { device, browser } = describeDevice(s.deviceInfo?.userAgent);
+          const { device, browser } = describeDevice(s.deviceInfo?.userAgent, t);
           return (
             <div
               key={s.sessionId}
@@ -146,12 +152,12 @@ export default function SettingsPanel({ currentUser, onAllSessionsRevoked, showT
                   {device} · {browser}
                   {s.current && (
                     <span className="inline-flex items-center gap-1 rounded-full bg-teal-100 border border-teal-300 text-teal-700 px-1.5 py-0.5 text-[10px] font-bold">
-                      <ShieldCheck className="w-3 h-3" /> Perangkat ini
+                      <ShieldCheck className="w-3 h-3" /> {t.settingsThisDeviceBadge}
                     </span>
                   )}
                 </p>
                 <p className="text-[10px] text-slate-500">
-                  Login: {formatTs(s.createdAt)} · Aktivitas terakhir: {formatTs(s.lastActivity)}
+                  {t('settingsSessionMeta', { login: formatTs(s.createdAt), activity: formatTs(s.lastActivity) })}
                 </p>
               </div>
             </div>
@@ -174,10 +180,10 @@ export default function SettingsPanel({ currentUser, onAllSessionsRevoked, showT
           <LogOut className="w-3.5 h-3.5" />
           <span>
             {revoking
-              ? 'Mencabut sesi...'
+              ? t.settingsRevokingSessions
               : confirming
-                ? 'Klik lagi untuk konfirmasi'
-                : 'Logout Semua Device'}
+                ? t.settingsClickAgainToConfirm
+                : t.settingsLogoutAllBtn}
           </span>
         </button>
         {confirming && !revoking && (
@@ -186,7 +192,7 @@ export default function SettingsPanel({ currentUser, onAllSessionsRevoked, showT
             onClick={() => setConfirming(false)}
             className="text-[11px] text-slate-500 hover:text-slate-700 underline"
           >
-            Batal
+            {t.cancel}
           </button>
         )}
       </div>

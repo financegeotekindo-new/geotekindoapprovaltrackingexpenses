@@ -36,6 +36,7 @@ import { Info, RefreshCw } from 'lucide-react';
 import { VERSION } from '../config/version';
 import { compareVersions, FORCE_VERSION_CHECK_EVENT } from './VersionCheckBanner';
 import { getPendingSyncTransactions } from '../services/transactionService';
+import { useLanguage, TranslationFunction } from '../utils/i18n';
 
 /** localStorage key where unifiedSheetSyncService ALREADY persists the last
  * full-sync summary ({ timestamp, ... }) — read-only here. */
@@ -93,24 +94,28 @@ export interface DataSourceInfo {
   detail: string;
 }
 
-/** Derive the "Sumber Data" field from real signals only. */
-export function describeDataSource(input: { syncTs: number | null; pendingCount: number }): DataSourceInfo {
+/** Derive the "Sumber Data" field from real signals only.
+ * v3.16.0 i18n: `t` is OPTIONAL — when omitted the function returns its
+ * original strings unchanged, so the pure-helper unit tests in
+ * scripts/verify-dana-masuk-fix.ts section [11] keep passing untouched.
+ * The panel component always passes `t` so users see translated copy. */
+export function describeDataSource(input: { syncTs: number | null; pendingCount: number }, t?: TranslationFunction): DataSourceInfo {
   const pending = Math.max(0, Math.floor(Number(input.pendingCount) || 0));
   if (pending > 0) {
     return {
-      label: 'Sheet + antrean lokal',
-      detail: `${pending} transaksi lokal antre sync ke Sheet.`
+      label: t ? t.verFreshSourceLocalQueue : 'Sheet + antrean lokal',
+      detail: t ? t('verFreshSourceLocalQueueDetail', { count: pending }) : `${pending} transaksi lokal antre sync ke Sheet.`
     };
   }
   if (input.syncTs && isFinite(input.syncTs) && input.syncTs > 0) {
     return {
-      label: 'Google Sheets',
-      detail: 'Data terakhir ditarik langsung dari Sheet (sumber kebenaran).'
+      label: t ? t.verFreshSourceSheets : 'Google Sheets',
+      detail: t ? t.verFreshSourceSheetsDetail : 'Data terakhir ditarik langsung dari Sheet (sumber kebenaran).'
     };
   }
   return {
-    label: 'Cache lokal',
-    detail: 'Belum ada sinkronisasi penuh di sesi ini.'
+    label: t ? t.verFreshSourceLocalCache : 'Cache lokal',
+    detail: t ? t.verFreshSourceLocalCacheDetail : 'Belum ada sinkronisasi penuh di sesi ini.'
   };
 }
 
@@ -141,6 +146,7 @@ async function fetchVersionMeta(): Promise<{ version: string; buildTime: string 
 }
 
 export default function VersionFreshnessPanel() {
+  const { t } = useLanguage();
   const [buildTimeIso, setBuildTimeIso] = useState<string>('');
   const [syncTs, setSyncTs] = useState<number | null>(null);
   const [pendingCount, setPendingCount] = useState<number>(0);
@@ -174,7 +180,7 @@ export default function VersionFreshnessPanel() {
     try {
       const meta = await fetchVersionMeta();
       if (!meta) {
-        setStatus({ tone: 'err', text: 'Gagal membaca versi terbaru — periksa koneksi, lalu coba lagi.' });
+        setStatus({ tone: 'err', text: t.verFreshCheckFailed });
         return;
       }
       if (meta.buildTime) setBuildTimeIso(meta.buildTime);
@@ -182,17 +188,17 @@ export default function VersionFreshnessPanel() {
         // Hand over to the VersionCheckBanner FIX-4 flow (auto-reload once,
         // sessionStorage-guarded). This panel never reloads anything itself.
         window.dispatchEvent(new CustomEvent(FORCE_VERSION_CHECK_EVENT));
-        setStatus({ tone: 'info', text: `Versi baru ${meta.version} terdeteksi — pembaruan diproses otomatis.` });
+        setStatus({ tone: 'info', text: t('verFreshNewVersionDetected', { version: meta.version }) });
       } else {
-        setStatus({ tone: 'ok', text: `Versi Anda terbaru (${VERSION}).` });
+        setStatus({ tone: 'ok', text: t('verFreshUpToDate', { version: VERSION }) });
       }
     } finally {
       refreshSyncDisplay();
       setChecking(false);
     }
-  }, [checking, refreshSyncDisplay]);
+  }, [checking, refreshSyncDisplay, t]);
 
-  const source = describeDataSource({ syncTs, pendingCount });
+  const source = describeDataSource({ syncTs, pendingCount }, t);
 
   return (
     <div className="bg-white rounded-xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4">
@@ -202,9 +208,9 @@ export default function VersionFreshnessPanel() {
             <Info className="w-4 h-4" />
           </div>
           <div>
-            <h4 className="font-bold text-xs text-[#00204A]">Versi &amp; Kesegaran Data</h4>
+            <h4 className="font-bold text-xs text-[#00204A]">{t.verFreshTitle}</h4>
             <p className="text-[11px] text-slate-500">
-              Pastikan perangkat ini menjalankan versi terbaru dengan data teranyar.
+              {t.verFreshSubtitle}
             </p>
           </div>
         </div>
@@ -215,27 +221,27 @@ export default function VersionFreshnessPanel() {
           className="px-3.5 py-2 rounded-lg bg-[#00204A] hover:bg-[#002B7F] text-white text-xs font-semibold flex items-center gap-1.5 transition self-start sm:self-auto"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${checking ? 'animate-spin' : ''}`} />
-          <span>{checking ? 'Memeriksa...' : 'Periksa Sekarang'}</span>
+          <span>{checking ? t.verFreshChecking : t.verFreshCheckNow}</span>
         </button>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
         <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
-          <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Versi Aplikasi</p>
+          <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">{t.verFreshAppVersion}</p>
           <p className="text-xs font-bold text-[#00204A] font-mono">{VERSION}</p>
         </div>
         <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
-          <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Waktu Build</p>
+          <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">{t.verFreshBuildTime}</p>
           <p className="text-xs font-semibold text-slate-800">{formatIsoStamp(buildTimeIso)}</p>
         </div>
         <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
-          <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Sinkronisasi Terakhir</p>
+          <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">{t.verFreshLastSync}</p>
           <p className="text-xs font-semibold text-slate-800">
-            {syncTs ? formatStampId(syncTs) : 'Belum ada sinkronisasi penuh di sesi ini'}
+            {syncTs ? formatStampId(syncTs) : t.verFreshNoFullSync}
           </p>
         </div>
         <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
-          <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Sumber Data</p>
+          <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">{t.verFreshDataSource}</p>
           <p className="text-xs font-semibold text-slate-800">{source.label}</p>
           <p className="text-[10px] text-slate-500">{source.detail}</p>
         </div>
@@ -256,7 +262,7 @@ export default function VersionFreshnessPanel() {
       )}
 
       <p className="text-[10px] text-slate-400">
-        Jika versi di sini berbeda dari rilis terbaru, klik Periksa Sekarang — pembaruan diproses otomatis.
+        {t.verFreshFooterHint}
       </p>
     </div>
   );

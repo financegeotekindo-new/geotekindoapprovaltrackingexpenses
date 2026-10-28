@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Eye, EyeOff, AlertCircle, Mail, ShieldCheck, Lock, ChevronRight, KeyRound, CheckCircle2, RefreshCw } from 'lucide-react';
 import { UserProfile } from '../types';
-import { useLanguage, LanguageSwitcher } from '../utils/i18n';
+import { useLanguage, LanguageSwitcher, googleAuthErrorText, adminVerifyErrorText } from '../utils/i18n';
 import { GateLogoIcon, GeotekindoPolosLogo, GeoharbourPolosLogo } from './BrandLogos';
 import { GATE_LOGO_BASE64 } from '../constants/logoData';
 import { verifyUserPasswordViaWebhook, changePasswordViaWebhook } from '../services/passwordService';
@@ -9,6 +9,9 @@ import { storeLocalSession } from '../services/sessionService';
 import { getWebhookUrl, saveWebhookUrl, saveWebhookAuthKey } from '../services/autoSyncService';
 import { subscribeToSharedWorkspace, fetchSharedWorkspaceFromCloud } from '../services/firestoreService';
 import { resetAllLocalCacheAndReload, sanitizeWebhookUrl } from '../config/webhookConfig';
+// v3.16.0 Phase 2 — ADMIN-only Google Drive connection (optional OAuth layer).
+import { signInWithGooglePopup, getSharedDriveSession, saveSharedDriveSession, clearSharedDriveSession } from '../services/auth';
+import { verifyGoogleEmailIsAdmin } from '../services/webhookReadService';
 
 interface LoginPageProps {
   // v3.14.0: param kedua = sesi persisten (token 64-hex + sessionId), opsional.
@@ -89,6 +92,56 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, webhookUrl
   const [mustShowNew, setMustShowNew] = useState(false);
   const [mustError, setMustError] = useState<string | null>(null);
   const [mustLoading, setMustLoading] = useState(false);
+
+  // v3.16.0 Phase 2 — ADMIN Google Drive connect (optional OAuth layer).
+  const [googleStatus, setGoogleStatus] = useState<'idle' | 'connecting' | 'verifying' | 'connected' | 'error'>('idle');
+  const [googleMsg, setGoogleMsg] = useState<string | null>(null);
+  const [connectedGoogleMeta, setConnectedGoogleMeta] = useState<{ email: string; displayName: string; photoURL?: string } | null>(null);
+
+  // Show current shared-drive connection status on mount.
+  useEffect(() => {
+    const shared = getSharedDriveSession();
+    if (shared.isConnected && shared.meta) {
+      setConnectedGoogleMeta(shared.meta);
+      setGoogleStatus('connected');
+    }
+  }, []);
+
+  const handleConnectGoogleDrive = async () => {
+    setGoogleMsg(null);
+    setGoogleStatus('connecting');
+    let res: { token: string; email: string; displayName: string; photoURL?: string };
+    try {
+      res = await signInWithGooglePopup();
+    } catch (e: any) {
+      setGoogleStatus('error');
+      // v3.16.0 P0 — auth.ts throws error CODES; display text comes from i18n.
+      setGoogleMsg(googleAuthErrorText(e, t));
+      return;
+    }
+    setGoogleStatus('verifying');
+    // Verify ADMIN via webhook `read_users` BEFORE persisting anything.
+    const admin = await verifyGoogleEmailIsAdmin(res.email).catch(() => ({ ok: false as const }));
+    if (!admin.ok) {
+      // Non-ADMIN (or unreadable Users): discard the token, save NOTHING.
+      setGoogleStatus('error');
+      // v3.16.0 P0 — code-based detail via i18n; reason stays debug-only.
+      setGoogleMsg(t.loginOnlyAdminCanConnectDrive + ' ' + adminVerifyErrorText(admin, t));
+      return;
+    }
+    const meta = { email: res.email, displayName: res.displayName, photoURL: res.photoURL };
+    saveSharedDriveSession(res.token, meta);
+    setConnectedGoogleMeta(meta);
+    setGoogleStatus('connected');
+  };
+
+  // v3.16.0 P2 — disconnect: clears the shared Drive session and resets state.
+  const handleDisconnectGoogleDrive = () => {
+    clearSharedDriveSession();
+    setConnectedGoogleMeta(null);
+    setGoogleMsg(null);
+    setGoogleStatus('idle');
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -440,6 +493,74 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, webhookUrl
                   </button>
                 </div>
               </div>
+            )}
+          </div>
+
+          {/* v3.16.0 Phase 2 — Hubungkan Google Drive (Admin): optional ADMIN-only
+              OAuth layer. The Webhook login above stays the primary path for ALL
+              users; this block only connects the Shared Drive session, and only
+              after the signed-in email is verified ADMIN via webhook read_users. */}
+          <div className="border-t border-slate-100 pt-2.5 space-y-1.5">
+            <button
+              type="button"
+              onClick={handleConnectGoogleDrive}
+              disabled={googleStatus === 'connecting' || googleStatus === 'verifying'}
+              className="w-full bg-white hover:bg-slate-50 disabled:opacity-70 border border-slate-300 rounded-xl py-2 px-3 flex items-center justify-center gap-2.5 text-xs font-semibold text-slate-700 transition shadow-xs"
+            >
+              <svg width="15" height="15" viewBox="0 0 48 48" aria-hidden="true">
+                <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+                <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+                <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+                <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+              </svg>
+              {/* v3.16.0 P2 — loading spinner while connecting/verifying */}
+              {(googleStatus === 'connecting' || googleStatus === 'verifying') && (
+                <span
+                  className="inline-block w-3.5 h-3.5 border-2 border-slate-300 border-t-slate-700 rounded-full animate-spin"
+                  aria-hidden="true"
+                />
+              )}
+              <span>
+                {googleStatus === 'connecting'
+                  ? t.loginOpeningGoogleLogin
+                  : googleStatus === 'verifying'
+                  ? t.loginVerifyingAdmin
+                  : t.loginConnectGoogleDriveAdmin}
+              </span>
+            </button>
+            <p
+              className={`text-[11px] text-center leading-snug max-w-full ${
+                googleStatus === 'connected'
+                  ? 'text-emerald-700 font-semibold truncate'
+                  : googleStatus === 'error'
+                  ? 'text-rose-600'
+                  : 'text-slate-400'
+              }`}
+              title={
+                googleStatus === 'connected' && connectedGoogleMeta
+                  ? connectedGoogleMeta.email
+                  : undefined
+              }
+            >
+              {googleStatus === 'connected' && connectedGoogleMeta
+                ? t('loginConnectedAs', { email: connectedGoogleMeta.email })
+                : googleStatus === 'error' && googleMsg
+                ? googleMsg
+                : googleStatus === 'connecting'
+                ? t.loginOpeningGoogleLogin
+                : googleStatus === 'verifying'
+                ? t.loginVerifyingAdmin
+                : t.loginNotConnectedAdminNote}
+            </p>
+            {/* v3.16.0 P2 — Disconnect action, only while connected */}
+            {googleStatus === 'connected' && (
+              <button
+                type="button"
+                onClick={handleDisconnectGoogleDrive}
+                className="w-full text-[11px] font-medium text-slate-500 hover:text-rose-600 underline underline-offset-2 transition"
+              >
+                {t.loginDisconnect}
+              </button>
             )}
           </div>
         </div>

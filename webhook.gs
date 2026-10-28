@@ -241,7 +241,7 @@ function getActorRole(ss, email) {
 
 var RBAC_READ_ACTIONS = ['get_headers', 'get_transactions', 'read_transactions', 'read', 'list', 'get_cash_on_hand', 'read_cash_on_hand', 'read_users', 'read_sheet', 'inspect_header_setup'];
 var RBAC_CREATE_ACTIONS = ['upload_attachment', 'append_transaction', 'batch_append'];
-var RBAC_ADMIN_ACTIONS = ['delete_transaction', 'init_cash_on_hand', 'add_cash_on_hand', 'migrate_passwords', 'reset_all_passwords', 'revoke_user_session', 'update_user', 'apply_header_format'];
+var RBAC_ADMIN_ACTIONS = ['delete_transaction', 'init_cash_on_hand', 'add_cash_on_hand', 'migrate_passwords', 'reset_all_passwords', 'revoke_user_session', 'update_user', 'apply_header_format', 'batch_update_transactions', 'list_drive_folder', 'create_sheet_tab', 'sync_users'];
 
 function checkRbac(action, role, data) {
   // Login & baca: sudah digerbang authKey/rate-limit sendiri; semua user internal boleh.
@@ -2930,7 +2930,11 @@ function handlePayload(data) {
     'update_transaction', 'delete_transaction',
     'init_cash_on_hand', 'add_cash_on_hand',
     'migrate_passwords',
-    'apply_header_format'
+    'apply_header_format',
+    // v3.16.0 Phase 2 — ADMIN gap-filling actions (all four fail-closed on
+    // missing/invalid session, same as the write actions above).
+    'batch_update_transactions', 'sync_users',
+    'create_sheet_tab', 'list_drive_folder'
   ];
   if (SESSION_REQUIRED_ACTIONS.indexOf(action) !== -1) {
     var sessCheck = requireValidSession_(data);
@@ -3649,6 +3653,273 @@ function handlePayload(data) {
         success: true,
         updatedRows: fixedRowsCount,
         message: fixedRowsCount + ' nomor voucher berhasil diperbaiki di Google Sheets tab db.'
+      }, reqIdempotencyKey);
+    }
+
+    // =========================================================================
+    // 6c. BATCH UPDATE TRANSACTIONS — v3.16.0 Phase 2 (gap audit item 1:
+    // bulk approval-status write-back). Item-by-item mirror of the inline
+    // update_transaction logic (section 6): same txId+derivative matching,
+    // self-approval block, status state-machine, server tax recalc and
+    // per-project balance recompute. The copy is deliberate so the existing
+    // update_transaction action stays byte-identical (no behaviour change to
+    // the 31 existing actions). One failing item does NOT abort the rest;
+    // each item result is reported individually.
+    // =========================================================================
+    if (action === 'batch_update_transactions') {
+      var batchItems = Array.isArray(data.items) ? data.items : [];
+      if (batchItems.length === 0) {
+        return jsonResponse({ success: false, error: 'items[] diperlukan untuk batch update' }, reqIdempotencyKey);
+      }
+      var batchResults = [];
+      var batchOk = 0;
+      var batchFail = 0;
+      for (var bi = 0; bi < batchItems.length; bi++) {
+        var bItem = batchItems[bi] || {};
+        var bTxId = String(bItem.txId || '').trim();
+        var bUpdates = bItem.updates || {};
+        if (!bTxId) {
+          batchResults.push({ index: bi, success: false, error: 'txId diperlukan untuk pembaruan' });
+          batchFail++;
+          continue;
+        }
+        // Header re-read per item (mirrors one update_transaction call per
+        // item): a previous item may have appended the TAX_ADJUSTMENTS column.
+        var bHeaderRow = sheet.getRange(1, 1, 1, Math.max(1, sheet.getLastColumn())).getValues()[0];
+        var bTxIdColIdx = matchHeaderIndex(bHeaderRow, 'TX_ID');
+        if (bTxIdColIdx === -1) {
+          batchResults.push({ index: bi, txId: bTxId, success: false, error: 'Kolom TX_ID tidak ditemukan di sheet' });
+          batchFail++;
+          continue;
+        }
+        var bTrueLastRow = findLastDataRow(sheet);
+        if (bTrueLastRow < 2) {
+          batchResults.push({ index: bi, txId: bTxId, success: false, message: 'Tab db belum memiliki baris data' });
+          batchFail++;
+          continue;
+        }
+        var bIdRangeValues = sheet.getRange(2, bTxIdColIdx + 1, bTrueLastRow - 1, 1).getValues();
+        var bMatchingRows = [];
+        for (var br = 0; br < bIdRangeValues.length; br++) {
+          var bRowId = String(bIdRangeValues[br][0] || '').trim();
+          if (bRowId === bTxId || bRowId.indexOf(bTxId + '_') === 0) {
+            bMatchingRows.push(br + 2);
+          }
+        }
+        if (bMatchingRows.length === 0) {
+          batchResults.push({ index: bi, txId: bTxId, success: false, message: 'Transaksi ' + bTxId + ' tidak ditemukan di sheet' });
+          batchFail++;
+          continue;
+        }
+        // Self-approval block + status state-machine (mirror of section 6).
+        var bNewStatus = String(bUpdates.status || '').trim().toUpperCase();
+        var bBlocked = false;
+        if (bNewStatus) {
+          var bSelfCheck = checkSelfApproval(sheet, bTxId, data.actorEmail, bNewStatus);
+          if (!bSelfCheck.allowed) {
+            batchResults.push({ index: bi, txId: bTxId, success: false, error: bSelfCheck.error, selfApprovalBlocked: true });
+            batchFail++;
+            bBlocked = true;
+          }
+          if (!bBlocked) {
+            var bCurrentStatusColIdx = matchHeaderIndex(bHeaderRow, 'STATUS');
+            var bCurrentStatusRaw = (bCurrentStatusColIdx >= 0)
+              ? String(sheet.getRange(bMatchingRows[0], bCurrentStatusColIdx + 1).getValue() || '').trim().toUpperCase()
+              : '';
+            var bActorRole = (function() {
+              try { return getActorRole(ss, data.actorEmail) || ''; } catch (eRole) { return ''; }
+            })();
+            var bTransCheck = isValidStatusTransition_(bCurrentStatusRaw, bNewStatus, bActorRole);
+            if (!bTransCheck.allowed) {
+              batchResults.push({ index: bi, txId: bTxId, success: false, error: bTransCheck.reason, invalidTransition: true });
+              batchFail++;
+              bBlocked = true;
+            }
+          }
+        }
+        if (bBlocked) continue;
+        // Server-side tax recalc (mirror of section 6, only when money/tax
+        // fields are part of this item's updates).
+        if (bUpdates.receivedIdr !== undefined || bUpdates.paidIdr !== undefined || bUpdates.ppn !== undefined || bUpdates.wht !== undefined) {
+          var bTaxRowIdx = bMatchingRows[0];
+          var bTaxCols = Math.max(1, sheet.getLastColumn());
+          var bTaxRowArr = sheet.getRange(bTaxRowIdx, 1, 1, bTaxCols).getValues()[0];
+          var bTaxHdr = sheet.getRange(1, 1, 1, bTaxCols).getValues()[0];
+          var bSyntheticTx = {};
+          for (var bti = 0; bti < bTaxHdr.length; bti++) {
+            bSyntheticTx[String(bTaxHdr[bti] || '').trim()] = bTaxRowArr[bti];
+          }
+          if (bUpdates.receivedIdr !== undefined) bSyntheticTx.receivedIdr = bUpdates.receivedIdr;
+          if (bUpdates.paidIdr !== undefined) bSyntheticTx.paidIdr = bUpdates.paidIdr;
+          if (bUpdates.ppn !== undefined) bSyntheticTx.ppn = bUpdates.ppn;
+          if (bUpdates.wht !== undefined) bSyntheticTx.wht = bUpdates.wht;
+          if (bUpdates.hasPpn !== undefined) bSyntheticTx.hasPpn = bUpdates.hasPpn;
+          if (bUpdates.pphType !== undefined) bSyntheticTx.pphType = bUpdates.pphType;
+          if (bUpdates.simplifiedCategory !== undefined) bSyntheticTx.simplifiedCategory = bUpdates.simplifiedCategory;
+          var bTaxResult = recalculateTaxes_(ss, bSyntheticTx);
+          bUpdates.ppn = bTaxResult.ppn;
+          bUpdates.wht = bTaxResult.wht;
+          if (bTaxResult.adjustments && bTaxResult.adjustments.length > 0) {
+            try {
+              var bAdjColIdx = matchHeaderIndex(bHeaderRow, 'TAX_ADJUSTMENTS');
+              if (bAdjColIdx === -1) {
+                var bNewColNum = bTaxCols + 1;
+                sheet.getRange(1, bNewColNum).setValue('TAX_ADJUSTMENTS');
+                bAdjColIdx = bTaxCols;
+              }
+              sheet.getRange(bTaxRowIdx, bAdjColIdx + 1).setValue(JSON.stringify(bTaxResult.adjustments));
+            } catch (bAdjErr) {}
+          }
+        }
+        // Write updates to every matched row (induk + pajak derivatives).
+        for (var bm = 0; bm < bMatchingRows.length; bm++) {
+          var bTargetRow = bMatchingRows[bm];
+          for (var bKey in bUpdates) {
+            var bColIdx = matchHeaderIndex(bHeaderRow, bKey);
+            if (bColIdx !== -1) {
+              var bVal = bUpdates[bKey];
+              sheet.getRange(bTargetRow, bColIdx + 1).setValue(bVal === undefined || bVal === null ? '' : bVal);
+            }
+          }
+        }
+        // Recompute running balance per project (mirror of section 6).
+        try {
+          var bPrjColIdx = matchHeaderIndex(bHeaderRow, 'PROJECT_CODE');
+          var bAffectedProject = bPrjColIdx >= 0 && bMatchingRows.length > 0
+            ? String(sheet.getRange(bMatchingRows[0], bPrjColIdx + 1).getValue() || '').trim()
+            : '';
+          if (bAffectedProject) recomputeBalance(sheet, bAffectedProject);
+        } catch (bBalErr) {}
+        batchResults.push({ index: bi, txId: bTxId, success: true, updatedCount: bMatchingRows.length, updatedRows: bMatchingRows });
+        batchOk++;
+      }
+      return jsonResponse({
+        success: batchFail === 0,
+        idempotent: true,
+        total: batchItems.length,
+        succeeded: batchOk,
+        failed: batchFail,
+        results: batchResults,
+        message: batchOk + ' dari ' + batchItems.length + ' transaksi berhasil diperbarui' + (batchFail > 0 ? ' (' + batchFail + ' gagal — detail di results)' : '')
+      }, reqIdempotencyKey);
+    }
+
+    // =========================================================================
+    // 6d. LIST DRIVE FOLDER — v3.16.0 Phase 2 (gap audit item 4: enumerate a
+    // Drive folder from the app). Read-only metadata, ADMIN-only via RBAC +
+    // session gate. Error handling mirrors upload_attachment's getFolderById.
+    // =========================================================================
+    if (action === 'list_drive_folder') {
+      var listFolderId = String(data.folderId || '').trim();
+      if (!listFolderId) {
+        return jsonResponse({ success: false, error: 'folderId diperlukan untuk membaca isi folder.' }, reqIdempotencyKey);
+      }
+      var listFolder;
+      try {
+        listFolder = DriveApp.getFolderById(listFolderId);
+      } catch (fListErr) {
+        return jsonResponse({
+          success: false,
+          error: 'Folder Google Drive ID "' + listFolderId + '" tidak ditemukan atau tidak memiliki izin akses: ' + fListErr.message
+        }, reqIdempotencyKey);
+      }
+      var fileIter = listFolder.getFiles();
+      var fileList = [];
+      while (fileIter.hasNext()) {
+        var fItem = fileIter.next();
+        var fCreated = '';
+        try {
+          fCreated = Utilities.formatDate(fItem.getDateCreated(), 'Asia/Jakarta', 'yyyy-MM-dd HH:mm:ss');
+        } catch (fDateErr) {}
+        fileList.push({
+          id: fItem.getId(),
+          name: fItem.getName(),
+          mimeType: fItem.getMimeType(),
+          size: fItem.getSize(),
+          created: fCreated
+        });
+      }
+      return jsonResponse({
+        success: true,
+        folderId: listFolderId,
+        folderName: listFolder.getName(),
+        count: fileList.length,
+        files: fileList
+      }, reqIdempotencyKey);
+    }
+
+    // =========================================================================
+    // 6e. CREATE SHEET TAB — v3.16.0 Phase 2 (gap audit item: create Projects
+    // / Users / custom tabs from the app). Idempotent: existing tab returns
+    // success + alreadyExists instead of an error (init_cash_on_hand pattern).
+    // =========================================================================
+    if (action === 'create_sheet_tab') {
+      var newTabName = String(data.tabName || '').trim();
+      if (!newTabName) {
+        return jsonResponse({ success: false, error: 'tabName diperlukan untuk membuat tab baru.' }, reqIdempotencyKey);
+      }
+      var existingTab = ss.getSheetByName(newTabName);
+      if (existingTab) {
+        return jsonResponse({
+          success: true,
+          idempotent: true,
+          alreadyExists: true,
+          tabName: newTabName,
+          message: "Tab '" + newTabName + "' sudah tersedia di spreadsheet (Idempotent: tidak dibuat ganda)."
+        }, reqIdempotencyKey);
+      }
+      ss.insertSheet(newTabName);
+      return jsonResponse({
+        success: true,
+        idempotent: true,
+        alreadyExists: false,
+        tabName: newTabName,
+        message: "Tab '" + newTabName + "' berhasil dibuat."
+      }, reqIdempotencyKey);
+    }
+
+    // =========================================================================
+    // 6f. SYNC USERS — v3.16.0 Phase 2 (gap audit item: bulk write Users tab).
+    // Loops handleUpdateUser (the exact update_user write path) over
+    // data.users = [{email, updates}, ...] so ALL existing validation applies
+    // per row (role allowlist, SHA-256 hash format, header scan). Per-row
+    // results; one failing row does not abort the rest. New-user creation is
+    // intentionally OUT of scope — no create-user action exists today.
+    // =========================================================================
+    if (action === 'sync_users') {
+      var userList = Array.isArray(data.users) ? data.users : [];
+      if (userList.length === 0) {
+        return jsonResponse({ success: false, error: 'users[] diperlukan untuk sinkronisasi Users.' }, reqIdempotencyKey);
+      }
+      var syncResults = [];
+      var syncOk = 0;
+      var syncFail = 0;
+      for (var su = 0; su < userList.length; su++) {
+        var uItem = userList[su] || {};
+        var uEmail = String(uItem.email || uItem.targetEmail || '').trim().toLowerCase();
+        if (!uEmail) {
+          syncResults.push({ index: su, success: false, error: 'email wajib diisi.' });
+          syncFail++;
+          continue;
+        }
+        var uRes = handleUpdateUser(ss, {
+          targetEmail: uEmail,
+          updates: uItem.updates || {},
+          actorEmail: data.actorEmail
+        });
+        uRes.index = su;
+        uRes.email = uEmail;
+        syncResults.push(uRes);
+        if (uRes.success) syncOk++; else syncFail++;
+      }
+      return jsonResponse({
+        success: syncFail === 0,
+        idempotent: true,
+        total: userList.length,
+        succeeded: syncOk,
+        failed: syncFail,
+        results: syncResults,
+        message: syncOk + ' dari ' + userList.length + ' user berhasil disinkronkan ke tab Users.' + (syncFail > 0 ? ' (' + syncFail + ' gagal — detail di results)' : '')
       }, reqIdempotencyKey);
     }
 

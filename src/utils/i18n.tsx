@@ -387,6 +387,475 @@ export interface Translations {
   waitingSiteManager: string;
   waitingProjectManager: string;
   printPdfA5: string;
+  // v3.16.0 — Phase 2 Google Drive ADMIN connect block + error-code display (P0 i18n)
+  loginConnectGoogleDriveAdmin: string;
+  loginOpeningGoogleLogin: string;
+  loginVerifyingAdmin: string;
+  loginNotConnectedAdminNote: string;
+  loginConnectedAs: string;
+  loginDisconnect: string;
+  loginFailedOpenGoogleLogin: string;
+  loginAdminVerifyFailedWebhook: string;
+  loginOnlyAdminCanConnectDrive: string;
+  appGoogleDriveConnectedAs: string;
+  loginErrGisLoadFailed: string;
+  loginErrGisUnavailable: string;
+  loginErrLoginCancelled: string;
+  loginErrEmptyToken: string;
+  loginErrEmailNotFound: string;
+  loginErrUsersUnreadable: string;
+  loginErrNotAdminRole: string;
+  loginErrEmailNotRegistered: string;
+  // v3.16.0 P1 — OfflineIndicator + BrandLogos alt text
+  offlineModeActive: string;
+  offlinePendingSync: string;
+  brandAltGateApp: string;
+  brandAltGate: string;
+  brandAltGeotekindoPolos: string;
+  brandAltGeoharbourPolos: string;
+  brandAltGeotekindoColor: string;
+  brandAltGeoharbourColor: string;
+  // v3.16.0 P1 — DeleteConfirmationModal + GateSplashScreen + SettingsPanel
+  delTitle: string;
+  delConfirmQuestion: string;
+  delWarningDetail: string;
+  delVoucherNoLabel: string;
+  delDateLabel: string;
+  delVendorLabel: string;
+  delDescriptionLabel: string;
+  delAmountLabel: string;
+  delConfirmBtn: string;
+  splashLoading: string;
+  splashFullTitle: string;
+  splashPettyCashTagline: string;
+  splashVerifyingAccount: string;
+  settingsDeviceUnknown: string;
+  settingsDeviceMobile: string;
+  settingsDeviceDesktop: string;
+  settingsBrowserOther: string;
+  settingsAllSessionsRevoked: string;
+  settingsServerUnreachable: string;
+  settingsActiveSessionsTitle: string;
+  settingsActiveSessionsSubtitle: string;
+  settingsLoading: string;
+  settingsReloadBtn: string;
+  settingsNoActiveSessions: string;
+  settingsThisDeviceBadge: string;
+  settingsSessionMeta: string;
+  settingsRevokingSessions: string;
+  settingsClickAgainToConfirm: string;
+  settingsLogoutAllBtn: string;
+  // v3.16.0 i18n — VersionCheckBanner (P1)
+  verBannerNewVersion: string;
+  verBannerRefreshBtn: string;
+  verBannerRefreshTitle: string;
+  verBannerDismissTitle: string;
+  // v3.16.0 i18n — VersionFreshnessPanel (P1)
+  verFreshTitle: string;
+  verFreshSubtitle: string;
+  verFreshCheckNow: string;
+  verFreshChecking: string;
+  verFreshAppVersion: string;
+  verFreshBuildTime: string;
+  verFreshLastSync: string;
+  verFreshNoFullSync: string;
+  verFreshDataSource: string;
+  verFreshSourceLocalQueue: string;
+  verFreshSourceLocalQueueDetail: string;
+  verFreshSourceSheets: string;
+  verFreshSourceSheetsDetail: string;
+  verFreshSourceLocalCache: string;
+  verFreshSourceLocalCacheDetail: string;
+  verFreshCheckFailed: string;
+  verFreshNewVersionDetected: string;
+  verFreshUpToDate: string;
+  verFreshFooterHint: string;
+  // v3.16.0 i18n — InstructionModal (P1). Long instructional sentences with
+  // inline <strong>/<em> emphasis are split into segment keys (Pre/F*/Sep/
+  // Mid/Post/End) so every visible string routes through t.* while the
+  // emphasis markup stays byte-identical.
+  instrEyebrow: string;
+  instrTitle: string;
+  instrCloseAria: string;
+  instrTabInput: string;
+  instrTabPrint: string;
+  instrTabReport: string;
+  instrTabSummary: string;
+  instrFooterBrand: string;
+  instrCloseBtn: string;
+  instrInputTitle: string;
+  instrInputSubtitle: string;
+  instrInputS1Title: string;
+  instrInputS1Pre: string;
+  instrInputS1F1: string;
+  instrInputS1Sep1: string;
+  instrInputS1F2: string;
+  instrInputS1Sep2: string;
+  instrInputS1F3: string;
+  instrInputS1Sep3: string;
+  instrInputS1F4: string;
+  instrInputS1End: string;
+  instrInputS2Title: string;
+  instrInputS2Pre: string;
+  instrInputS2F1: string;
+  instrInputS2Post: string;
+  instrInputS3Title: string;
+  instrInputS3Pre: string;
+  instrInputS3F1: string;
+  instrInputS3M1: string;
+  instrInputS3F2: string;
+  instrInputS3M2: string;
+  instrInputS3F3: string;
+  instrInputS3M3: string;
+  instrInputS3F4: string;
+  instrInputS3Post: string;
+  instrInputOpenBtn: string;
+  instrPrintTitle: string;
+  instrPrintSubtitle: string;
+  instrPrintS1Title: string;
+  instrPrintS1Pre: string;
+  instrPrintS1F1: string;
+  instrPrintS1Post: string;
+  instrPrintS2Title: string;
+  instrPrintS2Pre: string;
+  instrPrintS2F1: string;
+  instrPrintS2Post: string;
+  instrPrintS3Title: string;
+  instrPrintS3Body: string;
+  instrPrintOpenBtn: string;
+  instrReportTitle: string;
+  instrReportSubtitle: string;
+  instrReportS1Title: string;
+  instrReportS1Pre: string;
+  instrReportS1F1: string;
+  instrReportS1M1: string;
+  instrReportS1F2: string;
+  instrReportS1Sep: string;
+  instrReportS1F3: string;
+  instrReportS1End: string;
+  instrReportS2Title: string;
+  instrReportS2Pre: string;
+  instrReportS2F1: string;
+  instrReportS2Sep1: string;
+  instrReportS2F2: string;
+  instrReportS2Sep2: string;
+  instrReportS2F3: string;
+  instrReportS2End: string;
+  instrReportS3Title: string;
+  instrReportS3Body: string;
+  instrReportOpenBtn: string;
+  instrSummaryTitle: string;
+  instrSummarySubtitle: string;
+  instrSummaryS1Title: string;
+  instrSummaryS1Body: string;
+  instrSummaryS2Title: string;
+  instrSummaryS2Body: string;
+  instrSummaryS3Title: string;
+  instrSummaryS3Pre: string;
+  instrSummaryS3Em: string;
+  instrSummaryS3Post: string;
+  instrSummaryOpenBtn: string;
+
+  // ── EditTransactionModal (v3.16.0 i18n: P1 full coverage) ──
+  editTxTitle: string;
+  editTxCloseAria: string;
+  editTxAttachmentTitle: string;
+  editTxAttachmentHint: string;
+  editTxAttachedBadge: string;
+  editTxNoAttachmentBadge: string;
+  editTxCurrentAttachment: string;
+  editTxOpenBtn: string;
+  editTxScanCameraBtn: string;
+  editTxUploadGalleryBtn: string;
+  editTxPickFileBtn: string;
+  editTxDriveLinkBtn: string;
+  editTxDriveLinkCloseBtn: string;
+  editTxDriveLinkLabel: string;
+  editTxNewFilesReady: string; // {count}
+  editTxNewBadge: string;
+  editTxPreviewTitle: string;
+  editTxRemoveFileTitle: string;
+  editTxDateLabel: string;
+  editTxAmountDppLabel: string;
+  editTxAmountInLabel: string;
+  editTxAmountPlaceholder: string;
+  editTxVendorLabel: string;
+  editTxVendorPlaceholder: string;
+  editTxDescLabel: string;
+  editTxCategoryLabel: string;
+  editTxInvNoLabel: string;
+  editTxInvNoPlaceholder: string;
+  editTxPicLabel: string;
+  editTxDeptLabel: string;
+  editTxTaxTitle: string;
+  editTxDppTag: string;
+  editTxVatLabel: string;
+  editTxWhtLabel: string;
+  editTxWhtDeduction: string; // {rate}
+  editTxNoNpwpLabel: string;
+  editTxNpwpPlaceholder: string;
+  editTxBankChargePlaceholder: string;
+  editTxNetLabel: string;
+  editTxSavingBtn: string;
+  editTxSaveBtn: string;
+  editTxErrDate: string;
+  editTxErrVendor: string;
+  editTxErrDesc: string;
+  editTxErrCategory: string;
+  editTxErrAmount: string;
+  // ── HeaderFormatSetupDashboard (v3.16.0 i18n: P1 full coverage) ──
+  hdrAuditRefreshed: string;
+  hdrAuditFailed: string;
+  hdrProgress1: string;
+  hdrProgress2: string;
+  hdrProgress3: string;
+  hdrResultSuccessTitle: string;
+  hdrResultFailTitle: string;
+  hdrEnsureAdminAccess: string;
+  hdrSystemError: string;
+  hdrFailedWith: string;
+  hdrErrorTitle: string;
+  hdrCheckNetwork: string;
+  hdrTextPlain: string;
+  hdrStatusMatch: string;
+  hdrStatusTitleUpdate: string;
+  hdrStatusNewColumn: string;
+  hdrStatusCustom: string;
+  hdrAccessDeniedTitle: string;
+  hdrAccessDeniedPre: string;
+  hdrAccessDeniedPost: string;
+  hdrYourRole: string;
+  hdrSuperAdminOnly: string;
+  hdrGoogleConnected: string;
+  hdrWebhookActive: string;
+  hdrNotConnected: string;
+  hdrSheetId: string;
+  hdrPageTitle: string;
+  hdrPageDescPre: string;
+  hdrPageDescStrong: string;
+  hdrPageDescMid: string;
+  hdrPageDescEm: string;
+  hdrPageDescPost: string;
+  hdrLoginAdminTitle: string;
+  hdrLoginAdminBtn: string;
+  hdrCheckNowTitle: string;
+  hdrChecking: string;
+  hdrCheckNow: string;
+  hdrOpenSheets: string;
+  hdrSafetyTitle: string;
+  hdrNonDestructive: string;
+  hdrSafetyDescPre1: string;
+  hdrSafetyDescEm1: string;
+  hdrSafetyDescMid1: string;
+  hdrSafetyDescEm2: string;
+  hdrSafetyDescMid2: string;
+  hdrSafetyDescPost: string;
+  hdrApplyAllTitle: string;
+  hdrApplying: string;
+  hdrApplyAllBtn: string;
+  hdrTabDb: string;
+  hdrColumnsUnit: string;
+  hdrTabUsers: string;
+  hdrApplyTabBtn: string;
+  hdrSumTabName: string;
+  hdrSumDataRows: string;
+  hdrSumDataRowsValue: string;
+  hdrSumStdCols: string;
+  hdrSumStdColsValue: string;
+  hdrSumCustomCols: string;
+  hdrSumCustomColsValue: string;
+  hdrMappingTitle: string;
+  hdrMappingTabDb: string;
+  hdrMappingTabUsers: string;
+  hdrMappingSubtitle: string;
+  hdrMappingTotalCols: string;
+  hdrThColumn: string;
+  hdrThStdTitle: string;
+  hdrThCurrentTitle: string;
+  hdrThFormat: string;
+  hdrThStatus: string;
+  hdrThDescription: string;
+  hdrMandatory: string;
+  hdrNotInRow1: string;
+  hdrConfirmTitle: string;
+  hdrConfirmTarget: string;
+  hdrConfirmTargetAll: string;
+  hdrConfirmTargetDb: string;
+  hdrConfirmTargetUsers: string;
+  hdrConfirmSafe: string;
+  hdrConfirmNoOverwritePre: string;
+  hdrConfirmNoOverwriteEm: string;
+  hdrConfirmNoOverwritePost: string;
+  hdrConfirmLi1Pre: string;
+  hdrConfirmLi1Em: string;
+  hdrConfirmLi1Post: string;
+  hdrConfirmLi2Pre: string;
+  hdrConfirmLi2Sep: string;
+  hdrConfirmLi2Post: string;
+  hdrConfirmLi3: string;
+  hdrConfirmApplyBtn: string;
+  hdrApplyingTitle: string;
+  hdrProcessingApi: string;
+  hdrDontClose: string;
+  hdrStatusOk: string;
+  hdrStatusFail: string;
+  hdrDetailsLabel: string;
+  hdrCloseBtn: string;
+  // ── ReceiptScannerModal (v3.16.0 i18n: P1 full coverage) ──
+  scanTitle: string;
+  scanSubtitle: string;
+  scanCloseAria: string;
+  scanStep1: string;
+  scanStep2: string;
+  scanAuto4Title: string;
+  scanAuto4Btn: string;
+  scanFitBtn: string;
+  scanRotateBtn: string;
+  scanResetBtn: string;
+  scanMagneticBadge: string;
+  scanGalleryBtn: string;
+  scanEmptyTitle: string;
+  scanEmptyDescPre: string;
+  scanEmptyDescEm: string;
+  scanEmptyDescPost: string;
+  scanOpenCameraBtn: string;
+  scanUploadGalleryBtn: string;
+  scanAutoHintStrong: string;
+  scanAutoHintRest: string;
+  scanPreviewBtn: string;
+  scanProcessAttachBtn: string;
+  scanDoneTitle: string;
+  scanDoneDescPre: string;
+  scanDoneDescMid: string;
+  scanDoneDescPost: string;
+  scanDownloadBtn: string;
+  scanDocProjectLabel: string;
+  scanDocDateLabel: string;
+  scanDocPettyCashLabel: string;
+  scanImgAlt: string;
+  scanDocFooterText: string;
+  scanBackToCropBtn: string;
+  scanAttachBtn: string;
+  scanStatusLocked: string;
+  scanStatusAutoLocked: string;
+  scanStatusRotated: string;
+  scanStatusFit: string;
+  scanStatusReset: string;
+  scanStatusAttached: string;
+  scanStatusProcessed: string;
+  scanStatusDownloaded: string;
+  scanStatusAttachedForm: string;
+  // ── DeptCashOnHandDashboard (v3.16.0 i18n: P1 full coverage) ──
+  deptCashLoadFailed: string;
+  deptCashServerUnreachable: string;
+  deptCashCreateSheetFailed: string;
+  deptCashHeadersCopied: string;
+  deptCashCodeCopied: string;
+  deptCashErrAmount: string;
+  deptCashErrDept: string;
+  deptCashSaveFailed: string;
+  deptCashTitle: string;
+  deptCashDesc: string;
+  deptCashPullTitle: string;
+  deptCashSyncing: string;
+  deptCashPullBtn: string;
+  deptCashCreateTabTitle: string;
+  deptCashCreating: string;
+  deptCashCreateTabBtn: string;
+  deptCashAddBtn: string;
+  deptCashKpiTransfer: string;
+  deptCashKpiTransferSub: string;
+  deptCashKpiSafetyNetSuffix: string;
+  deptCashKpiExpense: string;
+  deptCashKpiVouchersApproved: string;
+  deptCashKpiRemaining: string;
+  deptCashDeficit: string;
+  deptCashAvailable: string;
+  deptCashKpiUtilization: string;
+  deptCashTabDepts: string;
+  deptCashTabHistory: string;
+  deptCashTabSources: string;
+  deptCashSheetWord: string;
+  deptCashSafetyStrong1: string;
+  deptCashSafetyMid1: string;
+  deptCashSafetyMid2: string;
+  deptCashSafetyPost: string;
+  deptCashShowAll: string;
+  deptCashFilterSafetyNet: string;
+  deptCashFilterAll: string;
+  deptCashSafetyNetTerm: string;
+  deptCashDeptsUnit: string;
+  deptCashEmptyTitle: string;
+  deptCashEmptyDescPre: string;
+  deptCashEmptyDescMid: string;
+  deptCashEmptyDescPost: string;
+  deptCashEmptyAddBtn: string;
+  deptCashNoMatchDesc: string;
+  deptCashResetFilterBtn: string;
+  deptCashCardTransferCount: string;
+  deptCashCardNotaCount: string;
+  deptCashLow: string;
+  deptCashSafe: string;
+  deptCashCardTransferLabel: string;
+  deptCashCardNotaLabel: string;
+  deptCashCardDirectLabel: string;
+  deptCashTopUpBtn: string;
+  deptCashTxTitle: string;
+  deptCashTxBtn: string;
+  deptCashSearchPlaceholder: string;
+  deptCashAllDeptsOption: string;
+  deptCashThOrder: string;
+  deptCashThDate: string;
+  deptCashThSource: string;
+  deptCashThDept: string;
+  deptCashThTransfer: string;
+  deptCashThDetail: string;
+  deptCashThPic: string;
+  deptCashNoData: string;
+  deptCashSourceCount: string;
+  deptCashSourceTotalLabel: string;
+  deptCashSourceDescPre: string;
+  deptCashSourceDescPost: string;
+  deptCashAddModalTitle: string;
+  deptCashLabelDept: string;
+  deptCashDeptPlaceholder: string;
+  deptCashDeptHint: string;
+  deptCashLabelAmount: string;
+  deptCashAmountPlaceholder: string;
+  deptCashLabelDate: string;
+  deptCashLabelPic: string;
+  deptCashPicPlaceholder: string;
+  deptCashLabelOrder: string;
+  deptCashOrderPlaceholder: string;
+  deptCashLabelDetail: string;
+  deptCashDetailPlaceholder: string;
+  deptCashSavingBtn: string;
+  deptCashSaveBtn: string;
+  deptCashSetupTitle: string;
+  deptCashSetupDesc: string;
+  deptCashDiagTitle: string;
+  deptCashDiagScriptUpdate: string;
+  deptCashOpt1Title: string;
+  deptCashOpt1Badge: string;
+  deptCashOpt1DescPre: string;
+  deptCashOpt1DescPost: string;
+  deptCashOpt1Creating: string;
+  deptCashOpt1Btn: string;
+  deptCashOpt2Title: string;
+  deptCashOpt2Badge: string;
+  deptCashOpt2DescPre: string;
+  deptCashOpt2DescMid: string;
+  deptCashOpt2DescPost: string;
+  deptCashOpt2DescTail: string;
+  deptCashCopiedBadge: string;
+  deptCashCopyHeadersBtn: string;
+  deptCashOpenSheetBtn: string;
+  deptCashOpt3Title: string;
+  deptCashOpt3Desc: string;
+  deptCashCodeCopiedBadge: string;
+  deptCashCopyCodeBtn: string;
+  deptCashRecheckBtn: string;
+  deptCashCloseBtn: string;
 }
 
 export const TRANSLATIONS: Record<Language, Translations> = {
@@ -512,7 +981,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     receiptAttachment: 'Lampiran Nota / Kwitansi',
     receiptAttachmentSub: 'Scan kamera, upload foto nota dari galeri (FairScan 4-sudut), atau pilih file dokumen',
     openFairScan: 'Scan Nota',
-    scanCameraBtn: 'Scan Kamera',
+    scanCameraBtn: 'Foto Kamera',
     uploadGalleryBtn: 'Upload Nota Galeri',
     chooseFileBtn: 'Pilih File',
     optionalLabel: '(Opsional)',
@@ -734,6 +1203,472 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     waitingSiteManager: 'Menunggu Site Manager',
     waitingProjectManager: 'Menunggu Project Manager',
     printPdfA5: 'Cetak / PDF A5',
+    // v3.16.0 — Phase 2 Google Drive ADMIN connect block + error-code display (P0 i18n)
+    loginConnectGoogleDriveAdmin: 'Hubungkan Google Drive (Admin)',
+    loginOpeningGoogleLogin: 'Membuka login Google...',
+    loginVerifyingAdmin: 'Memverifikasi ADMIN...',
+    loginNotConnectedAdminNote: 'Belum terhubung — khusus ADMIN (opsional; login webhook tetap jalur utama).',
+    loginConnectedAs: 'Terhubung sebagai {email}',
+    loginDisconnect: 'Putuskan koneksi',
+    loginFailedOpenGoogleLogin: 'Gagal membuka login Google.',
+    loginAdminVerifyFailedWebhook: 'Verifikasi ADMIN gagal (webhook).',
+    loginOnlyAdminCanConnectDrive: 'Hanya ADMIN yang dapat menghubungkan Google Drive.',
+    appGoogleDriveConnectedAs: 'Google Drive terhubung sebagai {email}',
+    loginErrGisLoadFailed: 'Gagal memuat Google Identity Services',
+    loginErrGisUnavailable: 'Google Identity Services tidak tersedia di browser ini.',
+    loginErrLoginCancelled: 'Login Google dibatalkan.',
+    loginErrEmptyToken: 'Token akses tidak diterima dari Google.',
+    loginErrEmailNotFound: 'Email tidak ditemukan dari sesi Google.',
+    loginErrUsersUnreadable: 'Daftar Users tidak dapat dibaca via webhook (fail-closed).',
+    loginErrNotAdminRole: 'Akun terdaftar dengan role "{role}", bukan ADMIN.',
+    loginErrEmailNotRegistered: 'Email tidak terdaftar di tab Users.',
+    // v3.16.0 P1 — OfflineIndicator + BrandLogos alt text
+    offlineModeActive: 'Mode Offline Aktif — Transaksi tersimpan lokal & siap disinkronkan otomatis saat online.',
+    offlinePendingSync: '{count} Transaksi Offline Menunggu Sinkronisasi ke Spreadsheet',
+    brandAltGateApp: 'Logo Aplikasi GATE',
+    brandAltGate: 'Logo GATE',
+    brandAltGeotekindoPolos: 'Logo Polos PT. Geotekindo',
+    brandAltGeoharbourPolos: 'Logo Polos Geoharbour Group',
+    brandAltGeotekindoColor: 'Logo Warna Penuh PT. Geotekindo',
+    brandAltGeoharbourColor: 'Logo Warna Penuh Geoharbour Group',
+    // v3.16.0 P1 — DeleteConfirmationModal + GateSplashScreen + SettingsPanel
+    delTitle: 'Hapus Transaksi',
+    delConfirmQuestion: 'Apakah Anda yakin ingin menghapus transaksi ini?',
+    delWarningDetail: 'Tindakan ini akan menghapus voucher dari sistem pembukuan Cloud Firestore, antrean sinkronisasi, dan menghapus baris terkait di spreadsheet tab db.',
+    delVoucherNoLabel: 'Nomor Voucher:',
+    delDateLabel: 'Tanggal:',
+    delVendorLabel: 'Penerima / Toko:',
+    delDescriptionLabel: 'Uraian:',
+    delAmountLabel: 'Nominal:',
+    delConfirmBtn: 'Ya, Hapus Transaksi',
+    splashLoading: 'MEMUAT',
+    splashFullTitle: 'Geotekindo Approval & Tracking Expenses',
+    splashPettyCashTagline: 'MANAJEMEN PETTY CASH',
+    splashVerifyingAccount: 'Memverifikasi Akun...',
+    settingsDeviceUnknown: 'Perangkat tidak dikenal',
+    settingsDeviceMobile: 'Perangkat mobile',
+    settingsDeviceDesktop: 'Desktop',
+    settingsBrowserOther: 'Browser lain',
+    settingsAllSessionsRevoked: 'Semua sesi dicabut ({count} sesi). Anda akan keluar.',
+    settingsServerUnreachable: 'Gagal menghubungi server.',
+    settingsActiveSessionsTitle: 'Sesi Aktif',
+    settingsActiveSessionsSubtitle: 'Perangkat yang sedang login ke akun ini.',
+    settingsLoading: 'Memuat...',
+    settingsReloadBtn: 'Muat Ulang',
+    settingsNoActiveSessions: 'Tidak ada sesi aktif.',
+    settingsThisDeviceBadge: 'Perangkat ini',
+    settingsSessionMeta: 'Login: {login} · Aktivitas terakhir: {activity}',
+    settingsRevokingSessions: 'Mencabut sesi...',
+    settingsClickAgainToConfirm: 'Klik lagi untuk konfirmasi',
+    settingsLogoutAllBtn: 'Logout Semua Device',
+    // v3.16.0 — VersionCheckBanner
+    verBannerNewVersion: 'Versi baru tersedia ({version}). Muat ulang untuk memperbarui.',
+    verBannerRefreshBtn: 'Muat Ulang',
+    verBannerRefreshTitle: 'Muat ulang aplikasi',
+    verBannerDismissTitle: 'Tutup notifikasi',
+    // v3.16.0 — VersionFreshnessPanel
+    verFreshTitle: 'Versi & Kesegaran Data',
+    verFreshSubtitle: 'Pastikan perangkat ini menjalankan versi terbaru dengan data teranyar.',
+    verFreshCheckNow: 'Periksa Sekarang',
+    verFreshChecking: 'Memeriksa...',
+    verFreshAppVersion: 'Versi Aplikasi',
+    verFreshBuildTime: 'Waktu Build',
+    verFreshLastSync: 'Sinkronisasi Terakhir',
+    verFreshNoFullSync: 'Belum ada sinkronisasi penuh di sesi ini',
+    verFreshDataSource: 'Sumber Data',
+    verFreshSourceLocalQueue: 'Sheet + antrean lokal',
+    verFreshSourceLocalQueueDetail: '{count} transaksi lokal antre sync ke Sheet.',
+    verFreshSourceSheets: 'Google Sheets',
+    verFreshSourceSheetsDetail: 'Data terakhir ditarik langsung dari Sheet (sumber kebenaran).',
+    verFreshSourceLocalCache: 'Cache lokal',
+    verFreshSourceLocalCacheDetail: 'Belum ada sinkronisasi penuh di sesi ini.',
+    verFreshCheckFailed: 'Gagal membaca versi terbaru — periksa koneksi, lalu coba lagi.',
+    verFreshNewVersionDetected: 'Versi baru {version} terdeteksi — pembaruan diproses otomatis.',
+    verFreshUpToDate: 'Versi Anda terbaru ({version}).',
+    verFreshFooterHint: 'Jika versi di sini berbeda dari rilis terbaru, klik Periksa Sekarang — pembaruan diproses otomatis.',
+    // v3.16.0 — InstructionModal
+    instrEyebrow: 'PANDUAN OPERASIONAL CEPAT',
+    instrTitle: 'Instruksi Penggunaan Sistem GATE',
+    instrCloseAria: 'Tutup panduan',
+    instrTabInput: 'Input Transaksi',
+    instrTabPrint: 'Cetak Voucher',
+    instrTabReport: 'Laporan Proyek',
+    instrTabSummary: 'Summary Dept',
+    instrFooterBrand: 'Sistem Finansial Kas Kecil GATE · PT Geotekindo',
+    instrCloseBtn: 'Tutup Panduan',
+    instrInputTitle: 'Input Transaksi Cepat (3 Langkah)',
+    instrInputSubtitle: 'Dirancang agar input pengeluaran harian selesai dalam hitungan detik.',
+    instrInputS1Title: 'Isi 4 Kolom Inti',
+    instrInputS1Pre: 'Pilih ',
+    instrInputS1F1: 'Kode Proyek',
+    instrInputS1Sep1: ', ',
+    instrInputS1F2: 'Tanggal',
+    instrInputS1Sep2: ', ',
+    instrInputS1F3: 'Nominal (IDR)',
+    instrInputS1Sep3: ', dan ',
+    instrInputS1F4: 'Keterangan Pengeluaran',
+    instrInputS1End: '.',
+    instrInputS2Title: 'Pajak & Biaya Admin (Opsional)',
+    instrInputS2Pre: 'Klik panel ',
+    instrInputS2F1: '"+ Pajak & Biaya Admin (Opsional)"',
+    instrInputS2Post: ' hanya jika transaksi memiliki PPN, PPh (23/21/4(2)), atau biaya admin bank.',
+    instrInputS3Title: 'Unggah, Scan, atau Susulkan Nota via Edit',
+    instrInputS3Pre: 'Klik ',
+    instrInputS3F1: 'Pilih File',
+    instrInputS3M1: ' atau ',
+    instrInputS3F2: 'Buka Scanner & PDF Studio',
+    instrInputS3M2: ', lalu tekan ',
+    instrInputS3F3: 'SUBMIT EXPENSE',
+    instrInputS3M3: '. Jika nota fisik baru ada belakangan, Anda dapat menyusulkan foto/PDF kapan saja lewat tombol ',
+    instrInputS3F4: 'Edit',
+    instrInputS3Post: ' (termasuk setelah transaksi disetujui) tanpa mereset status approval.',
+    instrInputOpenBtn: 'Buka Form Input Transaksi',
+    instrPrintTitle: 'Cara Mencetak Voucher Resmi 2-in-1',
+    instrPrintSubtitle: 'Format standar A5 resmi PT Geotekindo dilengkapi QR Code verifikasi approval.',
+    instrPrintS1Title: 'Pilih Voucher yang Akan Dicetak',
+    instrPrintS1Pre: 'Buka menu ',
+    instrPrintS1F1: 'Cetak Voucher',
+    instrPrintS1Post: ', cari berdasarkan nomor BKK/BKM, nama vendor, atau proyek.',
+    instrPrintS2Title: 'Pilih Opsi Cetak Standar atau 2-in-1',
+    instrPrintS2Pre: 'Gunakan tombol ',
+    instrPrintS2F1: 'Cetak 2-in-1',
+    instrPrintS2Post: ' untuk menggabungkan voucher form A5 dengan pratinjau nota fisik dari Google Drive dalam satu dokumen cetak.',
+    instrPrintS3Title: 'Verifikasi QR Code Log Approval',
+    instrPrintS3Body: 'Setiap voucher mencantumkan QR Code otentik yang dapat di-scan dengan HP tanpa perlu login untuk memverifikasi keabsahan tanda tangan Site Manager & Project Manager.',
+    instrPrintOpenBtn: 'Buka Menu Cetak Voucher',
+    instrReportTitle: 'Cara Filter Laporan & Analitik Biaya',
+    instrReportSubtitle: 'Rekapitulasi realisasi anggaran per proyek dan periode waktu tertentu.',
+    instrReportS1Title: 'Filter Berdasarkan Proyek',
+    instrReportS1Pre: 'Gunakan dropdown proyek untuk memilih ',
+    instrReportS1F1: 'Semua Proyek',
+    instrReportS1M1: ' atau proyek spesifik (misal: ',
+    instrReportS1F2: '26IN04',
+    instrReportS1Sep: ', ',
+    instrReportS1F3: '22IN06',
+    instrReportS1End: ').',
+    instrReportS2Title: 'Pilih Rentang Tanggal atau Preset Cepat',
+    instrReportS2Pre: 'Pilih tanggal mulai & selesai, atau klik preset cepat seperti ',
+    instrReportS2F1: 'Bulan Ini',
+    instrReportS2Sep1: ', ',
+    instrReportS2F2: 'Bulan Lalu',
+    instrReportS2Sep2: ', atau ',
+    instrReportS2F3: '30 Hari Terakhir',
+    instrReportS2End: '.',
+    instrReportS3Title: 'Pantau Rincian 9 Kategori Biaya',
+    instrReportS3Body: 'Sistem menampilkan persentase dan total rupiah riil per pos pengeluaran secara terstruktur tanpa ada kategori yang tertukar.',
+    instrReportOpenBtn: 'Buka Laporan Proyek',
+    instrSummaryTitle: 'Melihat Ringkasan Finansial Departemen',
+    instrSummarySubtitle: 'Analisis belanja per departemen (SHE, Sipil, Mekanik, HRD, dsb.) dengan privasi hak akses yang aman.',
+    instrSummaryS1Title: 'Hak Akses Otomatis Sesuai Departemen',
+    instrSummaryS1Body: 'Pengguna umum hanya melihat ringkasan departemennya sendiri. Project Manager, Site Manager, dan Finance memiliki akses seluruh departemen.',
+    instrSummaryS2Title: 'Filter Proyek & Periode Aktif',
+    instrSummaryS2Body: 'Gunakan filter proyek dan tanggal di bagian atas untuk mempersempit analisis keuangan yang ingin Anda evaluasi.',
+    instrSummaryS3Title: 'Klik Pertanyaan Cepat atau Pos Kategori',
+    instrSummaryS3Pre: 'Klik tombol pos biaya (misal: ',
+    instrSummaryS3Em: 'Meals & Staff Welfare',
+    instrSummaryS3Post: ') atau pertanyaan cepat untuk langsung mendapatkan audit transaksi instan.',
+    instrSummaryOpenBtn: 'Buka Ringkasan Finansial',
+
+    // ── EditTransactionModal (v3.16.0) ──
+    editTxTitle: 'Edit Transaksi & Lampiran Nota',
+    editTxCloseAria: 'Tutup',
+    editTxAttachmentTitle: 'Lampiran Bukti / Nota Kwitansi',
+    editTxAttachmentHint: 'Bisa ditambahkan sebelum maupun sesudah persetujuan',
+    editTxAttachedBadge: 'Nota Terlampir',
+    editTxNoAttachmentBadge: 'Belum Ada Nota',
+    editTxCurrentAttachment: 'Lampiran Saat Ini:',
+    editTxOpenBtn: 'Buka',
+    editTxScanCameraBtn: 'Scan Kamera',
+    editTxUploadGalleryBtn: 'Upload Nota Galeri',
+    editTxPickFileBtn: 'Pilih File',
+    editTxDriveLinkBtn: 'Link Google Drive',
+    editTxDriveLinkCloseBtn: 'Tutup Link',
+    editTxDriveLinkLabel: 'Tautan File Google Drive (Opsional):',
+    editTxNewFilesReady: 'File Baru Siap Diunggah ({count}):',
+    editTxNewBadge: 'BARU',
+    editTxPreviewTitle: 'Pratinjau File',
+    editTxRemoveFileTitle: 'Hapus file',
+    editTxDateLabel: 'Tanggal Transaksi',
+    editTxAmountDppLabel: 'Nominal (DPP)',
+    editTxAmountInLabel: 'Nominal Kas Masuk',
+    editTxAmountPlaceholder: 'Contoh: 250000',
+    editTxVendorLabel: 'Dibayar Kepada / Rekanan / Toko',
+    editTxVendorPlaceholder: 'Nama vendor / penerima',
+    editTxDescLabel: 'Uraian Keterangan Transaksi',
+    editTxCategoryLabel: 'Kategori Operasional',
+    editTxInvNoLabel: 'Nomor Invoice / Nota',
+    editTxInvNoPlaceholder: 'Nomor nota/bon (opsional)',
+    editTxPicLabel: 'Nama PIC / Penanggung Jawab',
+    editTxDeptLabel: 'Departemen',
+    editTxTaxTitle: 'Pajak & Biaya Bank (Opsional)',
+    editTxDppTag: 'DPP:',
+    editTxVatLabel: 'VAT / PPN 11%',
+    editTxWhtLabel: 'WHT',
+    editTxWhtDeduction: 'Potongan {rate}%:',
+    editTxNoNpwpLabel: 'Tanpa NPWP (2× WHT)',
+    editTxNpwpPlaceholder: 'NPWP Vendor (opsional)',
+    editTxBankChargePlaceholder: 'Bank Charge (Rp)',
+    editTxNetLabel: 'Nominal Bersih Voucher (Net):',
+    editTxSavingBtn: 'Menyimpan & Upload...',
+    editTxSaveBtn: 'Simpan Perubahan',
+    editTxErrDate: 'Tanggal wajib diisi',
+    editTxErrVendor: 'Vendor wajib diisi',
+    editTxErrDesc: 'Deskripsi wajib diisi',
+    editTxErrCategory: 'Kategori wajib diisi',
+    editTxErrAmount: 'Nominal DPP harus lebih dari 0',
+    // ── HeaderFormatSetupDashboard (v3.16.0 i18n: P1 full coverage) ──
+    hdrAuditRefreshed: 'Audit header dan format sheet berhasil diperbarui!',
+    hdrAuditFailed: 'Gagal memeriksa header sheet.',
+    hdrProgress1: '1/3 Menghubungi Google Sheets API & memeriksa tab...',
+    hdrProgress2: '2/3 Menyesuaikan baris 1 header (posisi kolom asli dipertahankan)...',
+    hdrProgress3: '3/3 Menyetel format sel kolom (DATE dd/mm/yyyy, NUMBER, TEXT)...',
+    hdrResultSuccessTitle: 'Standardisasi Berhasil Diterapkan!',
+    hdrResultFailTitle: 'Gagal Menerapkan ke Spreadsheet',
+    hdrEnsureAdminAccess: 'Pastikan akun Google Super Admin telah login dan memiliki akses editor ke spreadsheet.',
+    hdrSystemError: 'Terjadi kesalahan sistem saat menghubungi Google Sheets.',
+    hdrFailedWith: 'Gagal: {msg}',
+    hdrErrorTitle: 'Terjadi Kesalahan',
+    hdrCheckNetwork: 'Periksa koneksi jaringan atau coba otorisasi ulang Google Workspace.',
+    hdrTextPlain: '(Plain)',
+    hdrStatusMatch: 'Sesuai Standar',
+    hdrStatusTitleUpdate: 'Judul Disesuaikan (Posisi Tetap)',
+    hdrStatusNewColumn: 'Kolom Baru (Di Kolom Kosong/Akhir)',
+    hdrStatusCustom: 'Kolom Kustom (Dipertahankan Utuh)',
+    hdrAccessDeniedTitle: 'Akses Ditolak (Khusus Super Admin)',
+    hdrAccessDeniedPre: 'Menu Setup Header Title & Format Kolom hanya dapat diakses dan digunakan oleh Super Admin (',
+    hdrAccessDeniedPost: ').',
+    hdrYourRole: 'Peran akun Anda saat ini:',
+    hdrSuperAdminOnly: 'Khusus Super Admin',
+    hdrGoogleConnected: 'Google OAuth Terhubung',
+    hdrWebhookActive: 'Webhook Aktif (Audit Siap)',
+    hdrNotConnected: 'Koneksi Belum Terhubung',
+    hdrSheetId: 'Sheet ID',
+    hdrPageTitle: 'Setup Header Title & Format Kolom Spreadsheet',
+    hdrPageDescPre: 'Menyesuaikan nama header baris 1 dan format tipe data kolom (',
+    hdrPageDescStrong: 'DATE dd/mm/yyyy, TEXT, NUMBER',
+    hdrPageDescMid: ') dengan mempertahankan posisi kolom asli di Google Spreadsheet sebagai ',
+    hdrPageDescEm: 'Single Source of Truth',
+    hdrPageDescPost: '.',
+    hdrLoginAdminTitle: 'Hubungkan akun Google Super Admin',
+    hdrLoginAdminBtn: 'Login Google Super Admin',
+    hdrCheckNowTitle: 'Periksa kondisi header & baris Google Sheets terkini',
+    hdrChecking: 'Memeriksa...',
+    hdrCheckNow: 'Periksa Sekarang',
+    hdrOpenSheets: 'Buka Google Sheets',
+    hdrSafetyTitle: 'Garansi 100% Keamanan: Kolom Asli & Data Baris 2+ Utuh',
+    hdrNonDestructive: 'Non-Destructive',
+    hdrSafetyDescPre1: 'Sistem ',
+    hdrSafetyDescEm1: 'menyesuaikan diri dengan spreadsheet yang ada',
+    hdrSafetyDescMid1: ' (contoh: jika PIC di Kolom M, tetap di Kolom M). Tombol ini ',
+    hdrSafetyDescEm2: 'tidak akan menimpa data baris 2 ke bawah',
+    hdrSafetyDescMid2: '. Hanya teks judul di Baris 1 yang distandarkan dan format sel (DATE ',
+    hdrSafetyDescPost: ', NUMBER, dsb.) yang diterapkan.',
+    hdrApplyAllTitle: 'Terapkan standar header & format kolom untuk sheet db dan Users sekaligus',
+    hdrApplying: 'Menerapkan...',
+    hdrApplyAllBtn: 'Terapkan ke Semua Sheet (1-Klik)',
+    hdrTabDb: 'Sheet \'db\' (Transaksi Kas)',
+    hdrColumnsUnit: 'Kolom',
+    hdrTabUsers: 'Sheet \'Users\' (Data Pengguna - Standar Tunggal)',
+    hdrApplyTabBtn: 'Terapkan Khusus Sheet \'{sheet}\'',
+    hdrSumTabName: 'Nama Tab di Sheet',
+    hdrSumDataRows: 'Jumlah Baris Data Riil',
+    hdrSumDataRowsValue: '{count} Baris (Aman)',
+    hdrSumStdCols: 'Total Kolom Standar',
+    hdrSumStdColsValue: '{count} Kolom',
+    hdrSumCustomCols: 'Kolom Kustom Tambahan',
+    hdrSumCustomColsValue: '{count} Kolom (Utuh)',
+    hdrMappingTitle: 'Format & Header Mapping untuk Tab \'{tab}\'',
+    hdrMappingTabDb: 'db (Transaksi)',
+    hdrMappingTabUsers: 'Users (Pengguna)',
+    hdrMappingSubtitle: 'Posisi kolom mengikuti posisi asli yang ditemukan di Google Sheets Anda. Kolom kustom dipertahankan utuh.',
+    hdrMappingTotalCols: '{count} Total Kolom Terdaftar',
+    hdrThColumn: 'Kolom',
+    hdrThStdTitle: 'Judul Standar (Front-End)',
+    hdrThCurrentTitle: 'Judul Saat Ini di Sheet',
+    hdrThFormat: 'Format Tipe Kolom',
+    hdrThStatus: 'Status',
+    hdrThDescription: 'Deskripsi / Penggunaan',
+    hdrMandatory: 'Wajib (Mandatory)',
+    hdrNotInRow1: '(Belum ada di baris 1)',
+    hdrConfirmTitle: 'Konfirmasi Terapkan Standarisasi',
+    hdrConfirmTarget: 'Target:',
+    hdrConfirmTargetAll: 'Sheet db & Users',
+    hdrConfirmTargetDb: 'Sheet db',
+    hdrConfirmTargetUsers: 'Sheet Users',
+    hdrConfirmSafe: 'Data Baris 2 ke Bawah 100% Aman',
+    hdrConfirmNoOverwritePre: 'Sistem ',
+    hdrConfirmNoOverwriteEm: 'TIDAK AKAN menimpa atau menggeser data transaksi / pengguna',
+    hdrConfirmNoOverwritePost: '.',
+    hdrConfirmLi1Pre: 'Hanya menyelaraskan teks judul pada ',
+    hdrConfirmLi1Em: 'Baris 1 Header',
+    hdrConfirmLi1Post: '.',
+    hdrConfirmLi2Pre: 'Menyetel format tipe kolom (',
+    hdrConfirmLi2Sep: ', ',
+    hdrConfirmLi2Post: ', dsb.).',
+    hdrConfirmLi3: 'Membekukan baris 1 (freeze header) dan memberi latar styling rapi.',
+    hdrConfirmApplyBtn: 'Ya, Terapkan Sekarang',
+    hdrApplyingTitle: 'Sedang Menerapkan ke Google Sheets...',
+    hdrProcessingApi: 'Memproses permintaan Google Sheets API...',
+    hdrDontClose: 'Mohon jangan menutup halaman ini selama proses berlangsung.',
+    hdrStatusOk: 'Status: Sukses',
+    hdrStatusFail: 'Status: Gagal',
+    hdrDetailsLabel: 'Rincian Hasil:',
+    hdrCloseBtn: 'Tutup',
+    // ── ReceiptScannerModal (v3.16.0 i18n: P1 full coverage) ──
+    scanTitle: 'Smart Camera Scanner',
+    scanSubtitle: 'FairScan 4-Dot Magnetic • Auto White Paper & True Color • Auto PDF',
+    scanCloseAria: 'Tutup',
+    scanStep1: '1. Sesuaikan 4 Sudut (Magnetic Snap)',
+    scanStep2: '2. Hasil Otomatis & PDF',
+    scanAuto4Title: 'Deteksi otomatis 4 titik sudut nota kertas dengan FairScan Magnetic',
+    scanAuto4Btn: 'Auto 4-Titik',
+    scanFitBtn: 'Fit 3:4',
+    scanRotateBtn: 'Putar 90°',
+    scanResetBtn: 'Reset',
+    scanMagneticBadge: '🧲 FairScan Magnetic Snap Aktif',
+    scanGalleryBtn: 'Pilih dari Galeri',
+    scanEmptyTitle: 'Ambil Foto Kamera atau Pilih Nota dari Galeri',
+    scanEmptyDescPre: 'Setiap foto nota wajib melalui proses ',
+    scanEmptyDescEm: '4 sudut Magnetic FairScan',
+    scanEmptyDescPost: ' & penjernihan otomatis (brightness & contrast kertas putih, tulisan & warna tetap tajam) sebelum disubmit.',
+    scanOpenCameraBtn: 'Buka Kamera',
+    scanUploadGalleryBtn: 'Upload Nota dari Galeri',
+    scanAutoHintStrong: '⚡ Otomatis:',
+    scanAutoHintRest: ' Setelah 4 titik pas, sistem otomatis mencerahkan kertas putih, menjaga ketajaman tulisan & warna asli, lalu membuat PDF.',
+    scanPreviewBtn: 'Preview PDF',
+    scanProcessAttachBtn: 'Proses & Langsung Lampirkan PDF →',
+    scanDoneTitle: 'Nota Selesai Diproses (Kertas Putih, Teks & Warna Asli Tajam)',
+    scanDoneDescPre: 'File ',
+    scanDoneDescMid: ' (',
+    scanDoneDescPost: ') siap dilampirkan.',
+    scanDownloadBtn: 'Unduh PDF',
+    scanDocProjectLabel: 'Proyek:',
+    scanDocDateLabel: 'Tanggal:',
+    scanDocPettyCashLabel: 'No. Petty Cash:',
+    scanImgAlt: 'Hasil Scan Nota',
+    scanDocFooterText: 'Lampiran Bukti Nota PDF ({w}×{h}px)',
+    scanBackToCropBtn: '← Atur Ulang 4 Sudut',
+    scanAttachBtn: 'Lampirkan File PDF Ini ke Form',
+    scanStatusLocked: '4 sudut nota otomatis terkunci (FairScan Magnetic aktif) — sesuaikan titik sudut lalu proses',
+    scanStatusAutoLocked: 'FairScan Magnetic: 4 sudut nota terkunci otomatis!',
+    scanStatusRotated: 'Rotasi 90° diterapkan',
+    scanStatusFit: 'Format nota 3:4 diterapkan dengan Magnetic Snap',
+    scanStatusReset: 'Sudut di-reset ke batas penuh frame',
+    scanStatusAttached: 'Lampiran {name} berhasil disematkan!',
+    scanStatusProcessed: 'Otomatis diratakan, kertas diputihkan (warna & teks tetap tajam), dan PDF siap!',
+    scanStatusDownloaded: 'File PDF berhasil diunduh ke perangkat.',
+    scanStatusAttachedForm: 'Lampiran {name} berhasil disematkan ke form!',
+    // ── DeptCashOnHandDashboard (v3.16.0 i18n: P1 full coverage) ──
+    deptCashLoadFailed: 'Gagal memuat data dari spreadsheet: {msg}',
+    deptCashServerUnreachable: 'Tidak dapat terhubung ke server, coba lagi.',
+    deptCashCreateSheetFailed: 'Gagal membuat sheet: {msg}',
+    deptCashHeadersCopied: '10 Header berhasil disalin! Silakan tempel (Paste) di sel A1 sheet CashOnHand.',
+    deptCashCodeCopied: 'Kode Webhook.gs terbaru berhasil disalin ke clipboard!',
+    deptCashErrAmount: 'Harap masukkan nominal transfer yang valid.',
+    deptCashErrDept: 'Harap pilih atau isi departemen tujuan.',
+    deptCashSaveFailed: 'Gagal mencatat distribusi: {msg}',
+    deptCashTitle: 'Kas Departemen',
+    deptCashDesc: 'Distribusi kas proyek per departemen & potongan pengeluaran.',
+    deptCashPullTitle: 'Tarik Sheet',
+    deptCashSyncing: 'Sinkron...',
+    deptCashPullBtn: 'Tarik Sheet',
+    deptCashCreateTabTitle: 'Buat tab CashOnHand',
+    deptCashCreating: 'Membuat...',
+    deptCashCreateTabBtn: '+ Tab CashOnHand',
+    deptCashAddBtn: '+ Distribusi',
+    deptCashKpiTransfer: 'Total Transfer',
+    deptCashKpiTransferSub: '{count} departemen ',
+    deptCashKpiSafetyNetSuffix: '· +{count} dari db',
+    deptCashKpiExpense: 'Pengeluaran (db)',
+    deptCashKpiVouchersApproved: 'Voucher disetujui',
+    deptCashKpiRemaining: 'Sisa Kas',
+    deptCashDeficit: 'Defisit',
+    deptCashAvailable: 'Tersedia',
+    deptCashKpiUtilization: 'Serapan',
+    deptCashTabDepts: 'Departemen',
+    deptCashTabHistory: 'Riwayat',
+    deptCashTabSources: 'Sumber',
+    deptCashSheetWord: 'Sheet',
+    deptCashSafetyStrong1: '{count} departemen',
+    deptCashSafetyMid1: ' aktif di sheet ',
+    deptCashSafetyMid2: ' belum memiliki drop saldo di ',
+    deptCashSafetyPost: '.',
+    deptCashShowAll: 'Semua',
+    deptCashFilterSafetyNet: 'Filter Safety Net',
+    deptCashFilterAll: 'Semua',
+    deptCashSafetyNetTerm: 'Safety Net',
+    deptCashDeptsUnit: 'departemen',
+    deptCashEmptyTitle: 'Belum Ada Data Departemen',
+    deptCashEmptyDescPre: 'Data departemen diambil otomatis dari sheet ',
+    deptCashEmptyDescMid: ' dan ',
+    deptCashEmptyDescPost: '.',
+    deptCashEmptyAddBtn: '+ Distribusi Kas',
+    deptCashNoMatchDesc: 'Tidak ada departemen pada filter ini.',
+    deptCashResetFilterBtn: 'Reset Filter',
+    deptCashCardTransferCount: '{count}x Transfer',
+    deptCashCardNotaCount: '{count} Nota',
+    deptCashLow: 'Menipis',
+    deptCashSafe: 'Aman',
+    deptCashCardTransferLabel: 'Transfer:',
+    deptCashCardNotaLabel: 'Nota (db):',
+    deptCashCardDirectLabel: 'Pengeluaran Langsung:',
+    deptCashTopUpBtn: 'Top Up',
+    deptCashTxTitle: 'Buka rincian transaksi departemen di daftar transaksi',
+    deptCashTxBtn: 'Transaction',
+    deptCashSearchPlaceholder: 'Cari uraian, PIC, nomor order...',
+    deptCashAllDeptsOption: 'Semua Departemen',
+    deptCashThOrder: 'No. Order',
+    deptCashThDate: 'Tanggal',
+    deptCashThSource: 'Sumber Dana (SOURCE)',
+    deptCashThDept: 'Departemen (DEPARTMENT)',
+    deptCashThTransfer: 'Transfer Masuk',
+    deptCashThDetail: 'Uraian Keperluan (DETAIL)',
+    deptCashThPic: 'PIC',
+    deptCashNoData: 'Belum ada data distribusi kas yang cocok.',
+    deptCashSourceCount: '{count}x Transfer',
+    deptCashSourceTotalLabel: 'Total Dana Ditransfer ke Finance',
+    deptCashSourceDescPre: 'Sumber dana yang ditarik dari dompet ',
+    deptCashSourceDescPost: ' untuk distribusi kas operasional departemen.',
+    deptCashAddModalTitle: 'Catat Distribusi Dana Departemen',
+    deptCashLabelDept: 'Departemen Tujuan (DEPARTMENT)',
+    deptCashDeptPlaceholder: 'Pilih atau ketik departemen...',
+    deptCashDeptHint: 'Sesuai nama di sheet CashOnHand & db (bebas ketik nama departemen baru).',
+    deptCashLabelAmount: 'Nominal Transfer (TRANSFER)',
+    deptCashAmountPlaceholder: 'Contoh: 5.000.000',
+    deptCashLabelDate: 'Tanggal (Date)',
+    deptCashLabelPic: 'Penanggung Jawab (PIC)',
+    deptCashPicPlaceholder: 'Nama PIC penerima kas',
+    deptCashLabelOrder: 'Nomor Order (NO_ORDER)',
+    deptCashOrderPlaceholder: 'Nomor referensi / order transfer',
+    deptCashLabelDetail: 'Uraian / Keperluan (DETAIL)',
+    deptCashDetailPlaceholder: 'Keterangan alokasi belanja atau keperluan kas operasional...',
+    deptCashSavingBtn: 'Menyimpan...',
+    deptCashSaveBtn: 'Simpan & Sinkronkan',
+    deptCashSetupTitle: 'Buat Tab Sheet \'CashOnHand\'',
+    deptCashSetupDesc: 'Pilih metode termudah untuk menambahkan tab baru ke Google Spreadsheet',
+    deptCashDiagTitle: 'Petunjuk Tindakan:',
+    deptCashDiagScriptUpdate: 'Google Apps Script Webhook di Google Drive Anda belum memiliki kode terbaru untuk fungsi membuat sheet otomatis. Salin kode Webhook.gs terbaru (Opsi 3) lalu terapkan versi baru, atau gunakan Opsi 2 (Salin Header) untuk membuat tab secara manual.',
+    deptCashOpt1Title: 'Opsi 1: Buat Otomatis via Webhook (1-Klik)',
+    deptCashOpt1Badge: 'Paling Mudah',
+    deptCashOpt1DescPre: 'Sistem langsung membuat tab ',
+    deptCashOpt1DescPost: ' lengkap dengan 10 header dan warna resmi ke spreadsheet Anda — tanpa login Google, langsung lewat koneksi Webhook.',
+    deptCashOpt1Creating: 'Sedang Membuat Sheet via Webhook...',
+    deptCashOpt1Btn: 'Buat Tab CashOnHand Sekarang (1-Klik)',
+    deptCashOpt2Title: 'Opsi 2: Salin Header Baris 1 (Manual 5 Detik)',
+    deptCashOpt2Badge: 'Bebas Akses',
+    deptCashOpt2DescPre: 'Buka Google Spreadsheet Anda, klik tanda ',
+    deptCashOpt2DescMid: ' di pojok kiri bawah untuk tambah sheet, beri nama ',
+    deptCashOpt2DescPost: ', lalu tempel di sel ',
+    deptCashOpt2DescTail: '.',
+    deptCashCopiedBadge: 'Berhasil Disalin!',
+    deptCashCopyHeadersBtn: 'Salin 10 Header Kolom',
+    deptCashOpenSheetBtn: 'Buka Spreadsheet Google',
+    deptCashOpt3Title: 'Opsi 3: Update Kode Webhook.gs di Google Apps Script',
+    deptCashOpt3Desc: 'Jika Anda menggunakan koneksi Webhook permanen, salin kode terbaru ini ke Google Apps Script editor lalu terapkan versi baru agar webhook dapat membuat sheet secara otomatis.',
+    deptCashCodeCopiedBadge: 'Kode Webhook.gs Disalin!',
+    deptCashCopyCodeBtn: 'Salin Kode Webhook.gs Terbaru',
+    deptCashRecheckBtn: 'Cek Ulang Spreadsheet',
+    deptCashCloseBtn: 'Tutup',
   },
 
   en: {
@@ -858,7 +1793,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     receiptAttachment: 'Receipt / Invoice Attachment',
     receiptAttachmentSub: 'Camera scan, upload receipt from gallery (4-corner FairScan), or choose document file',
     openFairScan: 'Scan Receipt',
-    scanCameraBtn: 'Camera Scan',
+    scanCameraBtn: 'Take Photo',
     uploadGalleryBtn: 'Upload from Gallery',
     chooseFileBtn: 'Choose File',
     optionalLabel: '(Optional)',
@@ -1080,6 +2015,472 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     waitingSiteManager: 'Waiting Site Manager',
     waitingProjectManager: 'Waiting Project Manager',
     printPdfA5: 'Print / PDF A5',
+    // v3.16.0 — Phase 2 Google Drive ADMIN connect block + error-code display (P0 i18n)
+    loginConnectGoogleDriveAdmin: 'Connect Google Drive (Admin)',
+    loginOpeningGoogleLogin: 'Opening Google login...',
+    loginVerifyingAdmin: 'Verifying ADMIN...',
+    loginNotConnectedAdminNote: 'Not connected — ADMIN only (optional; webhook login remains the primary path).',
+    loginConnectedAs: 'Connected as {email}',
+    loginDisconnect: 'Disconnect',
+    loginFailedOpenGoogleLogin: 'Failed to open Google login.',
+    loginAdminVerifyFailedWebhook: 'ADMIN verification failed (webhook).',
+    loginOnlyAdminCanConnectDrive: 'Only ADMIN can connect Google Drive.',
+    appGoogleDriveConnectedAs: 'Google Drive connected as {email}',
+    loginErrGisLoadFailed: 'Failed to load Google Identity Services',
+    loginErrGisUnavailable: 'Google Identity Services is not available in this browser.',
+    loginErrLoginCancelled: 'Google login cancelled.',
+    loginErrEmptyToken: 'Access token not received from Google.',
+    loginErrEmailNotFound: 'Email not found from the Google session.',
+    loginErrUsersUnreadable: 'Users list cannot be read via webhook (fail-closed).',
+    loginErrNotAdminRole: 'Account is registered with role "{role}", not ADMIN.',
+    loginErrEmailNotRegistered: 'Email is not registered in the Users tab.',
+    // v3.16.0 P1 — OfflineIndicator + BrandLogos alt text
+    offlineModeActive: 'Offline Mode Active — Transactions saved locally & ready to auto-sync when online.',
+    offlinePendingSync: '{count} Offline Transactions Waiting to Sync to Spreadsheet',
+    brandAltGateApp: 'GATE Application Logo',
+    brandAltGate: 'GATE Logo',
+    brandAltGeotekindoPolos: 'PT. Geotekindo Monochrome Logo',
+    brandAltGeoharbourPolos: 'Geoharbour Group Monochrome Logo',
+    brandAltGeotekindoColor: 'PT. Geotekindo Full Color Logo',
+    brandAltGeoharbourColor: 'Geoharbour Group Full Color Logo',
+    // v3.16.0 P1 — DeleteConfirmationModal + GateSplashScreen + SettingsPanel
+    delTitle: 'Delete Transaction',
+    delConfirmQuestion: 'Are you sure you want to delete this transaction?',
+    delWarningDetail: 'This action will remove the voucher from the Cloud Firestore bookkeeping system, the sync queue, and delete the related row in the spreadsheet db tab.',
+    delVoucherNoLabel: 'Voucher No.:',
+    delDateLabel: 'Date:',
+    delVendorLabel: 'Payee / Store:',
+    delDescriptionLabel: 'Description:',
+    delAmountLabel: 'Amount:',
+    delConfirmBtn: 'Yes, Delete Transaction',
+    splashLoading: 'LOADING',
+    splashFullTitle: 'Geotekindo Approval & Tracking Expenses',
+    splashPettyCashTagline: 'PETTY CASH MANAGEMENT',
+    splashVerifyingAccount: 'Verifying Account...',
+    settingsDeviceUnknown: 'Unknown device',
+    settingsDeviceMobile: 'Mobile device',
+    settingsDeviceDesktop: 'Desktop',
+    settingsBrowserOther: 'Other browser',
+    settingsAllSessionsRevoked: 'All sessions revoked ({count} sessions). You will be logged out.',
+    settingsServerUnreachable: 'Failed to reach the server.',
+    settingsActiveSessionsTitle: 'Active Sessions',
+    settingsActiveSessionsSubtitle: 'Devices currently logged into this account.',
+    settingsLoading: 'Loading...',
+    settingsReloadBtn: 'Reload',
+    settingsNoActiveSessions: 'No active sessions.',
+    settingsThisDeviceBadge: 'This device',
+    settingsSessionMeta: 'Logged in: {login} · Last activity: {activity}',
+    settingsRevokingSessions: 'Revoking sessions...',
+    settingsClickAgainToConfirm: 'Click again to confirm',
+    settingsLogoutAllBtn: 'Logout All Devices',
+    // v3.16.0 — VersionCheckBanner
+    verBannerNewVersion: 'New version available ({version}). Refresh to update.',
+    verBannerRefreshBtn: 'Refresh',
+    verBannerRefreshTitle: 'Refresh application',
+    verBannerDismissTitle: 'Dismiss notification',
+    // v3.16.0 — VersionFreshnessPanel
+    verFreshTitle: 'Version & Data Freshness',
+    verFreshSubtitle: 'Make sure this device runs the latest version with the freshest data.',
+    verFreshCheckNow: 'Check Now',
+    verFreshChecking: 'Checking...',
+    verFreshAppVersion: 'App Version',
+    verFreshBuildTime: 'Build Time',
+    verFreshLastSync: 'Last Sync',
+    verFreshNoFullSync: 'No full sync yet in this session',
+    verFreshDataSource: 'Data Source',
+    verFreshSourceLocalQueue: 'Sheet + local queue',
+    verFreshSourceLocalQueueDetail: '{count} local transactions queued for Sheet sync.',
+    verFreshSourceSheets: 'Google Sheets',
+    verFreshSourceSheetsDetail: 'Latest data pulled directly from the Sheet (source of truth).',
+    verFreshSourceLocalCache: 'Local cache',
+    verFreshSourceLocalCacheDetail: 'No full sync yet in this session.',
+    verFreshCheckFailed: 'Failed to read the latest version — check your connection, then try again.',
+    verFreshNewVersionDetected: 'New version {version} detected — update is processed automatically.',
+    verFreshUpToDate: 'You are on the latest version ({version}).',
+    verFreshFooterHint: 'If the version here differs from the latest release, click Check Now — the update is processed automatically.',
+    // v3.16.0 — InstructionModal
+    instrEyebrow: 'QUICK OPERATIONAL GUIDE',
+    instrTitle: 'GATE System Usage Instructions',
+    instrCloseAria: 'Close guide',
+    instrTabInput: 'Transaction Input',
+    instrTabPrint: 'Print Voucher',
+    instrTabReport: 'Project Report',
+    instrTabSummary: 'Dept Summary',
+    instrFooterBrand: 'GATE Petty Cash Financial System · PT Geotekindo',
+    instrCloseBtn: 'Close Guide',
+    instrInputTitle: 'Fast Transaction Input (3 Steps)',
+    instrInputSubtitle: 'Designed so daily expense input is done in seconds.',
+    instrInputS1Title: 'Fill in the 4 Core Fields',
+    instrInputS1Pre: 'Select ',
+    instrInputS1F1: 'Project Code',
+    instrInputS1Sep1: ', ',
+    instrInputS1F2: 'Date',
+    instrInputS1Sep2: ', ',
+    instrInputS1F3: 'Amount (IDR)',
+    instrInputS1Sep3: ', and ',
+    instrInputS1F4: 'Expense Description',
+    instrInputS1End: '.',
+    instrInputS2Title: 'Tax & Admin Fees (Optional)',
+    instrInputS2Pre: 'Click the ',
+    instrInputS2F1: '"+ Tax & Admin Fees (Optional)"',
+    instrInputS2Post: ' panel only if the transaction has VAT, income tax (23/21/4(2)), or bank admin fees.',
+    instrInputS3Title: 'Upload, Scan, or Add the Receipt Later via Edit',
+    instrInputS3Pre: 'Click ',
+    instrInputS3F1: 'Choose File',
+    instrInputS3M1: ' or ',
+    instrInputS3F2: 'Open Scanner & PDF Studio',
+    instrInputS3M2: ', then press ',
+    instrInputS3F3: 'SUBMIT EXPENSE',
+    instrInputS3M3: '. If the physical receipt only arrives later, you can attach the photo/PDF anytime via the ',
+    instrInputS3F4: 'Edit',
+    instrInputS3Post: ' button (even after the transaction is approved) without resetting the approval status.',
+    instrInputOpenBtn: 'Open Transaction Input Form',
+    instrPrintTitle: 'How to Print the Official 2-in-1 Voucher',
+    instrPrintSubtitle: 'Official PT Geotekindo A5 standard format with an approval verification QR code.',
+    instrPrintS1Title: 'Pick the Voucher to Print',
+    instrPrintS1Pre: 'Open the ',
+    instrPrintS1F1: 'Print Voucher',
+    instrPrintS1Post: ' menu, then search by BKK/BKM number, vendor name, or project.',
+    instrPrintS2Title: 'Choose Standard or 2-in-1 Printing',
+    instrPrintS2Pre: 'Use the ',
+    instrPrintS2F1: 'Print 2-in-1',
+    instrPrintS2Post: ' button to merge the A5 voucher form with the physical receipt preview from Google Drive into one print document.',
+    instrPrintS3Title: 'Verify the Approval Log QR Code',
+    instrPrintS3Body: 'Every voucher carries an authentic QR code that can be scanned with a phone without logging in to verify the validity of the Site Manager & Project Manager signatures.',
+    instrPrintOpenBtn: 'Open Print Voucher Menu',
+    instrReportTitle: 'How to Filter Reports & Cost Analytics',
+    instrReportSubtitle: 'Budget realization recap per project and specific time period.',
+    instrReportS1Title: 'Filter by Project',
+    instrReportS1Pre: 'Use the project dropdown to select ',
+    instrReportS1F1: 'All Projects',
+    instrReportS1M1: ' or a specific project (e.g. ',
+    instrReportS1F2: '26IN04',
+    instrReportS1Sep: ', ',
+    instrReportS1F3: '22IN06',
+    instrReportS1End: ').',
+    instrReportS2Title: 'Pick a Date Range or Quick Preset',
+    instrReportS2Pre: 'Pick start & end dates, or click a quick preset like ',
+    instrReportS2F1: 'This Month',
+    instrReportS2Sep1: ', ',
+    instrReportS2F2: 'Last Month',
+    instrReportS2Sep2: ', or ',
+    instrReportS2F3: 'Last 30 Days',
+    instrReportS2End: '.',
+    instrReportS3Title: 'Monitor the 9 Cost Category Breakdown',
+    instrReportS3Body: 'The system displays the percentage and real rupiah total per expense item in a structured way, with no categories mixed up.',
+    instrReportOpenBtn: 'Open Project Report',
+    instrSummaryTitle: 'Viewing the Department Financial Summary',
+    instrSummarySubtitle: 'Spending analysis per department (SHE, Civil, Mechanical, HRD, etc.) with secure access privacy.',
+    instrSummaryS1Title: 'Automatic Access Rights by Department',
+    instrSummaryS1Body: 'Regular users only see their own department summary. Project Managers, Site Managers, and Finance have access to all departments.',
+    instrSummaryS2Title: 'Active Project & Period Filters',
+    instrSummaryS2Body: 'Use the project and date filters at the top to narrow down the financial analysis you want to evaluate.',
+    instrSummaryS3Title: 'Click a Quick Question or Category Item',
+    instrSummaryS3Pre: 'Click a cost item button (e.g. ',
+    instrSummaryS3Em: 'Meals & Staff Welfare',
+    instrSummaryS3Post: ') or a quick question to instantly get a transaction audit.',
+    instrSummaryOpenBtn: 'Open Financial Summary',
+
+    // ── EditTransactionModal (v3.16.0) ──
+    editTxTitle: 'Edit Transaction & Receipt Attachments',
+    editTxCloseAria: 'Close',
+    editTxAttachmentTitle: 'Receipt / Proof Attachment',
+    editTxAttachmentHint: 'Can be added before or after approval',
+    editTxAttachedBadge: 'Receipt Attached',
+    editTxNoAttachmentBadge: 'No Receipt Yet',
+    editTxCurrentAttachment: 'Current Attachment:',
+    editTxOpenBtn: 'Open',
+    editTxScanCameraBtn: 'Camera Scan',
+    editTxUploadGalleryBtn: 'Upload Receipt from Gallery',
+    editTxPickFileBtn: 'Choose File',
+    editTxDriveLinkBtn: 'Google Drive Link',
+    editTxDriveLinkCloseBtn: 'Close Link Input',
+    editTxDriveLinkLabel: 'Google Drive File Link (Optional):',
+    editTxNewFilesReady: 'New Files Ready to Upload ({count}):',
+    editTxNewBadge: 'NEW',
+    editTxPreviewTitle: 'Preview File',
+    editTxRemoveFileTitle: 'Remove file',
+    editTxDateLabel: 'Transaction Date',
+    editTxAmountDppLabel: 'Amount (DPP)',
+    editTxAmountInLabel: 'Cash In Amount',
+    editTxAmountPlaceholder: 'Example: 250000',
+    editTxVendorLabel: 'Paid To / Partner / Store',
+    editTxVendorPlaceholder: 'Vendor / recipient name',
+    editTxDescLabel: 'Transaction Description',
+    editTxCategoryLabel: 'Operational Category',
+    editTxInvNoLabel: 'Invoice / Receipt Number',
+    editTxInvNoPlaceholder: 'Receipt number (optional)',
+    editTxPicLabel: 'PIC / Person in Charge',
+    editTxDeptLabel: 'Department',
+    editTxTaxTitle: 'Tax & Bank Charges (Optional)',
+    editTxDppTag: 'DPP:',
+    editTxVatLabel: 'VAT / PPN 11%',
+    editTxWhtLabel: 'WHT',
+    editTxWhtDeduction: 'Deduction {rate}%:',
+    editTxNoNpwpLabel: 'Without NPWP (2× WHT)',
+    editTxNpwpPlaceholder: 'Vendor NPWP (optional)',
+    editTxBankChargePlaceholder: 'Bank Charge (Rp)',
+    editTxNetLabel: 'Net Voucher Amount (Net):',
+    editTxSavingBtn: 'Saving & Uploading...',
+    editTxSaveBtn: 'Save Changes',
+    editTxErrDate: 'Date is required',
+    editTxErrVendor: 'Vendor is required',
+    editTxErrDesc: 'Description is required',
+    editTxErrCategory: 'Category is required',
+    editTxErrAmount: 'DPP amount must be greater than 0',
+    // ── HeaderFormatSetupDashboard (v3.16.0 i18n: P1 full coverage) ──
+    hdrAuditRefreshed: 'Sheet header and format audit refreshed successfully!',
+    hdrAuditFailed: 'Failed to check sheet headers.',
+    hdrProgress1: '1/3 Contacting Google Sheets API & checking tabs...',
+    hdrProgress2: '2/3 Adjusting row 1 headers (original column positions preserved)...',
+    hdrProgress3: '3/3 Setting column cell formats (DATE dd/mm/yyyy, NUMBER, TEXT)...',
+    hdrResultSuccessTitle: 'Standardization Applied Successfully!',
+    hdrResultFailTitle: 'Failed to Apply to Spreadsheet',
+    hdrEnsureAdminAccess: 'Make sure the Super Admin Google account is signed in and has editor access to the spreadsheet.',
+    hdrSystemError: 'A system error occurred while contacting Google Sheets.',
+    hdrFailedWith: 'Failed: {msg}',
+    hdrErrorTitle: 'An Error Occurred',
+    hdrCheckNetwork: 'Check your network connection or try re-authorizing Google Workspace.',
+    hdrTextPlain: '(Plain)',
+    hdrStatusMatch: 'Matches Standard',
+    hdrStatusTitleUpdate: 'Title Adjusted (Position Kept)',
+    hdrStatusNewColumn: 'New Column (In Empty/Last Column)',
+    hdrStatusCustom: 'Custom Column (Kept Intact)',
+    hdrAccessDeniedTitle: 'Access Denied (Super Admin Only)',
+    hdrAccessDeniedPre: 'The Setup Header Title & Column Format menu can only be accessed and used by the Super Admin (',
+    hdrAccessDeniedPost: ').',
+    hdrYourRole: 'Your current account role:',
+    hdrSuperAdminOnly: 'Super Admin Only',
+    hdrGoogleConnected: 'Google OAuth Connected',
+    hdrWebhookActive: 'Webhook Active (Audit Ready)',
+    hdrNotConnected: 'Not Connected',
+    hdrSheetId: 'Sheet ID',
+    hdrPageTitle: 'Setup Header Title & Column Format for Spreadsheet',
+    hdrPageDescPre: 'Adjusts row 1 header names and column data type formats (',
+    hdrPageDescStrong: 'DATE dd/mm/yyyy, TEXT, NUMBER',
+    hdrPageDescMid: ') while preserving the original column positions in the Google Spreadsheet as ',
+    hdrPageDescEm: 'Single Source of Truth',
+    hdrPageDescPost: '.',
+    hdrLoginAdminTitle: 'Connect the Super Admin Google account',
+    hdrLoginAdminBtn: 'Log in as Google Super Admin',
+    hdrCheckNowTitle: 'Check the current header & row condition of Google Sheets',
+    hdrChecking: 'Checking...',
+    hdrCheckNow: 'Check Now',
+    hdrOpenSheets: 'Open Google Sheets',
+    hdrSafetyTitle: '100% Safety Guarantee: Original Columns & Row 2+ Data Intact',
+    hdrNonDestructive: 'Non-Destructive',
+    hdrSafetyDescPre1: 'The system ',
+    hdrSafetyDescEm1: 'adapts to your existing spreadsheet',
+    hdrSafetyDescMid1: ' (e.g. if PIC is in Column M, it stays in Column M). This button ',
+    hdrSafetyDescEm2: 'will NOT overwrite data from row 2 down',
+    hdrSafetyDescMid2: '. Only the title text in Row 1 is standardized and cell formats (DATE ',
+    hdrSafetyDescPost: ', NUMBER, etc.) are applied.',
+    hdrApplyAllTitle: 'Apply standard headers & column formats to both db and Users sheets at once',
+    hdrApplying: 'Applying...',
+    hdrApplyAllBtn: 'Apply to All Sheets (1-Click)',
+    hdrTabDb: 'Sheet \'db\' (Cash Transactions)',
+    hdrColumnsUnit: 'Columns',
+    hdrTabUsers: 'Sheet \'Users\' (User Data - Single Standard)',
+    hdrApplyTabBtn: 'Apply to Sheet \'{sheet}\' Only',
+    hdrSumTabName: 'Tab Name in Sheet',
+    hdrSumDataRows: 'Real Data Row Count',
+    hdrSumDataRowsValue: '{count} Rows (Safe)',
+    hdrSumStdCols: 'Total Standard Columns',
+    hdrSumStdColsValue: '{count} Columns',
+    hdrSumCustomCols: 'Additional Custom Columns',
+    hdrSumCustomColsValue: '{count} Columns (Intact)',
+    hdrMappingTitle: 'Format & Header Mapping for Tab \'{tab}\'',
+    hdrMappingTabDb: 'db (Transactions)',
+    hdrMappingTabUsers: 'Users (User Data)',
+    hdrMappingSubtitle: 'Column positions follow the original positions found in your Google Sheets. Custom columns are kept intact.',
+    hdrMappingTotalCols: '{count} Total Columns Registered',
+    hdrThColumn: 'Column',
+    hdrThStdTitle: 'Standard Title (Front-End)',
+    hdrThCurrentTitle: 'Current Title in Sheet',
+    hdrThFormat: 'Column Type Format',
+    hdrThStatus: 'Status',
+    hdrThDescription: 'Description / Usage',
+    hdrMandatory: 'Mandatory',
+    hdrNotInRow1: '(Not yet in row 1)',
+    hdrConfirmTitle: 'Confirm Apply Standardization',
+    hdrConfirmTarget: 'Target:',
+    hdrConfirmTargetAll: 'Sheet db & Users',
+    hdrConfirmTargetDb: 'Sheet db',
+    hdrConfirmTargetUsers: 'Sheet Users',
+    hdrConfirmSafe: 'Data from Row 2 Down is 100% Safe',
+    hdrConfirmNoOverwritePre: 'The system ',
+    hdrConfirmNoOverwriteEm: 'WILL NOT overwrite or shift transaction / user data',
+    hdrConfirmNoOverwritePost: '.',
+    hdrConfirmLi1Pre: 'Only aligns the title text in ',
+    hdrConfirmLi1Em: 'Row 1 Header',
+    hdrConfirmLi1Post: '.',
+    hdrConfirmLi2Pre: 'Sets column type formats (',
+    hdrConfirmLi2Sep: ', ',
+    hdrConfirmLi2Post: ', etc.).',
+    hdrConfirmLi3: 'Freezes row 1 (freeze header) and applies a clean background styling.',
+    hdrConfirmApplyBtn: 'Yes, Apply Now',
+    hdrApplyingTitle: 'Applying to Google Sheets...',
+    hdrProcessingApi: 'Processing Google Sheets API request...',
+    hdrDontClose: 'Please do not close this page while the process is running.',
+    hdrStatusOk: 'Status: Success',
+    hdrStatusFail: 'Status: Failed',
+    hdrDetailsLabel: 'Result Details:',
+    hdrCloseBtn: 'Close',
+    // ── ReceiptScannerModal (v3.16.0 i18n: P1 full coverage) ──
+    scanTitle: 'Smart Camera Scanner',
+    scanSubtitle: 'FairScan 4-Dot Magnetic • Auto White Paper & True Color • Auto PDF',
+    scanCloseAria: 'Close',
+    scanStep1: '1. Adjust 4 Corners (Magnetic Snap)',
+    scanStep2: '2. Auto Result & PDF',
+    scanAuto4Title: 'Automatically detect the 4 corners of the paper receipt with FairScan Magnetic',
+    scanAuto4Btn: 'Auto 4-Point',
+    scanFitBtn: 'Fit 3:4',
+    scanRotateBtn: 'Rotate 90°',
+    scanResetBtn: 'Reset',
+    scanMagneticBadge: '🧲 FairScan Magnetic Snap Active',
+    scanGalleryBtn: 'Pick from Gallery',
+    scanEmptyTitle: 'Take a Photo or Pick a Receipt from Gallery',
+    scanEmptyDescPre: 'Every receipt photo must go through the ',
+    scanEmptyDescEm: '4-corner Magnetic FairScan',
+    scanEmptyDescPost: ' & automatic enhancement (white paper brightness & contrast, keeping text & colors sharp) before submission.',
+    scanOpenCameraBtn: 'Open Camera',
+    scanUploadGalleryBtn: 'Upload Receipt from Gallery',
+    scanAutoHintStrong: '⚡ Automatic:',
+    scanAutoHintRest: ' Once the 4 points are set, the system automatically brightens the white paper, keeps text & original colors sharp, then creates the PDF.',
+    scanPreviewBtn: 'Preview PDF',
+    scanProcessAttachBtn: 'Process & Attach PDF Directly →',
+    scanDoneTitle: 'Receipt Processed (White Paper, Sharp Text & Original Colors)',
+    scanDoneDescPre: 'File ',
+    scanDoneDescMid: ' (',
+    scanDoneDescPost: ') is ready to be attached.',
+    scanDownloadBtn: 'Download PDF',
+    scanDocProjectLabel: 'Project:',
+    scanDocDateLabel: 'Date:',
+    scanDocPettyCashLabel: 'Petty Cash No.:',
+    scanImgAlt: 'Scanned receipt result',
+    scanDocFooterText: 'Receipt PDF Attachment ({w}×{h}px)',
+    scanBackToCropBtn: '← Re-adjust 4 Corners',
+    scanAttachBtn: 'Attach This PDF File to Form',
+    scanStatusLocked: 'Receipt corners auto-locked (FairScan Magnetic active) — adjust the corner points, then process',
+    scanStatusAutoLocked: 'FairScan Magnetic: receipt corners auto-locked!',
+    scanStatusRotated: '90° rotation applied',
+    scanStatusFit: '3:4 receipt format applied with Magnetic Snap',
+    scanStatusReset: 'Corners reset to full frame boundary',
+    scanStatusAttached: 'Attachment {name} successfully attached!',
+    scanStatusProcessed: 'Auto-flattened, paper whitened (colors & text kept sharp), and PDF ready!',
+    scanStatusDownloaded: 'PDF file successfully downloaded to device.',
+    scanStatusAttachedForm: 'Attachment {name} successfully attached to the form!',
+    // ── DeptCashOnHandDashboard (v3.16.0 i18n: P1 full coverage) ──
+    deptCashLoadFailed: 'Failed to load data from spreadsheet: {msg}',
+    deptCashServerUnreachable: 'Cannot connect to server, please try again.',
+    deptCashCreateSheetFailed: 'Failed to create sheet: {msg}',
+    deptCashHeadersCopied: '10 headers copied! Please paste them into cell A1 of the CashOnHand sheet.',
+    deptCashCodeCopied: 'Latest Webhook.gs code copied to clipboard!',
+    deptCashErrAmount: 'Please enter a valid transfer amount.',
+    deptCashErrDept: 'Please select or enter the target department.',
+    deptCashSaveFailed: 'Failed to record distribution: {msg}',
+    deptCashTitle: 'Department Cash',
+    deptCashDesc: 'Project cash distribution per department & expense deductions.',
+    deptCashPullTitle: 'Pull from Sheet',
+    deptCashSyncing: 'Syncing...',
+    deptCashPullBtn: 'Pull Sheet',
+    deptCashCreateTabTitle: 'Create CashOnHand tab',
+    deptCashCreating: 'Creating...',
+    deptCashCreateTabBtn: '+ CashOnHand Tab',
+    deptCashAddBtn: '+ Distribution',
+    deptCashKpiTransfer: 'Total Transfer',
+    deptCashKpiTransferSub: '{count} departments ',
+    deptCashKpiSafetyNetSuffix: '· +{count} from db',
+    deptCashKpiExpense: 'Expenses (db)',
+    deptCashKpiVouchersApproved: 'Approved vouchers',
+    deptCashKpiRemaining: 'Cash Remaining',
+    deptCashDeficit: 'Deficit',
+    deptCashAvailable: 'Available',
+    deptCashKpiUtilization: 'Utilization',
+    deptCashTabDepts: 'Departments',
+    deptCashTabHistory: 'History',
+    deptCashTabSources: 'Sources',
+    deptCashSheetWord: 'Sheet',
+    deptCashSafetyStrong1: '{count} departments',
+    deptCashSafetyMid1: ' active in sheet ',
+    deptCashSafetyMid2: ' do not have a balance drop in ',
+    deptCashSafetyPost: ' yet.',
+    deptCashShowAll: 'All',
+    deptCashFilterSafetyNet: 'Filter Safety Net',
+    deptCashFilterAll: 'All',
+    deptCashSafetyNetTerm: 'Safety Net',
+    deptCashDeptsUnit: 'departments',
+    deptCashEmptyTitle: 'No Department Data Yet',
+    deptCashEmptyDescPre: 'Department data is pulled automatically from sheet ',
+    deptCashEmptyDescMid: ' and ',
+    deptCashEmptyDescPost: '.',
+    deptCashEmptyAddBtn: '+ Cash Distribution',
+    deptCashNoMatchDesc: 'No departments match this filter.',
+    deptCashResetFilterBtn: 'Reset Filter',
+    deptCashCardTransferCount: '{count}x Transfer',
+    deptCashCardNotaCount: '{count} Receipts',
+    deptCashLow: 'Running Low',
+    deptCashSafe: 'Safe',
+    deptCashCardTransferLabel: 'Transfer:',
+    deptCashCardNotaLabel: 'Receipts (db):',
+    deptCashCardDirectLabel: 'Direct Expenses:',
+    deptCashTopUpBtn: 'Top Up',
+    deptCashTxTitle: 'Open department transaction details in the transaction list',
+    deptCashTxBtn: 'Transactions',
+    deptCashSearchPlaceholder: 'Search details, PIC, order number...',
+    deptCashAllDeptsOption: 'All Departments',
+    deptCashThOrder: 'Order No.',
+    deptCashThDate: 'Date',
+    deptCashThSource: 'Fund Source (SOURCE)',
+    deptCashThDept: 'Department (DEPARTMENT)',
+    deptCashThTransfer: 'Transfer In',
+    deptCashThDetail: 'Purpose Description (DETAIL)',
+    deptCashThPic: 'PIC',
+    deptCashNoData: 'No matching cash distribution data yet.',
+    deptCashSourceCount: '{count}x Transfer',
+    deptCashSourceTotalLabel: 'Total Funds Transferred to Finance',
+    deptCashSourceDescPre: 'Funding source drawn from the ',
+    deptCashSourceDescPost: ' wallet for department operational cash distribution.',
+    deptCashAddModalTitle: 'Record Department Fund Distribution',
+    deptCashLabelDept: 'Target Department (DEPARTMENT)',
+    deptCashDeptPlaceholder: 'Select or type a department...',
+    deptCashDeptHint: 'Must match names in the CashOnHand & db sheets (you can type a new department name).',
+    deptCashLabelAmount: 'Transfer Amount (TRANSFER)',
+    deptCashAmountPlaceholder: 'Example: 5.000.000',
+    deptCashLabelDate: 'Date',
+    deptCashLabelPic: 'Person in Charge (PIC)',
+    deptCashPicPlaceholder: 'Name of the PIC receiving the cash',
+    deptCashLabelOrder: 'Order Number (NO_ORDER)',
+    deptCashOrderPlaceholder: 'Reference / transfer order number',
+    deptCashLabelDetail: 'Description / Purpose (DETAIL)',
+    deptCashDetailPlaceholder: 'Allocation notes or operational cash purpose...',
+    deptCashSavingBtn: 'Saving...',
+    deptCashSaveBtn: 'Save & Sync',
+    deptCashSetupTitle: 'Create the \'CashOnHand\' Sheet Tab',
+    deptCashSetupDesc: 'Pick the easiest method to add a new tab to the Google Spreadsheet',
+    deptCashDiagTitle: 'Action Required:',
+    deptCashDiagScriptUpdate: 'The Google Apps Script Webhook in your Google Drive does not have the latest code for the auto-create sheet function. Copy the latest Webhook.gs code (Option 3) and deploy the new version, or use Option 2 (Copy Headers) to create the tab manually.',
+    deptCashOpt1Title: 'Option 1: Create Automatically via Webhook (1-Click)',
+    deptCashOpt1Badge: 'Easiest',
+    deptCashOpt1DescPre: 'The system directly creates the ',
+    deptCashOpt1DescPost: ' tab complete with 10 headers and official colors in your spreadsheet — no Google login, straight through the Webhook connection.',
+    deptCashOpt1Creating: 'Creating Sheet via Webhook...',
+    deptCashOpt1Btn: 'Create CashOnHand Tab Now (1-Click)',
+    deptCashOpt2Title: 'Option 2: Copy Row 1 Headers (5-Second Manual)',
+    deptCashOpt2Badge: 'No Access Needed',
+    deptCashOpt2DescPre: 'Open your Google Spreadsheet, click the ',
+    deptCashOpt2DescMid: ' sign at the bottom-left corner to add a sheet, name it ',
+    deptCashOpt2DescPost: ', then paste into cell ',
+    deptCashOpt2DescTail: '.',
+    deptCashCopiedBadge: 'Copied!',
+    deptCashCopyHeadersBtn: 'Copy 10 Column Headers',
+    deptCashOpenSheetBtn: 'Open Google Spreadsheet',
+    deptCashOpt3Title: 'Option 3: Update Webhook.gs Code in Google Apps Script',
+    deptCashOpt3Desc: 'If you use a permanent Webhook connection, copy this latest code into the Google Apps Script editor and deploy the new version so the webhook can create sheets automatically.',
+    deptCashCodeCopiedBadge: 'Webhook.gs Code Copied!',
+    deptCashCopyCodeBtn: 'Copy Latest Webhook.gs Code',
+    deptCashRecheckBtn: 'Re-check Spreadsheet',
+    deptCashCloseBtn: 'Close',
   },
 
   zh: {
@@ -1204,7 +2605,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     receiptAttachment: '单据 / 收据附件',
     receiptAttachmentSub: '拍照扫描、从相册上传单据 (FairScan 四角矫正) 或选择文件',
     openFairScan: '扫描单据',
-    scanCameraBtn: '拍照扫描',
+    scanCameraBtn: '拍照',
     uploadGalleryBtn: '相册上传单据',
     chooseFileBtn: '选择文件',
     optionalLabel: '(选填)',
@@ -1426,11 +2827,508 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     waitingSiteManager: '等待 Site Manager',
     waitingProjectManager: '等待 Project Manager',
     printPdfA5: '打印 / PDF A5',
+    // v3.16.0 — Phase 2 Google Drive ADMIN connect block + error-code display (P0 i18n)
+    loginConnectGoogleDriveAdmin: '连接 Google Drive（管理员）',
+    loginOpeningGoogleLogin: '正在打开 Google 登录...',
+    loginVerifyingAdmin: '正在验证 ADMIN...',
+    loginNotConnectedAdminNote: '尚未连接 — 仅限 ADMIN（可选；Webhook 登录仍是主要方式）。',
+    loginConnectedAs: '已连接为 {email}',
+    loginDisconnect: '断开连接',
+    loginFailedOpenGoogleLogin: '无法打开 Google 登录。',
+    loginAdminVerifyFailedWebhook: 'ADMIN 验证失败（webhook）。',
+    loginOnlyAdminCanConnectDrive: '仅 ADMIN 可以连接 Google Drive。',
+    appGoogleDriveConnectedAs: 'Google Drive 已连接为 {email}',
+    loginErrGisLoadFailed: '加载 Google Identity Services 失败',
+    loginErrGisUnavailable: '此浏览器不支持 Google Identity Services。',
+    loginErrLoginCancelled: 'Google 登录已取消。',
+    loginErrEmptyToken: '未从 Google 收到访问令牌。',
+    loginErrEmailNotFound: '未从 Google 会话中获取到邮箱。',
+    loginErrUsersUnreadable: '无法通过 webhook 读取 Users 列表（fail-closed）。',
+    loginErrNotAdminRole: '该账号注册的权限为 "{role}"，不是 ADMIN。',
+    loginErrEmailNotRegistered: '该邮箱未在 Users 表中注册。',
+    // v3.16.0 P1 — OfflineIndicator + BrandLogos alt text
+    offlineModeActive: '离线模式已启用 — 交易已保存在本地，联网后将自动同步。',
+    offlinePendingSync: '{count} 笔离线交易等待同步到表格',
+    brandAltGateApp: 'GATE 应用徽标',
+    brandAltGate: 'GATE 徽标',
+    brandAltGeotekindoPolos: 'PT. Geotekindo 单色徽标',
+    brandAltGeoharbourPolos: 'Geoharbour 集团单色徽标',
+    brandAltGeotekindoColor: 'PT. Geotekindo 全彩徽标',
+    brandAltGeoharbourColor: 'Geoharbour 集团全彩徽标',
+    // v3.16.0 P1 — DeleteConfirmationModal + GateSplashScreen + SettingsPanel
+    delTitle: '删除交易',
+    delConfirmQuestion: '确定要删除这笔交易吗？',
+    delWarningDetail: '此操作将从 Cloud Firestore 记账系统和同步队列中移除该凭证，并删除表格 db 工作表中的对应行。',
+    delVoucherNoLabel: '凭证号：',
+    delDateLabel: '日期：',
+    delVendorLabel: '收款方 / 商店：',
+    delDescriptionLabel: '摘要：',
+    delAmountLabel: '金额：',
+    delConfirmBtn: '确认删除交易',
+    splashLoading: '加载中',
+    splashFullTitle: 'Geotekindo Approval & Tracking Expenses',
+    splashPettyCashTagline: '备用金管理',
+    splashVerifyingAccount: '正在验证账户...',
+    settingsDeviceUnknown: '未知设备',
+    settingsDeviceMobile: '移动设备',
+    settingsDeviceDesktop: '桌面设备',
+    settingsBrowserOther: '其他浏览器',
+    settingsAllSessionsRevoked: '已吊销所有会话（{count} 个会话）。您即将退出登录。',
+    settingsServerUnreachable: '无法连接服务器。',
+    settingsActiveSessionsTitle: '活跃会话',
+    settingsActiveSessionsSubtitle: '当前登录此账号的设备。',
+    settingsLoading: '加载中...',
+    settingsReloadBtn: '重新加载',
+    settingsNoActiveSessions: '暂无活跃会话。',
+    settingsThisDeviceBadge: '当前设备',
+    settingsSessionMeta: '登录时间：{login} · 最近活动：{activity}',
+    settingsRevokingSessions: '正在吊销会话...',
+    settingsClickAgainToConfirm: '再次点击以确认',
+    settingsLogoutAllBtn: '登出所有设备',
+    // v3.16.0 — VersionCheckBanner
+    verBannerNewVersion: '发现新版本（{version}），请刷新更新。',
+    verBannerRefreshBtn: '刷新',
+    verBannerRefreshTitle: '刷新应用',
+    verBannerDismissTitle: '关闭通知',
+    // v3.16.0 — VersionFreshnessPanel
+    verFreshTitle: '版本与数据新鲜度',
+    verFreshSubtitle: '确保本设备运行最新版本与最新数据。',
+    verFreshCheckNow: '立即检查',
+    verFreshChecking: '检查中...',
+    verFreshAppVersion: '应用版本',
+    verFreshBuildTime: '构建时间',
+    verFreshLastSync: '上次同步',
+    verFreshNoFullSync: '本次会话尚无完整同步',
+    verFreshDataSource: '数据来源',
+    verFreshSourceLocalQueue: '表格 + 本地队列',
+    verFreshSourceLocalQueueDetail: '{count} 笔本地交易排队等待同步到表格。',
+    verFreshSourceSheets: 'Google 表格',
+    verFreshSourceSheetsDetail: '最新数据直接从表格（唯一事实来源）拉取。',
+    verFreshSourceLocalCache: '本地缓存',
+    verFreshSourceLocalCacheDetail: '本次会话尚无完整同步。',
+    verFreshCheckFailed: '读取最新版本失败——请检查网络连接后重试。',
+    verFreshNewVersionDetected: '检测到新版本 {version}——更新将自动处理。',
+    verFreshUpToDate: '您已是最新版本（{version}）。',
+    verFreshFooterHint: '若此处版本与最新发布不同，请点击"立即检查"——更新将自动处理。',
+    // v3.16.0 — InstructionModal
+    instrEyebrow: '快速操作指南',
+    instrTitle: 'GATE 系统使用说明',
+    instrCloseAria: '关闭指南',
+    instrTabInput: '交易录入',
+    instrTabPrint: '打印凭证',
+    instrTabReport: '项目报表',
+    instrTabSummary: '部门汇总',
+    instrFooterBrand: 'GATE 备用金财务系统 · PT Geotekindo',
+    instrCloseBtn: '关闭指南',
+    instrInputTitle: '快速录入交易（3 步）',
+    instrInputSubtitle: '让日常费用录入在几秒内完成。',
+    instrInputS1Title: '填写 4 个核心字段',
+    instrInputS1Pre: '选择',
+    instrInputS1F1: '项目编码',
+    instrInputS1Sep1: '、',
+    instrInputS1F2: '日期',
+    instrInputS1Sep2: '、',
+    instrInputS1F3: '金额（IDR）',
+    instrInputS1Sep3: '和',
+    instrInputS1F4: '支出说明',
+    instrInputS1End: '。',
+    instrInputS2Title: '税费与管理费（可选）',
+    instrInputS2Pre: '点击',
+    instrInputS2F1: '「+ 税费与管理费（可选）」',
+    instrInputS2Post: '面板，仅当交易包含增值税、所得税（23/21/4(2)）或银行管理费时。',
+    instrInputS3Title: '上传、扫描，或通过编辑补交收据',
+    instrInputS3Pre: '点击',
+    instrInputS3F1: '选择文件',
+    instrInputS3M1: '或',
+    instrInputS3F2: '打开扫描仪与 PDF 工作室',
+    instrInputS3M2: '，然后按',
+    instrInputS3F3: 'SUBMIT EXPENSE',
+    instrInputS3M3: '。如果纸质收据后来才拿到，您可以随时通过',
+    instrInputS3F4: 'Edit',
+    instrInputS3Post: '按钮补交照片/PDF（即使在交易获批之后），不会重置审批状态。',
+    instrInputOpenBtn: '打开交易录入表单',
+    instrPrintTitle: '如何打印官方二合一凭证',
+    instrPrintSubtitle: 'PT Geotekindo 官方 A5 标准格式，附审批核验二维码。',
+    instrPrintS1Title: '选择要打印的凭证',
+    instrPrintS1Pre: '打开',
+    instrPrintS1F1: '打印凭证',
+    instrPrintS1Post: '菜单，按 BKK/BKM 编号、供应商名称或项目搜索。',
+    instrPrintS2Title: '选择标准或二合一打印',
+    instrPrintS2Pre: '使用',
+    instrPrintS2F1: '二合一打印',
+    instrPrintS2Post: '按钮，将 A5 凭证表单与 Google Drive 中的纸质收据预览合并为一份打印文档。',
+    instrPrintS3Title: '核验审批记录二维码',
+    instrPrintS3Body: '每张凭证都带有官方二维码，用手机扫描即可核验现场经理与项目经理签名的真伪，无需登录。',
+    instrPrintOpenBtn: '打开打印凭证菜单',
+    instrReportTitle: '如何筛选报表与成本分析',
+    instrReportSubtitle: '按项目与特定时间段汇总预算执行情况。',
+    instrReportS1Title: '按项目筛选',
+    instrReportS1Pre: '使用项目下拉菜单选择',
+    instrReportS1F1: '全部项目',
+    instrReportS1M1: '或特定项目（例如',
+    instrReportS1F2: '26IN04',
+    instrReportS1Sep: '、',
+    instrReportS1F3: '22IN06',
+    instrReportS1End: '）。',
+    instrReportS2Title: '选择日期范围或快速预设',
+    instrReportS2Pre: '选择起止日期，或点击快速预设，例如',
+    instrReportS2F1: '本月',
+    instrReportS2Sep1: '、',
+    instrReportS2F2: '上月',
+    instrReportS2Sep2: '或',
+    instrReportS2F3: '最近 30 天',
+    instrReportS2End: '。',
+    instrReportS3Title: '查看 9 大费用类别明细',
+    instrReportS3Body: '系统按条目结构化展示各费用类别的百分比与实际金额，绝不混淆类别。',
+    instrReportOpenBtn: '打开项目报表',
+    instrSummaryTitle: '查看部门财务汇总',
+    instrSummarySubtitle: '按部门（SHE、土建、机械、人事等）分析支出，权限隐私安全可控。',
+    instrSummaryS1Title: '按部门自动分配访问权限',
+    instrSummaryS1Body: '普通用户仅能看到本部门的汇总；项目经理、现场经理和财务可访问所有部门。',
+    instrSummaryS2Title: '项目与期间筛选',
+    instrSummaryS2Body: '使用顶部的项目和日期筛选，缩小您要评估的财务分析范围。',
+    instrSummaryS3Title: '点击快速提问或费用类别',
+    instrSummaryS3Pre: '点击费用项按钮（例如',
+    instrSummaryS3Em: 'Meals & Staff Welfare',
+    instrSummaryS3Post: '）或快速提问，立即获得交易即时审计。',
+    instrSummaryOpenBtn: '打开财务汇总',
+
+    // ── EditTransactionModal (v3.16.0) ──
+    editTxTitle: '编辑交易与单据附件',
+    editTxCloseAria: '关闭',
+    editTxAttachmentTitle: '凭证 / 收据附件',
+    editTxAttachmentHint: '可在审批前或审批后添加',
+    editTxAttachedBadge: '已附单据',
+    editTxNoAttachmentBadge: '暂无单据',
+    editTxCurrentAttachment: '当前附件：',
+    editTxOpenBtn: '打开',
+    editTxScanCameraBtn: '相机扫描',
+    editTxUploadGalleryBtn: '从相册上传单据',
+    editTxPickFileBtn: '选择文件',
+    editTxDriveLinkBtn: 'Google Drive 链接',
+    editTxDriveLinkCloseBtn: '收起链接输入',
+    editTxDriveLinkLabel: 'Google Drive 文件链接（可选）：',
+    editTxNewFilesReady: '待上传新文件（{count}）：',
+    editTxNewBadge: '新',
+    editTxPreviewTitle: '预览文件',
+    editTxRemoveFileTitle: '移除文件',
+    editTxDateLabel: '交易日期',
+    editTxAmountDppLabel: '金额（DPP）',
+    editTxAmountInLabel: '现金收入金额',
+    editTxAmountPlaceholder: '例如：250000',
+    editTxVendorLabel: '支付给 / 合作方 / 商店',
+    editTxVendorPlaceholder: '供应商 / 收款方名称',
+    editTxDescLabel: '交易说明',
+    editTxCategoryLabel: '运营类别',
+    editTxInvNoLabel: '发票 / 单据编号',
+    editTxInvNoPlaceholder: '单据编号（可选）',
+    editTxPicLabel: '负责人（PIC）',
+    editTxDeptLabel: '部门',
+    editTxTaxTitle: '税费与银行费用（可选）',
+    editTxDppTag: 'DPP：',
+    editTxVatLabel: 'VAT / PPN 11%',
+    editTxWhtLabel: 'WHT',
+    editTxWhtDeduction: '扣除 {rate}%：',
+    editTxNoNpwpLabel: '无 NPWP（2× WHT）',
+    editTxNpwpPlaceholder: '供应商 NPWP（可选）',
+    editTxBankChargePlaceholder: '银行手续费（Rp）',
+    editTxNetLabel: '凭证净额（Net）：',
+    editTxSavingBtn: '保存并上传中…',
+    editTxSaveBtn: '保存更改',
+    editTxErrDate: '必须填写日期',
+    editTxErrVendor: '必须填写供应商',
+    editTxErrDesc: '必须填写说明',
+    editTxErrCategory: '必须填写类别',
+    editTxErrAmount: 'DPP 金额必须大于 0',
+    // ── HeaderFormatSetupDashboard (v3.16.0 i18n: P1 full coverage) ──
+    hdrAuditRefreshed: 'Sheet 表头与格式审计已成功刷新！',
+    hdrAuditFailed: '检查表头失败。',
+    hdrProgress1: '1/3 正在连接 Google Sheets API 并检查标签页...',
+    hdrProgress2: '2/3 正在调整第 1 行表头（保持原列位置）...',
+    hdrProgress3: '3/3 正在设置列单元格格式（DATE dd/mm/yyyy、NUMBER、TEXT）...',
+    hdrResultSuccessTitle: '标准化已成功应用！',
+    hdrResultFailTitle: '应用到电子表格失败',
+    hdrEnsureAdminAccess: '请确保 Super Admin Google 账号已登录并拥有该电子表格的编辑权限。',
+    hdrSystemError: '连接 Google Sheets 时发生系统错误。',
+    hdrFailedWith: '失败：{msg}',
+    hdrErrorTitle: '发生错误',
+    hdrCheckNetwork: '请检查网络连接，或重新授权 Google Workspace。',
+    hdrTextPlain: '（纯文本）',
+    hdrStatusMatch: '符合标准',
+    hdrStatusTitleUpdate: '标题已调整（位置不变）',
+    hdrStatusNewColumn: '新列（置于空列/末尾）',
+    hdrStatusCustom: '自定义列（完整保留）',
+    hdrAccessDeniedTitle: '拒绝访问（仅限 Super Admin）',
+    hdrAccessDeniedPre: '「设置表头标题与列格式」菜单仅可由 Super Admin（',
+    hdrAccessDeniedPost: '）访问。',
+    hdrYourRole: '您当前的账号角色：',
+    hdrSuperAdminOnly: '仅限 Super Admin',
+    hdrGoogleConnected: 'Google OAuth 已连接',
+    hdrWebhookActive: 'Webhook 已激活（可审计）',
+    hdrNotConnected: '尚未连接',
+    hdrSheetId: 'Sheet ID',
+    hdrPageTitle: '设置电子表格表头标题与列格式',
+    hdrPageDescPre: '调整第 1 行表头名称与列数据类型格式（',
+    hdrPageDescStrong: 'DATE dd/mm/yyyy, TEXT, NUMBER',
+    hdrPageDescMid: '），同时保持 Google 电子表格中的原列位置，作为',
+    hdrPageDescEm: 'Single Source of Truth',
+    hdrPageDescPost: '。',
+    hdrLoginAdminTitle: '连接 Super Admin Google 账号',
+    hdrLoginAdminBtn: '以 Google Super Admin 登录',
+    hdrCheckNowTitle: '检查 Google Sheets 当前的表头与行状态',
+    hdrChecking: '检查中...',
+    hdrCheckNow: '立即检查',
+    hdrOpenSheets: '打开 Google Sheets',
+    hdrSafetyTitle: '100% 安全保证：原列与第 2 行以下数据完好',
+    hdrNonDestructive: '非破坏性',
+    hdrSafetyDescPre1: '系统',
+    hdrSafetyDescEm1: '会自适应现有的电子表格',
+    hdrSafetyDescMid1: '（例如 PIC 在 M 列就仍留在 M 列）。此按钮',
+    hdrSafetyDescEm2: '不会覆盖第 2 行及以下的数据',
+    hdrSafetyDescMid2: '。只有第 1 行的标题文字会被标准化，并应用单元格格式（DATE ',
+    hdrSafetyDescPost: '、NUMBER 等）。',
+    hdrApplyAllTitle: '一次性将标准表头与列格式应用到 db 和 Users 两个工作表',
+    hdrApplying: '应用中...',
+    hdrApplyAllBtn: '应用到所有工作表（一键）',
+    hdrTabDb: 'Sheet \'db\'（现金交易）',
+    hdrColumnsUnit: '列',
+    hdrTabUsers: 'Sheet \'Users\'（用户数据 - 单一标准）',
+    hdrApplyTabBtn: '仅应用到 Sheet \'{sheet}\'',
+    hdrSumTabName: '工作表中的标签名',
+    hdrSumDataRows: '实际数据行数',
+    hdrSumDataRowsValue: '{count} 行（安全）',
+    hdrSumStdCols: '标准列总数',
+    hdrSumStdColsValue: '{count} 列',
+    hdrSumCustomCols: '附加自定义列',
+    hdrSumCustomColsValue: '{count} 列（完好）',
+    hdrMappingTitle: '\'{tab}\' 标签的格式与表头映射',
+    hdrMappingTabDb: 'db（交易）',
+    hdrMappingTabUsers: 'Users（用户）',
+    hdrMappingSubtitle: '列位置遵循在您的 Google Sheets 中找到的原始位置。自定义列完整保留。',
+    hdrMappingTotalCols: '共登记 {count} 列',
+    hdrThColumn: '列',
+    hdrThStdTitle: '标准标题（前端）',
+    hdrThCurrentTitle: '工作表中的当前标题',
+    hdrThFormat: '列类型格式',
+    hdrThStatus: '状态',
+    hdrThDescription: '描述 / 用途',
+    hdrMandatory: '必填（强制）',
+    hdrNotInRow1: '（第 1 行尚无此项）',
+    hdrConfirmTitle: '确认应用标准化',
+    hdrConfirmTarget: '目标：',
+    hdrConfirmTargetAll: 'Sheet db 和 Users',
+    hdrConfirmTargetDb: 'Sheet db',
+    hdrConfirmTargetUsers: 'Sheet Users',
+    hdrConfirmSafe: '第 2 行及以下数据 100% 安全',
+    hdrConfirmNoOverwritePre: '系统',
+    hdrConfirmNoOverwriteEm: '不会覆盖或移动交易 / 用户数据',
+    hdrConfirmNoOverwritePost: '。',
+    hdrConfirmLi1Pre: '仅对齐',
+    hdrConfirmLi1Em: '第 1 行表头',
+    hdrConfirmLi1Post: '的标题文字。',
+    hdrConfirmLi2Pre: '设置列类型格式（',
+    hdrConfirmLi2Sep: '、',
+    hdrConfirmLi2Post: '等）。',
+    hdrConfirmLi3: '冻结第 1 行（冻结表头）并应用整洁的背景样式。',
+    hdrConfirmApplyBtn: '是的，立即应用',
+    hdrApplyingTitle: '正在应用到 Google Sheets...',
+    hdrProcessingApi: '正在处理 Google Sheets API 请求...',
+    hdrDontClose: '处理期间请勿关闭此页面。',
+    hdrStatusOk: '状态：成功',
+    hdrStatusFail: '状态：失败',
+    hdrDetailsLabel: '结果详情：',
+    hdrCloseBtn: '关闭',
+    // ── ReceiptScannerModal (v3.16.0 i18n: P1 full coverage) ──
+    scanTitle: '智能相机扫描',
+    scanSubtitle: 'FairScan 四点磁吸 • 白纸自动增强与真实色彩 • 自动 PDF',
+    scanCloseAria: '关闭',
+    scanStep1: '1. 调整四角（磁性吸附）',
+    scanStep2: '2. 自动处理与 PDF',
+    scanAuto4Title: '使用 FairScan 磁性吸附自动检测纸张收据的四个角点',
+    scanAuto4Btn: '自动四点',
+    scanFitBtn: '适配 3:4',
+    scanRotateBtn: '旋转 90°',
+    scanResetBtn: '重置',
+    scanMagneticBadge: '🧲 FairScan 磁性吸附已启用',
+    scanGalleryBtn: '从相册选择',
+    scanEmptyTitle: '拍照或从相册选择收据',
+    scanEmptyDescPre: '每张收据照片在提交前都必须经过',
+    scanEmptyDescEm: 'FairScan 四点磁性处理',
+    scanEmptyDescPost: '以及自动增强（白纸亮度与对比度，文字与色彩保持清晰锐利）。',
+    scanOpenCameraBtn: '打开相机',
+    scanUploadGalleryBtn: '从相册上传收据',
+    scanAutoHintStrong: '⚡ 全自动：',
+    scanAutoHintRest: ' 四点设定完成后，系统会自动提亮白纸、保持文字与原色清晰，并生成 PDF。',
+    scanPreviewBtn: '预览 PDF',
+    scanProcessAttachBtn: '处理并直接附加 PDF →',
+    scanDoneTitle: '收据处理完成（白纸效果，文字与原色清晰）',
+    scanDoneDescPre: '文件 ',
+    scanDoneDescMid: '（',
+    scanDoneDescPost: '）已可附加。',
+    scanDownloadBtn: '下载 PDF',
+    scanDocProjectLabel: '项目：',
+    scanDocDateLabel: '日期：',
+    scanDocPettyCashLabel: '备用金编号：',
+    scanImgAlt: '收据扫描结果',
+    scanDocFooterText: '收据 PDF 附件（{w}×{h}px）',
+    scanBackToCropBtn: '← 重新调整四角',
+    scanAttachBtn: '将此 PDF 文件附加到表单',
+    scanStatusLocked: '收据四角已自动锁定（FairScan 磁性吸附已启用）——调整角点后即可处理',
+    scanStatusAutoLocked: 'FairScan 磁性吸附：收据四角已自动锁定！',
+    scanStatusRotated: '已应用 90° 旋转',
+    scanStatusFit: '已应用 3:4 收据格式（磁性吸附）',
+    scanStatusReset: '角点已重置为整个画面边界',
+    scanStatusAttached: '附件 {name} 已成功附加！',
+    scanStatusProcessed: '已自动拉平、纸张美白（色彩与文字保持清晰），PDF 已就绪！',
+    scanStatusDownloaded: 'PDF 文件已成功下载到设备。',
+    scanStatusAttachedForm: '附件 {name} 已成功附加到表单！',
+    // ── DeptCashOnHandDashboard (v3.16.0 i18n: P1 full coverage) ──
+    deptCashLoadFailed: '从电子表格加载数据失败：{msg}',
+    deptCashServerUnreachable: '无法连接服务器，请重试。',
+    deptCashCreateSheetFailed: '创建工作表失败：{msg}',
+    deptCashHeadersCopied: '10 个表头已复制！请粘贴到 CashOnHand 工作表的 A1 单元格。',
+    deptCashCodeCopied: '最新的 Webhook.gs 代码已复制到剪贴板！',
+    deptCashErrAmount: '请输入有效的转账金额。',
+    deptCashErrDept: '请选择或输入目标部门。',
+    deptCashSaveFailed: '记录分配失败：{msg}',
+    deptCashTitle: '部门现金',
+    deptCashDesc: '按部门分配的项目资金与支出扣减。',
+    deptCashPullTitle: '从表格拉取',
+    deptCashSyncing: '同步中...',
+    deptCashPullBtn: '拉取表格',
+    deptCashCreateTabTitle: '创建 CashOnHand 标签页',
+    deptCashCreating: '创建中...',
+    deptCashCreateTabBtn: '+ CashOnHand 标签页',
+    deptCashAddBtn: '+ 分配',
+    deptCashKpiTransfer: '转账总额',
+    deptCashKpiTransferSub: '{count} 个部门 ',
+    deptCashKpiSafetyNetSuffix: '· +{count} 来自 db',
+    deptCashKpiExpense: '支出（db）',
+    deptCashKpiVouchersApproved: '已批准的凭证',
+    deptCashKpiRemaining: '剩余现金',
+    deptCashDeficit: '赤字',
+    deptCashAvailable: '可用',
+    deptCashKpiUtilization: '使用率',
+    deptCashTabDepts: '部门',
+    deptCashTabHistory: '历史',
+    deptCashTabSources: '来源',
+    deptCashSheetWord: '工作表',
+    deptCashSafetyStrong1: '{count} 个部门',
+    deptCashSafetyMid1: '在 ',
+    deptCashSafetyMid2: ' 工作表中活跃但尚未在 ',
+    deptCashSafetyPost: ' 中收到资金下拨。',
+    deptCashShowAll: '全部',
+    deptCashFilterSafetyNet: '筛选安全网',
+    deptCashFilterAll: '全部',
+    deptCashSafetyNetTerm: '安全网',
+    deptCashDeptsUnit: '个部门',
+    deptCashEmptyTitle: '暂无部门数据',
+    deptCashEmptyDescPre: '部门数据自动取自 ',
+    deptCashEmptyDescMid: ' 和 ',
+    deptCashEmptyDescPost: ' 工作表。',
+    deptCashEmptyAddBtn: '+ 资金分配',
+    deptCashNoMatchDesc: '此筛选条件下没有部门。',
+    deptCashResetFilterBtn: '重置筛选',
+    deptCashCardTransferCount: '{count} 次转账',
+    deptCashCardNotaCount: '{count} 张收据',
+    deptCashLow: '偏低',
+    deptCashSafe: '正常',
+    deptCashCardTransferLabel: '转账：',
+    deptCashCardNotaLabel: '收据（db）：',
+    deptCashCardDirectLabel: '直接支出：',
+    deptCashTopUpBtn: '充值',
+    deptCashTxTitle: '在交易列表中打开该部门的交易明细',
+    deptCashTxBtn: '交易',
+    deptCashSearchPlaceholder: '搜索说明、负责人、订单号...',
+    deptCashAllDeptsOption: '所有部门',
+    deptCashThOrder: '订单号',
+    deptCashThDate: '日期',
+    deptCashThSource: '资金来源（SOURCE）',
+    deptCashThDept: '部门（DEPARTMENT）',
+    deptCashThTransfer: '转入',
+    deptCashThDetail: '用途说明（DETAIL）',
+    deptCashThPic: 'PIC',
+    deptCashNoData: '暂无匹配的现金分配数据。',
+    deptCashSourceCount: '{count} 次转账',
+    deptCashSourceTotalLabel: '转入财务的资金总额',
+    deptCashSourceDescPre: '资金取自 ',
+    deptCashSourceDescPost: ' 钱包，用于部门运营现金分配。',
+    deptCashAddModalTitle: '记录部门资金分配',
+    deptCashLabelDept: '目标部门（DEPARTMENT）',
+    deptCashDeptPlaceholder: '选择或输入部门...',
+    deptCashDeptHint: '需与 CashOnHand 和 db 工作表中的名称一致（可直接输入新部门名称）。',
+    deptCashLabelAmount: '转账金额（TRANSFER）',
+    deptCashAmountPlaceholder: '例如：5.000.000',
+    deptCashLabelDate: '日期（Date）',
+    deptCashLabelPic: '负责人（PIC）',
+    deptCashPicPlaceholder: '接收现金的负责人姓名',
+    deptCashLabelOrder: '订单号（NO_ORDER）',
+    deptCashOrderPlaceholder: '参考号 / 转账订单号',
+    deptCashLabelDetail: '说明 / 用途（DETAIL）',
+    deptCashDetailPlaceholder: '支出分配说明或运营现金用途...',
+    deptCashSavingBtn: '保存中...',
+    deptCashSaveBtn: '保存并同步',
+    deptCashSetupTitle: '创建「CashOnHand」工作表标签页',
+    deptCashSetupDesc: '选择最简便的方式向 Google 电子表格添加新标签页',
+    deptCashDiagTitle: '处理指引：',
+    deptCashDiagScriptUpdate: '您 Google Drive 中的 Google Apps Script Webhook 尚未包含自动创建工作表的最新代码。请复制最新的 Webhook.gs 代码（选项 3）并部署新版本，或使用选项 2（复制表头）手动创建标签页。',
+    deptCashOpt1Title: '选项 1：通过 Webhook 自动创建（一键）',
+    deptCashOpt1Badge: '最简便',
+    deptCashOpt1DescPre: '系统将直接创建 ',
+    deptCashOpt1DescPost: ' 标签页，包含 10 个表头和官方配色 — 无需登录 Google，直接通过 Webhook 连接完成。',
+    deptCashOpt1Creating: '正在通过 Webhook 创建工作表...',
+    deptCashOpt1Btn: '立即创建 CashOnHand 标签页（一键）',
+    deptCashOpt2Title: '选项 2：复制第 1 行表头（5 秒手动）',
+    deptCashOpt2Badge: '无需权限',
+    deptCashOpt2DescPre: '打开您的 Google 电子表格，点击左下角的 ',
+    deptCashOpt2DescMid: ' 号添加工作表，将其命名为 ',
+    deptCashOpt2DescPost: '，然后粘贴到 ',
+    deptCashOpt2DescTail: ' 单元格。',
+    deptCashCopiedBadge: '已复制！',
+    deptCashCopyHeadersBtn: '复制 10 个列表头',
+    deptCashOpenSheetBtn: '打开 Google 电子表格',
+    deptCashOpt3Title: '选项 3：在 Google Apps Script 中更新 Webhook.gs 代码',
+    deptCashOpt3Desc: '如果您使用永久 Webhook 连接，请将此最新代码复制到 Google Apps Script 编辑器并部署新版本，以便 webhook 能够自动创建工作表。',
+    deptCashCodeCopiedBadge: 'Webhook.gs 代码已复制！',
+    deptCashCopyCodeBtn: '复制最新 Webhook.gs 代码',
+    deptCashRecheckBtn: '重新检查电子表格',
+    deptCashCloseBtn: '关闭',
   }
 };
 
 export type TranslationFunction = Translations & {
   (key: keyof Translations, params?: Record<string, any>): string;
+};
+
+// v3.16.0 P0 (Option A) — services return language-neutral ERROR CODES; the
+// display text is produced HERE, on the caller side, via the typed dictionary.
+// No service file imports i18n; fail-closed decisions never depend on text.
+
+/** Maps a GoogleAuthError `code` (src/services/auth.ts) to UI text. Unknown
+ *  codes (or non-Google errors) fall back to the generic "failed to open". */
+export const googleAuthErrorText = (err: any, t: TranslationFunction): string => {
+  const code = err && err.code;
+  if (code === 'GIS_LOAD_FAILED') return t.loginErrGisLoadFailed;
+  if (code === 'GIS_UNAVAILABLE') return t.loginErrGisUnavailable;
+  if (code === 'LOGIN_CANCELLED') return t.loginErrLoginCancelled;
+  if (code === 'EMPTY_TOKEN') return t.loginErrEmptyToken;
+  return t.loginFailedOpenGoogleLogin;
+};
+
+/** Maps verifyGoogleEmailIsAdmin's rejection `code`
+ *  (src/services/webhookReadService.ts) to UI text. Unknown/missing codes
+ *  (e.g. a thrown network error caught by the caller) fall back to the
+ *  generic "verification failed (webhook)". */
+export const adminVerifyErrorText = (
+  admin: { ok: boolean; code?: string; role?: string },
+  t: TranslationFunction
+): string => {
+  const code = admin && admin.code;
+  if (code === 'EMAIL_NOT_FOUND') return t.loginErrEmailNotFound;
+  if (code === 'USERS_UNREADABLE') return t.loginErrUsersUnreadable;
+  if (code === 'EMAIL_NOT_REGISTERED') return t.loginErrEmailNotRegistered;
+  if (code === 'NOT_ADMIN_ROLE') return t('loginErrNotAdminRole', { role: (admin && admin.role) || '—' });
+  return t.loginAdminVerifyFailedWebhook;
 };
 
 interface LanguageContextType {

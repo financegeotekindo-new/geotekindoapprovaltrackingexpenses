@@ -112,8 +112,11 @@ import {
   getAccessToken,
   getSharedWebhookUrl,
   saveSharedWebhookUrl,
-  clearSharedWebhookUrl
+  clearSharedWebhookUrl,
+  signInWithGooglePopup
 } from './services/auth';
+// v3.16.0 Phase 2 — ADMIN verification for the Google Drive OAuth popup.
+import { verifyGoogleEmailIsAdmin } from './services/webhookReadService';
 import { fetchUsersFromGoogleSheet } from './services/passwordService';
 import {
   subscribeToSharedWorkspace,
@@ -188,7 +191,7 @@ import { VersionCheckBanner } from './components/VersionCheckBanner';
 import { getSavedCashOnHandEntries, CashOnHandEntry, collectOwnedDepartments, normalizeDepartmentName } from './services/cashOnHandService';
 // v3.15.7 FIX-1: single-source-of-truth arbitration for transactions & CoH state.
 import { reconcile, stableContentHash, ReconcileSource } from './services/dataReconciler';
-import { useLanguage, LanguageSwitcher, formatRoleDisplayName } from './utils/i18n';
+import { useLanguage, LanguageSwitcher, formatRoleDisplayName, googleAuthErrorText, adminVerifyErrorText } from './utils/i18n';
 import {
   formatRupiah,
   formatNumberID,
@@ -962,8 +965,42 @@ export default function App() {
     setTimeout(() => setToastMsg(null), 3500);
   };
 
+  // v3.16.0 Phase 2 — the in-app "Login Google / Hubungkan Google" buttons now
+  // trigger the GIS token popup directly (ADMIN-only optional Drive layer).
+  // The Koneksi Webhook modal stays reachable via the sidebar "Webhook Status"
+  // link for webhook URL/secret configuration. Webhook login remains the
+  // primary path for ALL users; this OAuth layer only adds Drive access.
   const handleGoogleLogin = async () => {
-    setShowGoogleConnectModal(true);
+    if (!isSuperAdmin) {
+      showToast(t.loginOnlyAdminCanConnectDrive, 'err');
+      return;
+    }
+    let res: { token: string; email: string; displayName: string; photoURL?: string };
+    try {
+      res = await signInWithGooglePopup();
+    } catch (e: any) {
+      // v3.16.0 P0 — auth.ts throws error CODES; display text comes from i18n.
+      showToast(googleAuthErrorText(e, t), 'err');
+      return;
+    }
+    // Fail-closed: verify the OAuth email is a registered ADMIN via webhook
+    // read_users BEFORE saving any token.
+    const admin = await verifyGoogleEmailIsAdmin(res.email).catch(() => ({
+      ok: false,
+    }));
+    if (!admin.ok) {
+      // v3.16.0 P0 — code-based detail via i18n; reason stays debug-only.
+      showToast(
+        t.loginOnlyAdminCanConnectDrive + ' ' + adminVerifyErrorText(admin, t),
+        'err'
+      );
+      return; // token discarded, nothing saved
+    }
+    const meta = { email: res.email, displayName: res.displayName, photoURL: res.photoURL };
+    saveSharedDriveSession(res.token, meta);
+    setGoogleToken(res.token);
+    setGoogleUser(meta);
+    showToast(t('appGoogleDriveConnectedAs', { email: res.email }), 'ok');
   };
 
   // v3.14.2: handleTriggerGoogleOAuth (Metode 2: OAuth Pop-up) and

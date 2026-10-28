@@ -24,6 +24,7 @@ import {
   distance
 } from '../utils/imageScanner';
 import { formatToDmy, parseSheetDate } from '../utils/formatters';
+import { useLanguage } from '../utils/i18n';
 
 interface ReceiptScannerModalProps {
   isOpen: boolean;
@@ -48,6 +49,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
   initialFile = null,
   transactionContext = {}
 }) => {
+  const { t } = useLanguage();
   // Streamlined 2-Step Workflow:
   // 'crop' (4-Dot FairScan Magnetic Corner Snapping) -> 'export' (Auto Color-Preserving Enhancement + Auto PDF)
   const [activeStep, setActiveStep] = useState<'crop' | 'export'>('crop');
@@ -111,7 +113,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
         const detected = autoDetectReceiptQuad(c);
         setQuad(detected);
         setActiveStep('crop');
-        showStatus('4 sudut nota otomatis terkunci (FairScan Magnetic aktif) — sesuaikan titik sudut lalu proses');
+        showStatus(t.scanStatusLocked);
       };
       img.src = event.target?.result as string;
     };
@@ -330,7 +332,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
       setQuad(detectedQuad);
       setIsProcessing(false);
       setIsScanningBeam(false);
-      showStatus(`FairScan Magnetic: 4 sudut nota terkunci otomatis!`);
+      showStatus(t.scanStatusAutoLocked);
     }, 300);
   };
 
@@ -340,7 +342,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
     const rotated = rotateCanvas(rawImageCanvas, 90);
     setRawImageCanvas(rotated);
     setQuad(autoDetectReceiptQuad(rotated));
-    showStatus('Rotasi 90° diterapkan');
+    showStatus(t.scanStatusRotated);
   };
 
   // Fit standard Receipt / Nota aspect ratio (3:4)
@@ -356,7 +358,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
       br: snapPointToEdge(rawImageCanvas, { x: w - padX, y: h - padY }),
       bl: snapPointToEdge(rawImageCanvas, { x: padX, y: h - padY })
     });
-    showStatus('Format nota 3:4 diterapkan dengan Magnetic Snap');
+    showStatus(t.scanStatusFit);
   };
 
   // Reset corners to whole boundary (100% full frame)
@@ -370,7 +372,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
       br: { x: Math.round(w * 0.98), y: Math.round(h * 0.98) },
       bl: { x: Math.round(w * 0.02), y: Math.round(h * 0.98) }
     });
-    showStatus('Sudut di-reset ke batas penuh frame');
+    showStatus(t.scanStatusReset);
   };
 
   // AUTOMATIC ONE-STEP PIPELINE:
@@ -421,13 +423,13 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
           blob,
           previewUrl: url
         });
-        showStatus(`Lampiran ${fileName} berhasil disematkan!`);
+        showStatus(t('scanStatusAttached', { name: fileName }));
         setTimeout(() => {
           onClose();
         }, 350);
       } else {
         setActiveStep('export');
-        showStatus('Otomatis diratakan, kertas diputihkan (warna & teks tetap tajam), dan PDF siap!');
+        showStatus(t.scanStatusProcessed);
       }
     }, 80);
   };
@@ -441,7 +443,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    showStatus('File PDF berhasil diunduh ke perangkat.');
+    showStatus(t.scanStatusDownloaded);
   };
 
   // Final Action: Attach PDF file to Transaction Form
@@ -454,7 +456,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
       blob: pdfBlob,
       previewUrl: pdfUrl || ''
     });
-    showStatus(`Lampiran ${pdfFileName} berhasil disematkan ke form!`);
+    showStatus(t('scanStatusAttachedForm', { name: pdfFileName }));
     setTimeout(() => {
       onClose();
     }, 400);
@@ -473,16 +475,16 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
               <Camera className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="font-extrabold text-sm sm:text-base tracking-tight">Smart Camera Scanner</h3>
+              <h3 className="font-extrabold text-sm sm:text-base tracking-tight">{t.scanTitle}</h3>
               <p className="text-[10px] text-teal-300 font-medium">
-                FairScan 4-Dot Magnetic • Auto White Paper &amp; True Color • Auto PDF
+                {t.scanSubtitle}
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
             className="p-1 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition"
-            aria-label="Tutup"
+            aria-label={t.scanCloseAria}
           >
             <X className="w-5 h-5" />
           </button>
@@ -500,7 +502,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
               }`}
             >
               <Crop className="w-3.5 h-3.5" />
-              <span>1. Sesuaikan 4 Sudut (Magnetic Snap)</span>
+              <span>{t.scanStep1}</span>
             </button>
 
             <button
@@ -513,7 +515,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
               }`}
             >
               <FileText className="w-3.5 h-3.5" />
-              <span>2. Hasil Otomatis &amp; PDF</span>
+              <span>{t.scanStep2}</span>
             </button>
           </div>
 
@@ -539,10 +541,10 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
                     onClick={handleAutoDeskew}
                     disabled={isProcessing || !rawImageCanvas}
                     className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-bold transition shadow-xs flex items-center justify-center gap-1.5 text-center disabled:opacity-50"
-                    title="Deteksi otomatis 4 titik sudut nota kertas dengan FairScan Magnetic"
+                    title={t.scanAuto4Title}
                   >
                     <Sparkles className="w-3.5 h-3.5 text-teal-200 animate-pulse" />
-                    <span>Auto 4-Titik</span>
+                    <span>{t.scanAuto4Btn}</span>
                   </button>
 
                   <button
@@ -551,7 +553,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
                     disabled={!rawImageCanvas}
                     className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 font-semibold hover:bg-slate-50 transition flex items-center justify-center gap-1 text-center disabled:opacity-50"
                   >
-                    <span>Fit 3:4</span>
+                    <span>{t.scanFitBtn}</span>
                   </button>
 
                   <button
@@ -561,7 +563,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
                     className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 font-semibold hover:bg-slate-50 transition flex items-center justify-center gap-1 text-center disabled:opacity-50"
                   >
                     <RotateCw className="w-3.5 h-3.5" />
-                    <span>Putar 90°</span>
+                    <span>{t.scanRotateBtn}</span>
                   </button>
 
                   <button
@@ -571,22 +573,22 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
                     className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 font-semibold hover:bg-slate-50 transition flex items-center justify-center gap-1 text-center disabled:opacity-50"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
-                    <span>Reset</span>
+                    <span>{t.scanResetBtn}</span>
                   </button>
                 </div>
 
                 <div className="flex items-center gap-2 w-full sm:w-auto flex-wrap sm:flex-nowrap">
                   <span className="hidden lg:inline text-[11px] text-teal-800 font-semibold bg-teal-50 px-2.5 py-1 rounded-lg border border-teal-200">
-                    🧲 FairScan Magnetic Snap Aktif
+                    {t.scanMagneticBadge}
                   </span>
                   <label className="cursor-pointer flex-1 sm:flex-initial px-3 py-1.5 rounded-lg bg-[#00204A] text-white font-bold hover:bg-[#002B7F] transition flex items-center justify-center gap-1.5 text-center shadow-2xs">
                     <Camera className="w-3.5 h-3.5 text-teal-300" />
-                    <span>Foto Kamera</span>
+                    <span>{t.scanCameraBtn}</span>
                     <input type="file" accept="image/*" capture="environment" onChange={handleFileUpload} className="hidden" />
                   </label>
                   <label className="cursor-pointer flex-1 sm:flex-initial px-3 py-1.5 rounded-lg bg-[#0F9E8E] text-white font-bold hover:bg-[#0C8678] transition flex items-center justify-center gap-1.5 text-center shadow-2xs">
                     <ImageIcon className="w-3.5 h-3.5 text-white" />
-                    <span>Pilih dari Galeri</span>
+                    <span>{t.scanGalleryBtn}</span>
                     <input type="file" accept="image/*" onChange={handleFileUpload} className="hidden" />
                   </label>
                 </div>
@@ -598,19 +600,19 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
                   <div className="w-16 h-16 rounded-2xl bg-teal-50 border border-teal-200 flex items-center justify-center text-teal-600 mb-4 shadow-xs">
                     <Camera className="w-8 h-8" />
                   </div>
-                  <h4 className="text-base font-bold text-slate-800 mb-1">Ambil Foto Kamera atau Pilih Nota dari Galeri</h4>
+                  <h4 className="text-base font-bold text-slate-800 mb-1">{t.scanEmptyTitle}</h4>
                   <p className="text-xs text-slate-500 max-w-md mb-6 leading-relaxed">
-                    Setiap foto nota wajib melalui proses <strong>4 sudut Magnetic FairScan</strong> &amp; penjernihan otomatis (brightness &amp; contrast kertas putih, tulisan &amp; warna tetap tajam) sebelum disubmit.
+                    {t.scanEmptyDescPre}<strong>{t.scanEmptyDescEm}</strong>{t.scanEmptyDescPost}
                   </p>
                   <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2.5 w-full max-w-md">
                     <label className="cursor-pointer flex-1 px-4 py-2.5 rounded-xl bg-[#00204A] hover:bg-[#002B7F] text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition">
                       <Camera className="w-4 h-4 text-teal-300" />
-                      <span>Buka Kamera</span>
+                      <span>{t.scanOpenCameraBtn}</span>
                       <input type="file" accept="image/*" capture="environment" onChange={handleFileUpload} className="hidden" />
                     </label>
                     <label className="cursor-pointer flex-1 px-4 py-2.5 rounded-xl bg-[#0F9E8E] hover:bg-[#0C8678] text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition">
                       <ImageIcon className="w-4 h-4 text-white" />
-                      <span>Upload Nota dari Galeri</span>
+                      <span>{t.scanUploadGalleryBtn}</span>
                       <input type="file" accept="image/*" onChange={handleFileUpload} className="hidden" />
                     </label>
                   </div>
@@ -850,7 +852,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
               {/* Fast Action Bar: 1-Click Process & Preview OR Direct Attach */}
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-1">
                 <div className="text-[11px] text-slate-500">
-                  <span className="font-bold text-slate-700">⚡ Otomatis:</span> Setelah 4 titik pas, sistem otomatis mencerahkan kertas putih, menjaga ketajaman tulisan &amp; warna asli, lalu membuat PDF.
+                  <span className="font-bold text-slate-700">{t.scanAutoHintStrong}</span>{t.scanAutoHintRest}
                 </div>
 
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 flex-shrink-0">
@@ -861,7 +863,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
                     className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 font-bold text-xs transition flex items-center justify-center gap-1.5 disabled:opacity-50"
                   >
                     <FileText className="w-4 h-4 text-teal-700" />
-                    <span>Preview PDF</span>
+                    <span>{t.scanPreviewBtn}</span>
                   </button>
 
                   <button
@@ -871,7 +873,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
                     className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-[#0F9E8E] hover:bg-[#0C8678] text-white font-bold text-xs shadow-md transition flex items-center justify-center gap-2 disabled:opacity-50"
                   >
                     <FileCheck className="w-4 h-4" />
-                    <span>Proses &amp; Langsung Lampirkan PDF →</span>
+                    <span>{t.scanProcessAttachBtn}</span>
                   </button>
                 </div>
               </div>
@@ -885,9 +887,9 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
                 <div className="flex items-center gap-2.5 text-emerald-900">
                   <CheckCircle className="w-5 h-5 text-emerald-600 flex-shrink-0" />
                   <div>
-                    <h4 className="font-bold text-sm">Nota Selesai Diproses (Kertas Putih, Teks &amp; Warna Asli Tajam)</h4>
+                    <h4 className="font-bold text-sm">{t.scanDoneTitle}</h4>
                     <p className="text-[11px] text-emerald-800">
-                      File <strong>{pdfFileName}</strong> ({pdfBlob ? (pdfBlob.size / 1024).toFixed(1) + ' KB' : '-'}) siap dilampirkan.
+                      {t.scanDoneDescPre}<strong>{pdfFileName}</strong>{t.scanDoneDescMid}{pdfBlob ? (pdfBlob.size / 1024).toFixed(1) + ' KB' : '-'}{t.scanDoneDescPost}
                     </p>
                   </div>
                 </div>
@@ -898,7 +900,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
                   className="w-full sm:w-auto px-3.5 py-2 bg-white border border-emerald-300 text-emerald-800 font-bold rounded-xl shadow-xs hover:bg-emerald-100 transition flex items-center justify-center gap-1.5 flex-shrink-0 text-center"
                 >
                   <Download className="w-4 h-4" />
-                  <span>Unduh PDF</span>
+                  <span>{t.scanDownloadBtn}</span>
                 </button>
               </div>
 
@@ -907,10 +909,10 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
                 <div className="bg-white rounded-xl shadow-xl border border-slate-300 w-full max-w-[520px] p-5 sm:p-6 text-xs font-sans space-y-4">
                   <div className="flex justify-end text-right text-black pb-1">
                     <div className="text-xs font-normal space-y-0.5 text-black">
-                      <div>Proyek: <span className="font-semibold text-black">{transactionContext.projectCode || '26IN04'}</span></div>
-                      <div>Tanggal: <span className="font-semibold text-black">{formatToDmy(transactionContext.date || new Date())}</span></div>
+                      <div>{t.scanDocProjectLabel} <span className="font-semibold text-black">{transactionContext.projectCode || '26IN04'}</span></div>
+                      <div>{t.scanDocDateLabel} <span className="font-semibold text-black">{formatToDmy(transactionContext.date || new Date())}</span></div>
                       <div>
-                        No. Petty Cash:{' '}
+                        {t.scanDocPettyCashLabel}{' '}
                         <span className="font-semibold font-mono text-black">
                           {transactionContext.pettyCashNo || transactionContext.voucherNo || (
                             transactionContext.projectCode
@@ -930,7 +932,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
                     {previewDataUrl ? (
                       <img
                         src={previewDataUrl}
-                        alt="Hasil Scan Nota"
+                        alt={t.scanImgAlt}
                         className="max-h-[360px] w-auto max-w-full rounded border border-slate-200 shadow-xs"
                       />
                     ) : null}
@@ -940,7 +942,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
                   <div className="border-t border-slate-100 pt-2 flex items-center justify-between text-[10px] text-slate-400">
                     <span className="flex items-center gap-1 text-slate-600 font-medium">
                       <FileCheck className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>Lampiran Bukti Nota PDF ({filteredCanvas?.width}×{filteredCanvas?.height}px)</span>
+                      <span>{t('scanDocFooterText', { w: filteredCanvas?.width, h: filteredCanvas?.height })}</span>
                     </span>
                     <span className="font-mono text-slate-500">{pdfFileName}</span>
                   </div>
@@ -954,7 +956,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
                   onClick={() => setActiveStep('crop')}
                   className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-xs transition text-center"
                 >
-                  ← Atur Ulang 4 Sudut
+                  {t.scanBackToCropBtn}
                 </button>
 
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
@@ -963,7 +965,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
                     onClick={onClose}
                     className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-semibold text-xs hover:bg-slate-100 transition text-center"
                   >
-                    Batal
+                    {t.cancel}
                   </button>
 
                   <button
@@ -972,7 +974,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
                     className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-[#0F9E8E] hover:bg-[#0C8678] text-white font-bold text-xs shadow-md transition flex items-center justify-center gap-2 text-center"
                   >
                     <FileCheck className="w-4 h-4" />
-                    <span>Lampirkan File PDF Ini ke Form</span>
+                    <span>{t.scanAttachBtn}</span>
                   </button>
                 </div>
               </div>

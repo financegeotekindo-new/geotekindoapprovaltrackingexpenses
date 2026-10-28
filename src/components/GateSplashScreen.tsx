@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { GATE_LOGO_BASE64 } from '../constants/logoData';
+import { useLanguage } from '../utils/i18n';
 
 interface GateSplashScreenProps {
   onFinish?: () => void;
@@ -10,6 +11,7 @@ export const GateSplashScreen: React.FC<GateSplashScreenProps> = ({
   onFinish,
   minDurationMs = 1800
 }) => {
+  const { t } = useLanguage(); // v3.16.0 P1 — i18n
   const [progress, setProgress] = useState(0);
   const [isFadingOut, setIsFadingOut] = useState(false);
   const onFinishRef = useRef(onFinish);
@@ -105,7 +107,7 @@ export const GateSplashScreen: React.FC<GateSplashScreenProps> = ({
           {/* GATE Official Logo */}
           <img
             src={GATE_LOGO_BASE64}
-            alt="GATE Logo"
+            alt={t.brandAltGate}
             className="h-16 sm:h-20 w-auto object-contain drop-shadow-[0_4px_24px_rgba(15,158,142,0.45)] relative z-10 block"
           />
         </div>
@@ -113,17 +115,17 @@ export const GateSplashScreen: React.FC<GateSplashScreenProps> = ({
         {/* Corporate Title & Status */}
         <div className="space-y-1.5 w-full">
           <div className="text-xs sm:text-sm font-bold tracking-[0.3em] text-teal-300 uppercase flex items-center justify-center gap-2">
-            <span>LOADING</span>
+            <span>{t.splashLoading}</span>
             <span className="inline-block w-1.5 h-1.5 rounded-full bg-teal-400 animate-ping" />
           </div>
           <h1 className="text-xs sm:text-sm md:text-base font-bold text-white tracking-normal sm:tracking-wide leading-tight whitespace-nowrap">
-            Geotekindo Approval &amp; Tracking Expenses
+            {t.splashFullTitle}
           </h1>
           <p className="text-xs font-semibold text-teal-200/90 tracking-wider uppercase">
-            PT. GEOTEKINDO
+            {t.brandSubtitle}
           </p>
           <p className="text-[11px] font-medium text-slate-300/80 tracking-widest uppercase">
-            PETTY CASH MANAGEMENT
+            {t.splashPettyCashTagline}
           </p>
         </div>
 
@@ -136,7 +138,7 @@ export const GateSplashScreen: React.FC<GateSplashScreenProps> = ({
             />
           </div>
           <div className="flex justify-between items-center text-[10px] text-slate-400 font-mono">
-            <span>Memverifikasi Akun...</span>
+            <span>{t.splashVerifyingAccount}</span>
             <span>{progress}%</span>
           </div>
         </div>

@@ -124,9 +124,123 @@ export const clearSharedDriveSession = () => {
   );
 };
 
-// v3.14.2: loadGisScript + googleSignInWithGis + connectWithManualToken removed —
-// the Webhook is now the only connection path. No Google Identity Services script,
-// OAuth token client, or manual-token validation exists in this file anymore.
+// =========================================================================
+// v3.16.0 Phase 2 — Google Identity Services (GIS) token-mode popup.
+//
+// ADMIN-only OPTIONAL layer: the Webhook stays the PRIMARY connection path
+// for ALL users. GIS exists solely so an ADMIN can obtain a user OAuth token
+// and connect the Shared Drive session (saveSharedDriveSession) used by the
+// legacy Drive/Sheets helpers that still accept a token.
+//
+// SECURITY CONTRACT: callers MUST verify the signed-in email is ADMIN (see
+// verifyGoogleEmailIsAdmin in webhookReadService) BEFORE persisting the
+// token. A non-ADMIN token must be discarded and never saved.
+// =========================================================================
+let gisScriptLoaded = false;
+let gisLoadPromise: Promise<void> | null = null;
+
+// v3.16.0 P0 (Option A) — this service throws language-neutral ERROR CODES.
+// The `message` stays ENGLISH for debugging only; callers translate `code`
+// via src/utils/i18n.tsx (googleAuthErrorText). No i18n import here.
+export type GoogleAuthErrorCode =
+  | 'GIS_LOAD_FAILED'
+  | 'GIS_UNAVAILABLE'
+  | 'LOGIN_CANCELLED'
+  | 'EMPTY_TOKEN';
+
+export class GoogleAuthError extends Error {
+  code: GoogleAuthErrorCode;
+  constructor(code: GoogleAuthErrorCode, debugMessage: string) {
+    super(debugMessage);
+    this.name = 'GoogleAuthError';
+    this.code = code;
+  }
+}
+
+// Fallback display name when tokeninfo returns neither name nor email.
+// Data constant only — the caller decides how (or whether) to present it.
+export const GOOGLE_USER_FALLBACK_NAME = 'Google User';
+
+export const loadGisScript = (): Promise<void> => {
+  if (gisScriptLoaded || (window as any).google?.accounts?.oauth2) {
+    gisScriptLoaded = true;
+    return Promise.resolve();
+  }
+  if (gisLoadPromise) return gisLoadPromise;
+  gisLoadPromise = new Promise<void>((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.defer = true;
+    script.onload = () => {
+      gisScriptLoaded = true;
+      resolve();
+    };
+    script.onerror = () => {
+      gisLoadPromise = null; // allow retry after a transient network failure
+      reject(new GoogleAuthError('GIS_LOAD_FAILED', 'Failed to load Google Identity Services'));
+    };
+    document.head.appendChild(script);
+  });
+  return gisLoadPromise;
+};
+
+export const signInWithGooglePopup = async (): Promise<{
+  token: string;
+  email: string;
+  displayName: string;
+  photoURL?: string;
+}> => {
+  await loadGisScript();
+  const googleAccounts = (window as any).google?.accounts?.oauth2;
+  if (!googleAccounts || typeof googleAccounts.initTokenClient !== 'function') {
+    throw new GoogleAuthError('GIS_UNAVAILABLE', 'Google Identity Services is not available in this browser.');
+  }
+  const client = googleAccounts.initTokenClient({
+    client_id: firebaseConfig.oAuthClientId,
+    scope: [
+      'https://www.googleapis.com/auth/spreadsheets',
+      'https://www.googleapis.com/auth/drive',
+      'email',
+      'profile'
+    ].join(' '),
+    callback: '',
+    prompt: 'select_account'
+  });
+  return new Promise((resolve, reject) => {
+    client.callback = (response: any) => {
+      if (!response || response.error) {
+        reject(new GoogleAuthError(
+          'LOGIN_CANCELLED',
+          String((response && (response.error_description || response.error)) || 'Google login cancelled.')
+        ));
+        return;
+      }
+      const accessToken = String(response.access_token || '');
+      if (!accessToken) {
+        reject(new GoogleAuthError('EMPTY_TOKEN', 'Access token not received from Google.'));
+        return;
+      }
+      // Resolve identity (email/name/picture) via tokeninfo. An identity
+      // lookup failure resolves with an EMPTY email — the caller's ADMIN
+      // verification then denies the connection (fail-closed).
+      fetch('https://oauth2.googleapis.com/tokeninfo?access_token=' + encodeURIComponent(accessToken))
+        .then(r => r.json())
+        .then(info => {
+          resolve({
+            token: accessToken,
+            email: String((info && info.email) || '').trim().toLowerCase(),
+            displayName: (info && info.name) || (info && info.email) || GOOGLE_USER_FALLBACK_NAME,
+            photoURL: (info && info.picture) || undefined
+          });
+        })
+        .catch(() => {
+          resolve({ token: accessToken, email: '', displayName: GOOGLE_USER_FALLBACK_NAME });
+        });
+    };
+    client.requestAccessToken({ prompt: 'select_account' });
+  });
+};
 
 /**
  * Initialize auth state listener. Call this on app load.

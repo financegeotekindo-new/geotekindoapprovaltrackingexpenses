@@ -55,6 +55,7 @@ import { APPS_SCRIPT_WEBHOOK_CODE } from '../services/autoSyncService';
 // v3.15.7 FIX-1: share the app-wide reconciliation gate so this view's CoH
 // numbers obey the same equal-content / stale-late rules as App.tsx.
 import { reconcile, stableContentHash, ReconcileSource } from '../services/dataReconciler';
+import { useLanguage } from '../utils/i18n';
 
 interface DeptCashOnHandDashboardProps {
   transactions: Transaction[];
@@ -106,6 +107,7 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
   showToast,
   onNavigateToTx
 }) => {
+  const { t } = useLanguage();
   const [entries, setEntriesState] = useState<CashOnHandEntry[]>(() => getSavedCashOnHandEntries());
   // v3.15.7 FIX-1: guarded setter — routes every CoH write through the shared
   // 'cashOnHand' reconciler channel (same arbitration as App.tsx). Equal
@@ -297,7 +299,7 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
         showToast(res.message, 'info');
       }
     } catch (err: any) {
-      showToast('Gagal memuat data dari spreadsheet: ' + (err.message || ''), 'err');
+      showToast(t('deptCashLoadFailed', { msg: err.message || '' }), 'err');
     } finally {
       setIsLoading(false);
     }
@@ -322,10 +324,10 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
       }
     } catch (err: any) {
       setSetupDiagnostic({
-        message: err.message || 'Tidak dapat terhubung ke server, coba lagi.'
+        message: err.message || t.deptCashServerUnreachable
       });
       setShowSetupModal(true);
-      showToast('Gagal membuat sheet: ' + (err.message || ''), 'err');
+      showToast(t('deptCashCreateSheetFailed', { msg: err.message || '' }), 'err');
     } finally {
       setIsInitializingSheet(false);
     }
@@ -335,14 +337,14 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
     const headerTsv = CASH_ON_HAND_HEADERS.join('\t');
     navigator.clipboard.writeText(headerTsv);
     setCopiedHeaders(true);
-    showToast('10 Header berhasil disalin! Silakan tempel (Paste) di sel A1 sheet CashOnHand.', 'ok');
+    showToast(t.deptCashHeadersCopied, 'ok');
     setTimeout(() => setCopiedHeaders(false), 3000);
   };
 
   const handleCopyWebhookCode = () => {
     navigator.clipboard.writeText(APPS_SCRIPT_WEBHOOK_CODE);
     setCopiedCode(true);
-    showToast('Kode Webhook.gs terbaru berhasil disalin ke clipboard!', 'ok');
+    showToast(t.deptCashCodeCopied, 'ok');
     setTimeout(() => setCopiedCode(false), 3000);
   };
 
@@ -371,11 +373,11 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
     // instead of 1288000.
     const amount = parseCurrency(formData.transferAmount);
     if (amount <= 0) {
-      showToast('Harap masukkan nominal transfer yang valid.', 'err');
+      showToast(t.deptCashErrAmount, 'err');
       return;
     }
     if (!formData.department.trim()) {
-      showToast('Harap pilih atau isi departemen tujuan.', 'err');
+      showToast(t.deptCashErrDept, 'err');
       return;
     }
 
@@ -412,7 +414,7 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
       setShowAddModal(false);
       showToast(res.message, 'ok');
     } catch (err: any) {
-      showToast('Gagal mencatat distribusi: ' + (err.message || ''), 'err');
+      showToast(t('deptCashSaveFailed', { msg: err.message || '' }), 'err');
     } finally {
       setIsSubmitting(false);
     }
@@ -449,14 +451,14 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
               <Wallet className="w-4 h-4" />
             </span>
             <h2 className="text-base sm:text-lg font-bold text-[#00204A]">
-              Kas Departemen
+              {t.deptCashTitle}
             </h2>
             <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-teal-50 text-teal-800 border border-teal-200">
               {CASH_ON_HAND_SHEET_NAME}
             </span>
           </div>
           <p className="text-xs text-slate-500 mt-1">
-            Distribusi kas proyek per departemen &amp; potongan pengeluaran.
+            {t.deptCashDesc}
           </p>
         </div>
 
@@ -468,10 +470,10 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
                 onClick={handleRefreshFromSheet}
                 disabled={isLoading}
                 className="h-8.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 transition"
-                title="Tarik Sheet"
+                title={t.deptCashPullTitle}
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-teal-600' : ''}`} />
-                <span>{isLoading ? 'Sinkron...' : 'Tarik Sheet'}</span>
+                <span>{isLoading ? t.deptCashSyncing : t.deptCashPullBtn}</span>
               </button>
 
               <button
@@ -479,10 +481,10 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
                 onClick={handleInitSheet}
                 disabled={isInitializingSheet}
                 className="h-8.5 px-3 rounded-xl bg-slate-50 hover:bg-teal-50 text-teal-800 border border-teal-200 text-xs font-semibold inline-flex items-center gap-1.5 transition"
-                title="Buat tab CashOnHand"
+                title={t.deptCashCreateTabTitle}
               >
                 <FileSpreadsheet className="w-3.5 h-3.5 text-teal-600" />
-                <span>{isInitializingSheet ? 'Membuat...' : '+ Tab CashOnHand'}</span>
+                <span>{isInitializingSheet ? t.deptCashCreating : t.deptCashCreateTabBtn}</span>
               </button>
             </>
           )}
@@ -493,7 +495,7 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
             className="h-8.5 px-3.5 rounded-xl bg-[#0F9E8E] hover:bg-[#0C8678] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs transition"
           >
             <PlusCircle className="w-4 h-4" />
-            <span>+ Distribusi</span>
+            <span>{t.deptCashAddBtn}</span>
           </button>
         </div>
       </div>
@@ -503,7 +505,7 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
         {/* KPI 1: Total Transfer Masuk */}
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">Total Transfer</span>
+            <span className="text-xs font-medium text-slate-500">{t.deptCashKpiTransfer}</span>
             <div className="w-7 h-7 rounded-lg bg-teal-50 text-teal-700 flex items-center justify-center">
               <ArrowDownRight className="w-4 h-4" />
             </div>
@@ -513,7 +515,7 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
               {formatRupiah(overview.totalTransferred)}
             </div>
             <p className="text-[11px] text-slate-400 mt-0.5">
-              {cohDeptsCount} departemen {safetyNetDeptsCount > 0 ? `· +${safetyNetDeptsCount} dari db` : ''}
+              {t('deptCashKpiTransferSub', { count: cohDeptsCount })}{safetyNetDeptsCount > 0 ? t('deptCashKpiSafetyNetSuffix', { count: safetyNetDeptsCount }) : ''}
             </p>
           </div>
         </div>
@@ -521,7 +523,7 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
         {/* KPI 2: Total Realisasi Pengeluaran Kas (Sheet db) */}
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">Pengeluaran (db)</span>
+            <span className="text-xs font-medium text-slate-500">{t.deptCashKpiExpense}</span>
             <div className="w-7 h-7 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center">
               <TrendingDown className="w-4 h-4" />
             </div>
@@ -531,7 +533,7 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
               {formatRupiah(overview.totalPettyCashDb)}
             </div>
             <p className="text-[11px] text-slate-400 mt-0.5">
-              Voucher disetujui
+              {t.deptCashKpiVouchersApproved}
             </p>
           </div>
         </div>
@@ -539,7 +541,7 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
         {/* KPI 3: Sisa Cash on Hand Konsolidasi */}
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">Sisa Kas</span>
+            <span className="text-xs font-medium text-slate-500">{t.deptCashKpiRemaining}</span>
             <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center">
               <Wallet className="w-4 h-4" />
             </div>
@@ -551,7 +553,7 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
             <div className="flex items-center gap-1.5 mt-0.5">
               <span className={`w-1.5 h-1.5 rounded-full ${overview.totalCashOnHand < 0 ? 'bg-rose-500' : 'bg-emerald-500'}`} />
               <p className="text-[11px] text-slate-500 font-medium">
-                {overview.totalCashOnHand < 0 ? 'Defisit' : 'Tersedia'}
+                {overview.totalCashOnHand < 0 ? t.deptCashDeficit : t.deptCashAvailable}
               </p>
             </div>
           </div>
@@ -560,7 +562,7 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
         {/* KPI 4: Rasio Penyerapan Anggaran */}
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">Serapan</span>
+            <span className="text-xs font-medium text-slate-500">{t.deptCashKpiUtilization}</span>
             <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center">
               <Layers className="w-4 h-4" />
             </div>
@@ -596,7 +598,7 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
             }`}
           >
             <Building2 className="w-3.5 h-3.5 text-teal-300" />
-            <span>Departemen ({overview.departmentSummaries.length})</span>
+            <span>{t.deptCashTabDepts} ({overview.departmentSummaries.length})</span>
           </button>
 
           <button
@@ -609,7 +611,7 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
             }`}
           >
             <FileText className="w-3.5 h-3.5 text-teal-300" />
-            <span>Riwayat ({visibleEntries.length})</span>
+            <span>{t.deptCashTabHistory} ({visibleEntries.length})</span>
           </button>
 
           <button
@@ -622,7 +624,7 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
             }`}
           >
             <ArrowRightLeft className="w-3.5 h-3.5 text-teal-300" />
-            <span>Sumber ({overview.sourceSummaries.length})</span>
+            <span>{t.deptCashTabSources} ({overview.sourceSummaries.length})</span>
           </button>
         </div>
 
@@ -632,7 +634,7 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
           rel="noopener noreferrer"
           className="hidden sm:inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-teal-700 transition"
         >
-          <span>Sheet</span>
+          <span>{t.deptCashSheetWord}</span>
           <ExternalLink className="w-3 h-3" />
         </a>
       </div>
@@ -648,7 +650,7 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
                   <Shield className="w-3.5 h-3.5" />
                 </div>
                 <p className="text-xs text-amber-900">
-                  <strong>{safetyNetDeptsCount} departemen</strong> aktif di sheet <strong>db</strong> belum memiliki drop saldo di <strong>{CASH_ON_HAND_SHEET_NAME}</strong>.
+                  <strong>{t('deptCashSafetyStrong1', { count: safetyNetDeptsCount })}</strong>{t.deptCashSafetyMid1}<strong>db</strong>{t.deptCashSafetyMid2}<strong>{CASH_ON_HAND_SHEET_NAME}</strong>{t.deptCashSafetyPost}
                 </p>
               </div>
 
@@ -662,7 +664,7 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
                 }`}
               >
                 <Shield className="w-3 h-3" />
-                <span>{cardsFilter === 'SAFETY_NET' ? 'Semua' : 'Filter Safety Net'}</span>
+                <span>{cardsFilter === 'SAFETY_NET' ? t.deptCashShowAll : t.deptCashFilterSafetyNet}</span>
               </button>
             </div>
           )}
@@ -680,7 +682,7 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
                       : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                   }`}
                 >
-                  Semua ({overview.departmentSummaries.length})
+                  {t.deptCashFilterAll} ({overview.departmentSummaries.length})
                 </button>
                 <button
                   type="button"
@@ -704,12 +706,12 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
                     }`}
                   >
                     <Shield className="w-3.5 h-3.5" />
-                    <span>Safety Net ({safetyNetDeptsCount})</span>
+                    <span>{t.deptCashSafetyNetTerm} ({safetyNetDeptsCount})</span>
                   </button>
                 )}
               </div>
               <span className="text-[11px] text-slate-400">
-                {filteredDeptSummaries.length} / {overview.departmentSummaries.length} departemen
+                {filteredDeptSummaries.length} / {overview.departmentSummaries.length} {t.deptCashDeptsUnit}
               </span>
             </div>
           )}
@@ -720,9 +722,9 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
                 <Building2 className="w-5 h-5" />
               </div>
               <div className="max-w-sm mx-auto space-y-1">
-                <h4 className="font-bold text-slate-800 text-sm">Belum Ada Data Departemen</h4>
+                <h4 className="font-bold text-slate-800 text-sm">{t.deptCashEmptyTitle}</h4>
                 <p className="text-xs text-slate-500">
-                  Data departemen diambil otomatis dari sheet <strong>{CASH_ON_HAND_SHEET_NAME}</strong> dan <strong>db</strong>.
+                  {t.deptCashEmptyDescPre}<strong>{CASH_ON_HAND_SHEET_NAME}</strong>{t.deptCashEmptyDescMid}<strong>db</strong>{t.deptCashEmptyDescPost}
                 </p>
               </div>
               <div className="pt-1 flex flex-wrap items-center justify-center gap-2">
@@ -732,7 +734,7 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
                   className="px-3.5 py-1.5 rounded-xl bg-[#00204A] hover:bg-[#00285a] text-white text-xs font-bold transition inline-flex items-center gap-1.5 shadow-xs"
                 >
                   <PlusCircle className="w-3.5 h-3.5" />
-                  <span>+ Distribusi Kas</span>
+                  <span>{t.deptCashEmptyAddBtn}</span>
                 </button>
                 {isSuperAdmin && (
                   <button
@@ -741,20 +743,20 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
                     className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition inline-flex items-center gap-1.5"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
-                    <span>Tarik Sheet</span>
+                    <span>{t.deptCashPullBtn}</span>
                   </button>
                 )}
               </div>
             </div>
           ) : filteredDeptSummaries.length === 0 ? (
             <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-2">
-              <p className="text-xs text-slate-500">Tidak ada departemen pada filter ini.</p>
+              <p className="text-xs text-slate-500">{t.deptCashNoMatchDesc}</p>
               <button
                 type="button"
                 onClick={() => setCardsFilter('ALL')}
                 className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold"
               >
-                Reset Filter
+                {t.deptCashResetFilterBtn}
               </button>
             </div>
           ) : (
@@ -792,7 +794,7 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
                           {dept.department}
                         </h3>
                         <p className="text-[11px] text-slate-400">
-                          {dept.transferCount}x Transfer · {dept.txCount} Nota
+                          {t('deptCashCardTransferCount', { count: dept.transferCount })} · {t('deptCashCardNotaCount', { count: dept.txCount })}
                         </p>
                       </div>
                     </div>
@@ -801,7 +803,7 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
                       {dept.isSafetyNetFromDb ? (
                         <span className="px-2 py-0.5 rounded text-[10px] font-bold border bg-amber-100 text-amber-800 border-amber-300 flex items-center gap-1 shadow-2xs">
                           <Shield className="w-3 h-3 text-amber-600" />
-                          <span>Safety Net</span>
+                          <span>{t.deptCashSafetyNetTerm}</span>
                         </span>
                       ) : (
                         <span
@@ -813,7 +815,7 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
                               : 'bg-emerald-100 text-emerald-800 border-emerald-300'
                           }`}
                         >
-                          {isDeficit ? 'Defisit' : isLow ? 'Menipis' : 'Aman'}
+                          {isDeficit ? t.deptCashDeficit : isLow ? t.deptCashLow : t.deptCashSafe}
                         </span>
                       )}
                     </div>
@@ -822,7 +824,7 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
                   {/* Saldo Highlight */}
                   <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
                     <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">
-                      Sisa Kas
+                      {t.deptCashKpiRemaining}
                     </span>
                     <div className={`text-base sm:text-lg font-bold font-mono mt-0.5 ${isDeficit ? 'text-rose-600' : 'text-emerald-700'}`}>
                       {formatRupiah(dept.cashOnHand)}
@@ -832,17 +834,17 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
                   {/* Breakdown Numbers */}
                   <div className="space-y-1.5 text-xs">
                     <div className="flex items-center justify-between text-slate-600">
-                      <span>Transfer:</span>
+                      <span>{t.deptCashCardTransferLabel}</span>
                       <span className="font-mono font-bold text-slate-800">
                         {dept.totalTransfer > 0 ? formatRupiah(dept.totalTransfer) : <span className="text-slate-400">Rp 0</span>}
                       </span>
                     </div>
                     <div className="flex items-center justify-between text-slate-600">
-                      <span>Nota (db):</span>
+                      <span>{t.deptCashCardNotaLabel}</span>
                       <span className="font-mono font-bold text-amber-700">- {formatRupiah(dept.pettyCashExpense)}</span>
                     </div>
                     <div className="flex items-center justify-between text-slate-600">
-                      <span>Pengeluaran Langsung:</span>
+                      <span>{t.deptCashCardDirectLabel}</span>
                       <span className={`font-mono ${dept.directExpense > 0 ? 'font-bold text-rose-700' : 'text-slate-400 font-medium'}`}>
                         {dept.directExpense > 0 ? `- ${formatRupiah(dept.directExpense)}` : 'Rp 0'}
                       </span>
@@ -852,7 +854,7 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
                   {/* Progress Bar Penyerapan */}
                   <div className="space-y-1 pt-1 border-t border-slate-100">
                     <div className="flex items-center justify-between text-[11px] text-slate-500">
-                      <span>Serapan</span>
+                      <span>{t.deptCashKpiUtilization}</span>
                       <span className="font-bold text-slate-700 font-mono">{dept.utilization}%</span>
                     </div>
                     <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
@@ -877,16 +879,16 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
                       }`}
                     >
                       <PlusCircle className="w-3 h-3" />
-                      <span>Top Up</span>
+                      <span>{t.deptCashTopUpBtn}</span>
                     </button>
                     {onNavigateToTx && (
                       <button
                         type="button"
                         onClick={() => onNavigateToTx(dept.department)}
                         className="py-1.5 px-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition"
-                        title="Buka rincian transaksi departemen di daftar transaksi"
+                        title={t.deptCashTxTitle}
                       >
-                        <span>Transaction ({dept.txCount})</span>
+                        <span>{t.deptCashTxBtn} ({dept.txCount})</span>
                         <ChevronRight className="w-3 h-3 text-slate-400" />
                       </button>
                     )}
@@ -910,7 +912,7 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
                 type="text"
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
-                placeholder="Cari uraian, PIC, nomor order..."
+                placeholder={t.deptCashSearchPlaceholder}
                 className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-9 pr-3 py-1.5 text-xs text-slate-800 outline-none focus:border-teal-600 focus:bg-white"
               />
             </div>
@@ -921,7 +923,7 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
                 onChange={e => setSelectedDeptFilter(e.target.value)}
                 className="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-[#00204A] outline-none"
               >
-                <option value="ALL">Semua Departemen</option>
+                <option value="ALL">{t.deptCashAllDeptsOption}</option>
                 {existingDepartments.map(d => (
                   <option key={d} value={d}>{d}</option>
                 ))}
@@ -934,20 +936,20 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold uppercase text-[10px] tracking-wider">
                 <tr>
-                  <th className="py-2.5 px-3">No. Order</th>
-                  <th className="py-2.5 px-3">Tanggal</th>
-                  <th className="py-2.5 px-3">Sumber Dana (SOURCE)</th>
-                  <th className="py-2.5 px-3">Departemen (DEPARTMENT)</th>
-                  <th className="py-2.5 px-3 text-right">Transfer Masuk</th>
-                  <th className="py-2.5 px-3">Uraian Keperluan (DETAIL)</th>
-                  <th className="py-2.5 px-3">PIC</th>
+                  <th className="py-2.5 px-3">{t.deptCashThOrder}</th>
+                  <th className="py-2.5 px-3">{t.deptCashThDate}</th>
+                  <th className="py-2.5 px-3">{t.deptCashThSource}</th>
+                  <th className="py-2.5 px-3">{t.deptCashThDept}</th>
+                  <th className="py-2.5 px-3 text-right">{t.deptCashThTransfer}</th>
+                  <th className="py-2.5 px-3">{t.deptCashThDetail}</th>
+                  <th className="py-2.5 px-3">{t.deptCashThPic}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filteredEntries.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="py-8 text-center text-slate-400 text-xs">
-                      Belum ada data distribusi kas yang cocok.
+                      {t.deptCashNoData}
                     </td>
                   </tr>
                 ) : (
@@ -996,19 +998,19 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
               <div className="flex items-center justify-between">
                 <span className="font-bold text-sm text-[#00204A]">{s.source}</span>
                 <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-teal-50 text-teal-800 border border-teal-200">
-                  {s.count}x Transfer
+                  {t('deptCashSourceCount', { count: s.count })}
                 </span>
               </div>
               <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
                 <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">
-                  Total Dana Ditransfer ke Finance
+                  {t.deptCashSourceTotalLabel}
                 </span>
                 <div className="text-base sm:text-lg font-bold font-mono text-[#00204A] mt-0.5">
                   {formatRupiah(s.totalTransferred)}
                 </div>
               </div>
               <p className="text-[11px] text-slate-500">
-                Sumber dana yang ditarik dari dompet {s.source} untuk distribusi kas operasional departemen.
+                {t.deptCashSourceDescPre}{s.source}{t.deptCashSourceDescPost}
               </p>
             </div>
           ))}
@@ -1026,10 +1028,10 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
                 </div>
                 <div>
                   <h3 className="font-bold text-sm text-[#00204A]">
-                    Catat Distribusi Dana Departemen
+                    {t.deptCashAddModalTitle}
                   </h3>
                   <p className="text-[11px] text-slate-400 font-mono">
-                    Sheet: {CASH_ON_HAND_SHEET_NAME}
+                    {t.deptCashSheetWord}: {CASH_ON_HAND_SHEET_NAME}
                   </p>
                 </div>
               </div>
@@ -1047,7 +1049,7 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="font-semibold text-slate-700 block mb-1">
-                    Sumber Dana (SOURCE) <span className="text-rose-500">*</span>
+                    {t.deptCashThSource} <span className="text-rose-500">*</span>
                   </label>
                   <select
                     value={formData.source}
@@ -1064,14 +1066,14 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
 
                 <div>
                   <label className="font-semibold text-slate-700 block mb-1">
-                    Departemen Tujuan (DEPARTMENT) <span className="text-rose-500">*</span>
+                    {t.deptCashLabelDept} <span className="text-rose-500">*</span>
                   </label>
                   <input
                     type="text"
                     list="dept-target-options"
                     value={formData.department}
                     onChange={e => setFormData({ ...formData, department: e.target.value.toUpperCase() })}
-                    placeholder="Pilih atau ketik departemen..."
+                    placeholder={t.deptCashDeptPlaceholder}
                     required
                     className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-800 outline-none focus:border-teal-600 font-semibold uppercase"
                   />
@@ -1081,7 +1083,7 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
                     ))}
                   </datalist>
                   <p className="text-[10px] text-slate-400 mt-1">
-                    Sesuai nama di sheet CashOnHand & db (bebas ketik nama departemen baru).
+                    {t.deptCashDeptHint}
                   </p>
                 </div>
               </div>
@@ -1090,7 +1092,7 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="font-semibold text-slate-700 block mb-1">
-                    Nominal Transfer (TRANSFER) <span className="text-rose-500">*</span>
+                    {t.deptCashLabelAmount} <span className="text-rose-500">*</span>
                   </label>
                   <div className="relative">
                     <span className="absolute left-3 top-1/2 -translate-y-1/2 font-bold text-slate-400">Rp</span>
@@ -1105,7 +1107,7 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
                           transferAmount: isNaN(num) ? '' : num.toLocaleString('id-ID')
                         });
                       }}
-                      placeholder="Contoh: 5.000.000"
+                      placeholder={t.deptCashAmountPlaceholder}
                       required
                       className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-9 pr-3 py-2 text-slate-800 outline-none focus:border-teal-600 font-mono font-bold"
                     />
@@ -1114,7 +1116,7 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
 
                 <div>
                   <label className="font-semibold text-slate-700 block mb-1">
-                    Tanggal (Date) <span className="text-rose-500">*</span>
+                    {t.deptCashLabelDate} <span className="text-rose-500">*</span>
                   </label>
                   <input
                     type="date"
@@ -1130,26 +1132,26 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="font-semibold text-slate-700 block mb-1">
-                    Penanggung Jawab (PIC)
+                    {t.deptCashLabelPic}
                   </label>
                   <input
                     type="text"
                     value={formData.pic}
                     onChange={e => setFormData({ ...formData, pic: e.target.value })}
-                    placeholder="Nama PIC penerima kas"
+                    placeholder={t.deptCashPicPlaceholder}
                     className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-800 outline-none focus:border-teal-600"
                   />
                 </div>
 
                 <div>
                   <label className="font-semibold text-slate-700 block mb-1">
-                    Nomor Order (NO_ORDER)
+                    {t.deptCashLabelOrder}
                   </label>
                   <input
                     type="text"
                     value={formData.noOrder}
                     onChange={e => setFormData({ ...formData, noOrder: e.target.value })}
-                    placeholder="Nomor referensi / order transfer"
+                    placeholder={t.deptCashOrderPlaceholder}
                     className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-800 outline-none focus:border-teal-600 font-mono"
                   />
                 </div>
@@ -1158,12 +1160,12 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
               {/* Row 4: Uraian / Keterangan Keperluan */}
               <div>
                 <label className="font-semibold text-slate-700 block mb-1">
-                  Uraian / Keperluan (DETAIL)
+                  {t.deptCashLabelDetail}
                 </label>
                 <textarea
                   value={formData.detail}
                   onChange={e => setFormData({ ...formData, detail: e.target.value })}
-                  placeholder="Keterangan alokasi belanja atau keperluan kas operasional..."
+                  placeholder={t.deptCashDetailPlaceholder}
                   rows={2}
                   className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-800 outline-none focus:border-teal-600 resize-none"
                 />
@@ -1176,7 +1178,7 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
                   onClick={() => setShowAddModal(false)}
                   className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-semibold transition"
                 >
-                  Batal
+                  {t.cancel}
                 </button>
                 <button
                   type="submit"
@@ -1186,12 +1188,12 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
                   {isSubmitting ? (
                     <>
                       <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                      <span>Menyimpan...</span>
+                      <span>{t.deptCashSavingBtn}</span>
                     </>
                   ) : (
                     <>
                       <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>Simpan &amp; Sinkronkan</span>
+                      <span>{t.deptCashSaveBtn}</span>
                     </>
                   )}
                 </button>
@@ -1213,10 +1215,10 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
                 </div>
                 <div>
                   <h3 className="font-bold text-sm sm:text-base text-[#00204A]">
-                    Buat Tab Sheet 'CashOnHand'
+                    {t.deptCashSetupTitle}
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Pilih metode termudah untuk menambahkan tab baru ke Google Spreadsheet
+                    {t.deptCashSetupDesc}
                   </p>
                 </div>
               </div>
@@ -1234,11 +1236,11 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
               <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-900 space-y-1">
                 <div className="flex items-center gap-1.5 font-bold text-amber-800">
                   <AlertTriangle className="w-4 h-4 text-amber-600 flex-shrink-0" />
-                  <span>Petunjuk Tindakan:</span>
+                  <span>{t.deptCashDiagTitle}</span>
                 </div>
                 <p className="leading-relaxed">
                   {setupDiagnostic.needScriptUpdate
-                    ? 'Google Apps Script Webhook di Google Drive Anda belum memiliki kode terbaru untuk fungsi membuat sheet otomatis. Salin kode Webhook.gs terbaru (Opsi 3) lalu terapkan versi baru, atau gunakan Opsi 2 (Salin Header) untuk membuat tab secara manual.'
+                    ? t.deptCashDiagScriptUpdate
                     : setupDiagnostic.message}
                 </p>
               </div>
@@ -1254,15 +1256,15 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
                       1
                     </span>
                     <h4 className="font-bold text-xs sm:text-sm text-[#00204A]">
-                      Opsi 1: Buat Otomatis via Webhook (1-Klik)
+                      {t.deptCashOpt1Title}
                     </h4>
                   </div>
                   <span className="text-[10px] font-bold text-teal-800 bg-teal-100 px-2 py-0.5 rounded-full">
-                    Paling Mudah
+                    {t.deptCashOpt1Badge}
                   </span>
                 </div>
                 <p className="text-xs text-slate-600 leading-relaxed">
-                  Sistem langsung membuat tab <code className="bg-white px-1 py-0.2 rounded border font-bold text-teal-800">CashOnHand</code> lengkap dengan 10 header dan warna resmi ke spreadsheet Anda — tanpa login Google, langsung lewat koneksi Webhook.
+                  {t.deptCashOpt1DescPre}<code className="bg-white px-1 py-0.2 rounded border font-bold text-teal-800">CashOnHand</code>{t.deptCashOpt1DescPost}
                 </p>
                 <button
                   type="button"
@@ -1273,12 +1275,12 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
                   {isInitializingSheet ? (
                     <>
                       <RefreshCw className="w-4 h-4 animate-spin" />
-                      <span>Sedang Membuat Sheet via Webhook...</span>
+                      <span>{t.deptCashOpt1Creating}</span>
                     </>
                   ) : (
                     <>
                       <Sparkles className="w-4 h-4 text-amber-300" />
-                      <span>Buat Tab CashOnHand Sekarang (1-Klik)</span>
+                      <span>{t.deptCashOpt1Btn}</span>
                     </>
                   )}
                 </button>
@@ -1292,15 +1294,15 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
                       2
                     </span>
                     <h4 className="font-bold text-xs sm:text-sm text-[#00204A]">
-                      Opsi 2: Salin Header Baris 1 (Manual 5 Detik)
+                      {t.deptCashOpt2Title}
                     </h4>
                   </div>
                   <span className="text-[10px] font-bold text-slate-600 bg-slate-200 px-2 py-0.5 rounded-full">
-                    Bebas Akses
+                    {t.deptCashOpt2Badge}
                   </span>
                 </div>
                 <p className="text-xs text-slate-600 leading-relaxed">
-                  Buka Google Spreadsheet Anda, klik tanda <strong>+</strong> di pojok kiri bawah untuk tambah sheet, beri nama <code className="bg-white px-1 py-0.2 rounded border font-bold text-slate-800">CashOnHand</code>, lalu tempel di sel <strong>A1</strong>.
+                  {t.deptCashOpt2DescPre}<strong>+</strong>{t.deptCashOpt2DescMid}<code className="bg-white px-1 py-0.2 rounded border font-bold text-slate-800">CashOnHand</code>{t.deptCashOpt2DescPost}<strong>A1</strong>{t.deptCashOpt2DescTail}
                 </p>
 
                 {/* Header Preview Chips */}
@@ -1321,12 +1323,12 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
                     {copiedHeaders ? (
                       <>
                         <Check className="w-4 h-4 text-emerald-600" />
-                        <span className="text-emerald-700">Berhasil Disalin!</span>
+                        <span className="text-emerald-700">{t.deptCashCopiedBadge}</span>
                       </>
                     ) : (
                       <>
                         <Copy className="w-4 h-4 text-slate-500" />
-                        <span>Salin 10 Header Kolom</span>
+                        <span>{t.deptCashCopyHeadersBtn}</span>
                       </>
                     )}
                   </button>
@@ -1338,7 +1340,7 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
                     className="py-2 px-3 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 text-xs font-bold flex items-center justify-center gap-1.5 transition text-center"
                   >
                     <ExternalLink className="w-4 h-4 text-teal-600" />
-                    <span>Buka Spreadsheet Google</span>
+                    <span>{t.deptCashOpenSheetBtn}</span>
                   </a>
                 </div>
               </div>
@@ -1351,12 +1353,12 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
                       3
                     </span>
                     <h4 className="font-bold text-xs text-[#00204A]">
-                      Opsi 3: Update Kode Webhook.gs di Google Apps Script
+                      {t.deptCashOpt3Title}
                     </h4>
                   </div>
                 </div>
                 <p className="text-[11px] text-slate-500 leading-snug">
-                  Jika Anda menggunakan koneksi Webhook permanen, salin kode terbaru ini ke Google Apps Script editor lalu terapkan versi baru agar webhook dapat membuat sheet secara otomatis.
+                  {t.deptCashOpt3Desc}
                 </p>
                 <button
                   type="button"
@@ -1366,12 +1368,12 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
                   {copiedCode ? (
                     <>
                       <Check className="w-3.5 h-3.5 text-emerald-600" />
-                      <span className="text-emerald-700">Kode Webhook.gs Disalin!</span>
+                      <span className="text-emerald-700">{t.deptCashCodeCopiedBadge}</span>
                     </>
                   ) : (
                     <>
                       <Copy className="w-3.5 h-3.5 text-slate-500" />
-                      <span>Salin Kode Webhook.gs Terbaru</span>
+                      <span>{t.deptCashCopyCodeBtn}</span>
                     </>
                   )}
                 </button>
@@ -1386,7 +1388,7 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
                 className="text-xs text-teal-700 font-bold hover:underline flex items-center gap-1"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
-                <span>Cek Ulang Spreadsheet</span>
+                <span>{t.deptCashRecheckBtn}</span>
               </button>
 
               <button
@@ -1394,7 +1396,7 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
                 onClick={() => setShowSetupModal(false)}
                 className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition"
               >
-                Tutup
+                {t.deptCashCloseBtn}
               </button>
             </div>
           </div>

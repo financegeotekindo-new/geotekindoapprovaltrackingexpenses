@@ -82,6 +82,71 @@ export async function fetchUsersViaWebhook(): Promise<any[] | null> {
 }
 
 /**
+ * v3.16.0 Phase 2 — ADMIN verification for the Google OAuth connect flow.
+ *
+ * Called BEFORE saveSharedDriveSession: the Google account that just signed
+ * in via the GIS popup must be an ADMIN in the Users tab (role matched
+ * case-insensitively, same ADMIN/SUPER/FINANCE normalization the server's
+ * normalizeRoleForRbac applies), or the canonical finance super-admin email.
+ *
+ * Fail-closed: an unreadable Users list or an unknown email DENIES the
+ * connection; the caller must discard the token and save nothing.
+ */
+function pickUserField_(row: Record<string, any>, clues: string[]): string {
+  const keys = Object.keys(row || {});
+  for (let i = 0; i < keys.length; i++) {
+    const kl = keys[i].toLowerCase();
+    for (let c = 0; c < clues.length; c++) {
+      if (kl.indexOf(clues[c]) !== -1) return String((row as any)[keys[i]] || '').trim();
+    }
+  }
+  return '';
+}
+
+// v3.16.0 P0 (Option A) — language-neutral ERROR CODES. `reason` stays
+// ENGLISH for debugging only and is NEVER shown in the UI; callers map
+// `code` (+ `role`) to display text via adminVerifyErrorText (src/utils/i18n).
+export type WebhookVerifyErrorCode =
+  | 'EMAIL_NOT_FOUND'
+  | 'USERS_UNREADABLE'
+  | 'NOT_ADMIN_ROLE'
+  | 'EMAIL_NOT_REGISTERED';
+
+export async function verifyGoogleEmailIsAdmin(email: string): Promise<{
+  ok: boolean;
+  code?: WebhookVerifyErrorCode;
+  role?: string;
+  reason?: string;
+}> {
+  const em = String(email || '').trim().toLowerCase();
+  if (!em) return { ok: false, code: 'EMAIL_NOT_FOUND', reason: 'Email not found from the Google session.' };
+  if (em === 'finance.geotekindo@gmail.com') return { ok: true };
+  let users: any[] | null = null;
+  try {
+    users = await fetchUsersViaWebhook();
+  } catch {}
+  if (!users || users.length === 0) {
+    return { ok: false, code: 'USERS_UNREADABLE', reason: 'Users list unreadable via webhook (fail-closed).' };
+  }
+  for (let i = 0; i < users.length; i++) {
+    const rowEmail = pickUserField_(users[i], ['email', 'surel', 'mail']).toLowerCase();
+    if (rowEmail !== em) continue;
+    const rowRole = pickUserField_(users[i], ['role', 'peran', 'level', 'akses']).toUpperCase();
+    // Mirror webhook.gs normalizeRoleForRbac: ADMIN / SUPER / FINANCE => ADMIN.
+    if (rowRole.indexOf('ADMIN') !== -1 || rowRole.indexOf('SUPER') !== -1 || rowRole.indexOf('FINANCE') !== -1) {
+      return { ok: true };
+    }
+    return {
+      ok: false,
+      code: 'NOT_ADMIN_ROLE',
+      role: rowRole,
+      reason: 'Account registered with role "' + (rowRole || 'NONE') + '", not ADMIN.'
+    };
+  }
+  return { ok: false, code: 'EMAIL_NOT_REGISTERED', reason: 'Email not registered in the Users tab.' };
+}
+
+/**
  * Fetch a sheet's headers + rows via webhook `read_sheet` action.
  * Returns { headers, rows } or null.
  */

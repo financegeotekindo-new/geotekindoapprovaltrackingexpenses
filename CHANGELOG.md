@@ -1,6 +1,20 @@
 # Changelog
 All notable changes to this project will be documented in this file.
 
+## [v3.16.0] - 2026-10-28
+### Phase 2 Login ADMIN via popup GIS + 4 aksi webhook baru + cakupan i18n penuh (20 file UI, +453 key) + 5 perbaikan UX
+- **Phase 2 — koneksi Google Drive khusus ADMIN via popup GIS (`LoginPage.tsx`, `App.tsx`, `auth.ts`, `webhookReadService.ts`)**:
+  - Alur koneksi Google Drive dari halaman login kini dibatasi untuk role ADMIN. Google Identity Services dimuat dinamis; kegagalan dikembalikan sebagai KODE ERROR (`GIS_LOAD_FAILED` / `GIS_UNAVAILABLE` / `LOGIN_CANCELLED` / `EMPTY_TOKEN` / fallback nama `GOOGLE_USER_FALLBACK_NAME`) yang diterjemahkan pemanggil lewat i18n — service tidak pernah merender teks UI (Option A, tanpa utilitas translate terpisah).
+  - Verifikasi email admin mengembalikan `{ ok, code?, role? }` dengan kode `EMAIL_NOT_FOUND` / `USERS_UNREADABLE` / `NOT_ADMIN_ROLE` / `EMAIL_NOT_REGISTERED`; field `reason` dihapus dari konsumsi UI. **Semantik fail-closed tidak berubah**: `ok:false` tetap membuang token, hanya lapisan tampilannya yang diterjemahkan.
+- **Backend — 4 aksi baru (`webhook.gs`)**: `batch_update_transactions`, `list_drive_folder`, `create_sheet_tab`, `sync_users` — semuanya mengikuti pola otorisasi existing (authKey timingSafeEqual → session gate → RBAC server-side → idempotency cache → LockService script-lock). Ke-31 aksi lama TIDAK diubah; canonical URL & `assertCanonicalWebhookUrl` tidak disentuh; tanpa dependensi baru; `index.html` tidak diubah.
+- **Cakupan i18n penuh — seluruh 20 file komponen UI kini lewat language switcher (id/en/zh)**:
+  - P0 (24 string Phase 2 yang sebelumnya hard-coded): LoginPage.tsx (8), App.tsx (5 — dua duplikat digabung menjadi satu key), auth.ts (5 → kode error), webhookReadService.ts (4 → kode error).
+  - P1 (12 file yang sebelumnya nol-i18n, semuanya dimigrasikan): InstructionModal (+81 key), HeaderFormatSetupDashboard (+97), DeptCashOnHandDashboard (+110), EditTransactionModal (+44), ReceiptScannerModal (+43 key baru + 1 key lama `scanCameraBtn` diperbarui nilainya), VersionFreshnessPanel (+19), SettingsPanel (+16), DeleteConfirmationModal (+9), BrandLogos (+6), GateSplashScreen (+5), VersionCheckBanner (+4), OfflineIndicator (+2).
+  - `src/utils/i18n.tsx`: 329 → 782 key (+453, nol key dihapus), tiga bahasa sejajar penuh; `tsc --noEmit` dan `vite build` lolos.
+  - Literal yang SENGAJA dipertahankan (data, bukan teks UI): `monthNames` & default source/detail/PIC yang ditulis ke sheet, nilai option select, token kolom sheet (SOURCE/DEPARTMENT/DETAIL/TRANSFER/NO_ORDER), satuan ('Rp', 'KB'), label sudut SVG (TL/TR/BR/BL), nama produk/browser, dan cabang fallback `describeDataSource` (dipertahankan demi unit test fungsi murni di `scripts/verify-dana-masuk-fix.ts` §[11]; komponen panel selalu mengirim `t` sehingga pengguna selalu melihat teks terjemahan).
+- **Perbaikan UX blok Google Drive di LoginPage (5 item)**: spinner loading di tombol status connecting/verifying; teks state loading menggantikan teks idle ("Belum terhubung...") saat proses berjalan; tombol baru **Disconnect** (`clearSharedDriveSession()` + reset state); ukuran teks status 10px → 11px; email panjang di-truncate (`truncate` + `max-w` + atribut `title`).
+- **Versi**: `src/config/version.ts` v3.15.10 → v3.16.0.
+
 ## [v3.15.10] - 2026-10-26
 ### Setup Header 100% via Webhook (tanpa sesi Google OAuth) + Pengerasan URL Kanonik
 - **Backend — aksi baru `inspect_header_setup` (`webhook.gs`, read-only)**:

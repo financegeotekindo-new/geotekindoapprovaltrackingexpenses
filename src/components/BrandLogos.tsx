@@ -1,4 +1,5 @@
 import React from 'react';
+import { useLanguage } from '../utils/i18n';
 import {
   GATE_LOGO_BASE64,
   GEOHARBOUR_POLOS_LOGO_BASE64,
@@ -26,11 +27,12 @@ interface LogoProps {
 // 1. GATE APP LOGO (Application Logo)
 // ==========================================
 export const GateLogoIcon: React.FC<LogoProps> = ({ className = 'w-9 h-9', size }) => {
+  const { t } = useLanguage(); // v3.16.0 P1 — alt text i18n
   const style = size ? { width: size, height: size } : undefined;
   return (
     <img
       src={GATE_LOGO_BASE64}
-      alt="GATE Application Logo"
+      alt={t.brandAltGateApp}
       className={`${className} object-contain rounded-lg`}
       style={style}
     />
@@ -42,6 +44,7 @@ export const GateLogoFull: React.FC<{
   theme?: 'dark' | 'light';
   size?: 'sm' | 'md' | 'lg';
 }> = ({ className = '', size = 'md' }) => {
+  const { t } = useLanguage(); // v3.16.0 P1 — alt text i18n
   const heights = {
     sm: 'h-8',
     md: 'h-10',
@@ -52,7 +55,7 @@ export const GateLogoFull: React.FC<{
     <div className={`flex items-center ${className}`}>
       <img
         src={GATE_LOGO_BASE64}
-        alt="GATE Logo"
+        alt={t.brandAltGate}
         className={`${heights[size]} w-auto object-contain block`}
       />
     </div>
@@ -66,11 +69,12 @@ export const GeotekindoPolosLogo: React.FC<{ className?: string; height?: number
   className = 'h-8 sm:h-9',
   height
 }) => {
+  const { t } = useLanguage(); // v3.16.0 P1 — alt text i18n
   return (
     <div className={`flex items-center gap-2.5 ${className}`} style={height ? { height } : undefined}>
       <img
         src={GEOTEKINDO_POLOS_LOGO_BASE64}
-        alt="PT. Geotekindo Logo Polos"
+        alt={t.brandAltGeotekindoPolos}
         className="h-full w-auto object-contain drop-shadow-sm select-none"
       />
     </div>
@@ -84,11 +88,12 @@ export const GeoharbourPolosLogo: React.FC<{ className?: string; height?: number
   className = 'h-8 sm:h-9',
   height
 }) => {
+  const { t } = useLanguage(); // v3.16.0 P1 — alt text i18n
   return (
     <div className={`flex items-center gap-2.5 ${className}`} style={height ? { height } : undefined}>
       <img
         src={GEOHARBOUR_POLOS_LOGO_BASE64}
-        alt="Geoharbour Group Logo Polos"
+        alt={t.brandAltGeoharbourPolos}
         className="h-full w-auto object-contain drop-shadow-sm select-none"
       />
     </div>
@@ -102,11 +107,12 @@ export const GeotekindoColorLogo: React.FC<{ className?: string; height?: number
   className = 'h-8 sm:h-9',
   height
 }) => {
+  const { t } = useLanguage(); // v3.16.0 P1 — alt text i18n
   return (
     <div className={`flex items-center gap-2 ${className}`} style={height ? { height } : undefined}>
       <img
         src={GEOTEKINDO_WARNA_LOGO_BASE64}
-        alt="PT. Geotekindo Full Color Logo"
+        alt={t.brandAltGeotekindoColor}
         className="h-full w-auto object-contain select-none"
       />
     </div>
@@ -117,11 +123,12 @@ export const GeoharbourColorLogo: React.FC<{ className?: string; height?: number
   className = 'h-8 sm:h-9',
   height
 }) => {
+  const { t } = useLanguage(); // v3.16.0 P1 — alt text i18n
   return (
     <div className={`flex items-center gap-2 ${className}`} style={height ? { height } : undefined}>
       <img
         src={GEOHARBOUR_WARNA_LOGO_BASE64}
-        alt="Geoharbour Group Full Color Logo"
+        alt={t.brandAltGeoharbourColor}
         className="h-full w-auto object-contain select-none"
       />
     </div>

@@ -25,6 +25,7 @@ import { Transaction } from '../types';
 import { CATEGORIES } from '../services/coaEngine';
 import { formatRupiah, parseCurrency, formatToYmd } from '../utils/formatters';
 import { ReceiptScannerModal } from './ReceiptScannerModal';
+import { useLanguage } from '../utils/i18n';
 
 export interface EditAttachedFile {
   name: string;
@@ -44,6 +45,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
   onClose,
   onSave
 }) => {
+  const { t } = useLanguage();
   const [date, setDate] = useState(formatToYmd(tx.txDate) || tx.txDate || '');
   const [vendor, setVendor] = useState(tx.vendor || '');
   const [description, setDescription] = useState(tx.description || '');
@@ -135,12 +137,12 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
     if (isSaving) return;
 
     const validationErrors: Record<string, string> = {};
-    if (!date || !date.trim()) validationErrors.date = 'Tanggal wajib diisi';
-    if (!vendor || !vendor.trim()) validationErrors.vendor = 'Vendor wajib diisi';
-    if (!description || !description.trim()) validationErrors.description = 'Deskripsi wajib diisi';
-    if (!category || !category.trim()) validationErrors.category = 'Kategori wajib diisi';
+    if (!date || !date.trim()) validationErrors.date = t.editTxErrDate;
+    if (!vendor || !vendor.trim()) validationErrors.vendor = t.editTxErrVendor;
+    if (!description || !description.trim()) validationErrors.description = t.editTxErrDesc;
+    if (!category || !category.trim()) validationErrors.category = t.editTxErrCategory;
     const amt = parseCurrency(amount);
-    if (!amount || isNaN(amt) || amt <= 0) validationErrors.amount = 'Nominal DPP harus lebih dari 0';
+    if (!amount || isNaN(amt) || amt <= 0) validationErrors.amount = t.editTxErrAmount;
 
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors);
@@ -201,7 +203,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                 <Edit3 className="w-4 h-4 sm:w-5 sm:h-5 text-teal-300" />
               </div>
               <div className="min-w-0">
-                <h3 id="etm-title" className="text-sm font-bold truncate">Edit Transaksi &amp; Lampiran Nota</h3>
+                <h3 id="etm-title" className="text-sm font-bold truncate">{t.editTxTitle}</h3>
                 <p className="text-[11px] text-teal-200/80 font-mono truncate">
                   {tx.voucherNo || tx.txId} · {tx.projectCode} · {tx.status}
                 </p>
@@ -212,7 +214,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
               onClick={onClose}
               disabled={isSaving}
               className="p-1.5 text-slate-300 hover:text-white hover:bg-white/10 rounded-lg transition flex-shrink-0"
-              aria-label="Tutup"
+              aria-label={t.editTxCloseAria}
             >
               <X className="w-5 h-5" />
             </button>
@@ -227,20 +229,20 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                   <Paperclip className="w-4 h-4 text-[#0F9E8E] flex-shrink-0" />
                   <div>
                     <span className="text-xs font-bold text-[#00204A] block">
-                      Lampiran Bukti / Nota Kwitansi
+                      {t.editTxAttachmentTitle}
                     </span>
                     <span className="text-[10px] text-slate-500 block">
-                      Bisa ditambahkan sebelum maupun sesudah persetujuan
+                      {t.editTxAttachmentHint}
                     </span>
                   </div>
                 </div>
                 {hasExistingAttachment ? (
                   <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100/80 px-2 py-0.5 rounded border border-emerald-200">
-                    Nota Terlampir
+                    {t.editTxAttachedBadge}
                   </span>
                 ) : (
                   <span className="text-[10px] font-semibold text-amber-800 bg-amber-100/80 px-2 py-0.5 rounded border border-amber-200">
-                    Belum Ada Nota
+                    {t.editTxNoAttachmentBadge}
                   </span>
                 )}
               </div>
@@ -249,7 +251,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
               {hasExistingAttachment && (
                 <div className="p-2.5 bg-white rounded-lg border border-slate-200 flex items-center justify-between gap-2 text-xs">
                   <div className="min-w-0 flex-1">
-                    <span className="text-[10px] text-slate-400 block">Lampiran Saat Ini:</span>
+                    <span className="text-[10px] text-slate-400 block">{t.editTxCurrentAttachment}</span>
                     <span className="font-mono font-semibold text-slate-700 truncate block">
                       {tx.attachmentIds || tx.attachmentUrls}
                     </span>
@@ -262,7 +264,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                       className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-teal-50 text-teal-800 font-semibold text-[11px] flex items-center gap-1 flex-shrink-0 transition"
                     >
                       <ExternalLink className="w-3 h-3" />
-                      <span>Buka</span>
+                      <span>{t.editTxOpenBtn}</span>
                     </a>
                   )}
                 </div>
@@ -284,7 +286,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                   className="px-3 py-2.5 rounded-xl bg-[#00204A] hover:bg-[#002B7F] text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition shadow-2xs"
                 >
                   <Camera className="w-3.5 h-3.5 text-teal-300 flex-shrink-0" />
-                  <span>Scan Kamera</span>
+                  <span>{t.editTxScanCameraBtn}</span>
                 </button>
 
                 <input
@@ -300,7 +302,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                   className="px-3 py-2.5 rounded-xl bg-[#0F9E8E] hover:bg-[#0C8678] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition shadow-2xs"
                 >
                   <ImageIcon className="w-3.5 h-3.5 text-white flex-shrink-0" />
-                  <span>Upload Nota Galeri</span>
+                  <span>{t.editTxUploadGalleryBtn}</span>
                 </button>
 
                 <input
@@ -317,7 +319,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                   className="px-3 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition shadow-2xs"
                 >
                   <Paperclip className="w-3.5 h-3.5 text-slate-500 flex-shrink-0" />
-                  <span>Pilih File</span>
+                  <span>{t.editTxPickFileBtn}</span>
                 </button>
 
                 <button
@@ -326,7 +328,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                   className="px-3 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition"
                 >
                   <ExternalLink className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
-                  <span>{showDriveLinkInput ? 'Tutup Link' : 'Link Google Drive'}</span>
+                  <span>{showDriveLinkInput ? t.editTxDriveLinkCloseBtn : t.editTxDriveLinkBtn}</span>
                 </button>
               </div>
 
@@ -334,7 +336,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
               {showDriveLinkInput && (
                 <div className="pt-1 space-y-1">
                   <label className="text-[11px] font-semibold text-slate-700 block">
-                    Tautan File Google Drive (Opsional):
+                    {t.editTxDriveLinkLabel}
                   </label>
                   <input
                     type="url"
@@ -350,7 +352,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
               {newFiles.length > 0 && (
                 <div className="space-y-1.5 pt-2 border-t border-teal-200/70">
                   <span className="text-[11px] font-bold text-teal-900 block">
-                    File Baru Siap Diunggah ({newFiles.length}):
+                    {t('editTxNewFilesReady', { count: newFiles.length })}
                   </span>
                   {newFiles.map((f, idx) => (
                     <div
@@ -359,7 +361,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-teal-50 text-teal-700 font-mono flex-shrink-0">
-                          BARU
+                          {t.editTxNewBadge}
                         </span>
                         <span className="font-mono text-xs text-slate-800 truncate">{f.name}</span>
                         <span className="text-[10px] text-slate-400 flex-shrink-0">({f.size})</span>
@@ -371,7 +373,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                             target="_blank"
                             rel="noopener noreferrer"
                             className="p-1.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700"
-                            title="Pratinjau File"
+                            title={t.editTxPreviewTitle}
                           >
                             <Eye className="w-3.5 h-3.5" />
                           </a>
@@ -380,7 +382,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                           type="button"
                           onClick={() => setNewFiles(prev => prev.filter((_, i) => i !== idx))}
                           className="p-1.5 text-slate-400 hover:text-rose-600 rounded hover:bg-rose-50"
-                          title="Hapus file"
+                          title={t.editTxRemoveFileTitle}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -396,7 +398,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
               <div>
                 <label htmlFor="etm-date" className="font-semibold text-slate-700 block mb-1 flex items-center gap-1">
                   <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                  <span>Tanggal Transaksi</span>
+                  <span>{t.editTxDateLabel}</span>
                 </label>
                 <input
                   id="etm-date"
@@ -413,7 +415,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
               <div>
                 <label htmlFor="etm-amount" className="font-semibold text-slate-700 block mb-1 flex items-center gap-1">
                   <DollarSign className="w-3.5 h-3.5 text-slate-400" />
-                  <span>{tx.flow === 'OUT' ? 'Nominal (DPP)' : 'Nominal Kas Masuk'}</span>
+                  <span>{tx.flow === 'OUT' ? t.editTxAmountDppLabel : t.editTxAmountInLabel}</span>
                 </label>
                 <input
                   id="etm-amount"
@@ -426,7 +428,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                     if (errors.amount) setErrors(p => ({ ...p, amount: '' }));
                   }}
                   aria-invalid={!!errors.amount}
-                  placeholder="Contoh: 250000"
+                  placeholder={t.editTxAmountPlaceholder}
                   className={`w-full bg-slate-50 border rounded-lg px-3 py-2 text-slate-800 outline-none focus:border-teal-600 focus:bg-white font-mono font-bold ${errors.amount ? 'border-rose-500' : 'border-slate-300'}`}
                 />
                 {errors.amount && <p role="alert" className="text-rose-600 text-[11px] mt-1">{errors.amount}</p>}
@@ -435,7 +437,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
               <div className="sm:col-span-2">
                 <label htmlFor="etm-vendor" className="font-semibold text-slate-700 block mb-1 flex items-center gap-1">
                   <Building className="w-3.5 h-3.5 text-slate-400" />
-                  <span>Dibayar Kepada / Rekanan / Toko</span>
+                  <span>{t.editTxVendorLabel}</span>
                 </label>
                 <input
                   id="etm-vendor"
@@ -444,7 +446,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                   value={vendor}
                   onChange={e => { setVendor(e.target.value); if (errors.vendor) setErrors(p => ({ ...p, vendor: '' })); }}
                   aria-invalid={!!errors.vendor}
-                  placeholder="Nama vendor / penerima"
+                  placeholder={t.editTxVendorPlaceholder}
                   className={`w-full bg-slate-50 border rounded-lg px-3 py-2 text-slate-800 outline-none focus:border-teal-600 focus:bg-white ${errors.vendor ? 'border-rose-500' : 'border-slate-300'}`}
                 />
                 {errors.vendor && <p role="alert" className="text-rose-600 text-[11px] mt-1">{errors.vendor}</p>}
@@ -453,7 +455,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
               <div className="sm:col-span-2">
                 <label htmlFor="etm-desc" className="font-semibold text-slate-700 block mb-1 flex items-center gap-1">
                   <FileText className="w-3.5 h-3.5 text-slate-400" />
-                  <span>Uraian Keterangan Transaksi</span>
+                  <span>{t.editTxDescLabel}</span>
                 </label>
                 <textarea
                   id="etm-desc"
@@ -470,7 +472,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
               <div>
                 <label className="font-semibold text-slate-700 block mb-1 flex items-center gap-1">
                   <Tag className="w-3.5 h-3.5 text-slate-400" />
-                  <span>Kategori Operasional</span>
+                  <span>{t.editTxCategoryLabel}</span>
                 </label>
                 <select
                   value={category}
@@ -488,13 +490,13 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
               <div>
                 <label className="font-semibold text-slate-700 block mb-1 flex items-center gap-1">
                   <FileText className="w-3.5 h-3.5 text-slate-400" />
-                  <span>Nomor Invoice / Nota</span>
+                  <span>{t.editTxInvNoLabel}</span>
                 </label>
                 <input
                   type="text"
                   value={invNo}
                   onChange={e => setInvNo(e.target.value)}
-                  placeholder="Nomor nota/bon (opsional)"
+                  placeholder={t.editTxInvNoPlaceholder}
                   className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-slate-800 outline-none focus:border-teal-600 focus:bg-white font-mono"
                 />
               </div>
@@ -502,7 +504,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
               <div>
                 <label className="font-semibold text-slate-700 block mb-1 flex items-center gap-1">
                   <User className="w-3.5 h-3.5 text-slate-400" />
-                  <span>Nama PIC / Penanggung Jawab</span>
+                  <span>{t.editTxPicLabel}</span>
                 </label>
                 <input
                   type="text"
@@ -515,7 +517,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
               <div>
                 <label className="font-semibold text-slate-700 block mb-1 flex items-center gap-1">
                   <Building className="w-3.5 h-3.5 text-slate-400" />
-                  <span>Departemen</span>
+                  <span>{t.editTxDeptLabel}</span>
                 </label>
                 <input
                   type="text"
@@ -532,10 +534,10 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-1.5 font-bold text-[#00204A]">
                     <Receipt className="w-4 h-4 text-teal-700" />
-                    <span>Pajak &amp; Biaya Bank (Opsional)</span>
+                    <span>{t.editTxTaxTitle}</span>
                   </div>
                   <span className="text-[10px] font-mono bg-white px-2 py-0.5 rounded border border-slate-200 text-slate-700 font-bold">
-                    DPP: {formatRupiah(currentDpp)}
+                    {t.editTxDppTag} {formatRupiah(currentDpp)}
                   </span>
                 </div>
 
@@ -551,7 +553,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                           onChange={e => setHasPpnFlag(e.target.checked)}
                           className="rounded accent-teal-600 w-4 h-4 cursor-pointer"
                         />
-                        <span>VAT / PPN 11%</span>
+                        <span>{t.editTxVatLabel}</span>
                       </div>
                       {hasPpnFlag && (
                         <span className="font-mono font-bold text-emerald-700 text-xs">
@@ -571,7 +573,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                           onChange={e => setHasWhtFlag(e.target.checked)}
                           className="rounded accent-teal-600 w-4 h-4 cursor-pointer"
                         />
-                        <span>WHT ({whtType})</span>
+                        <span>{t.editTxWhtLabel} ({whtType})</span>
                       </label>
 
                       {hasWhtFlag && (
@@ -590,7 +592,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                     {hasWhtFlag && (
                       <div className="mt-1.5 pt-1.5 border-t border-slate-100 flex items-center justify-between">
                         <span className="text-[10px] text-slate-500">
-                          Potongan {effectiveWhtRate}%:
+                          {t('editTxWhtDeduction', { rate: effectiveWhtRate })}
                         </span>
                         <span className="font-mono font-bold text-rose-700 text-xs">
                           - {formatRupiah(calcWht)}
@@ -610,7 +612,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                       onChange={e => setTanpaNpwp(e.target.checked)}
                       className="rounded accent-amber-600 w-3.5 h-3.5"
                     />
-                    <span className="font-semibold text-[11px]">Tanpa NPWP (2× WHT)</span>
+                    <span className="font-semibold text-[11px]">{t.editTxNoNpwpLabel}</span>
                   </label>
 
                   <input
@@ -618,7 +620,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                     disabled={tanpaNpwp}
                     value={vendorNpwp}
                     onChange={e => setVendorNpwp(e.target.value)}
-                    placeholder="NPWP Vendor (opsional)"
+                    placeholder={t.editTxNpwpPlaceholder}
                     className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-800 outline-none focus:border-teal-600 font-mono text-xs disabled:opacity-50"
                   />
 
@@ -629,7 +631,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                       inputMode="numeric"
                       value={bankCharge}
                       onChange={e => setBankCharge(e.target.value)}
-                      placeholder="Bank Charge (Rp)"
+                      placeholder={t.editTxBankChargePlaceholder}
                       className="w-full text-slate-800 outline-none font-mono text-xs"
                     />
                   </div>
@@ -637,7 +639,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
 
                 {(hasPpnFlag || hasWhtFlag || calcBankCharge > 0) && (
                   <div className="p-2.5 bg-white border border-teal-200 rounded-lg flex items-center justify-between">
-                    <span className="text-xs font-bold text-[#00204A]">Nominal Bersih Voucher (Net):</span>
+                    <span className="text-xs font-bold text-[#00204A]">{t.editTxNetLabel}</span>
                     <span className="text-xs font-bold font-mono text-[#00204A] bg-teal-50 px-2 py-0.5 rounded border border-teal-200">
                       {formatRupiah(netVoucherAmount)}
                     </span>
@@ -654,7 +656,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                 disabled={isSaving}
                 className="px-4 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition"
               >
-                Batal
+                {t.cancel}
               </button>
               <button
                 type="submit"
@@ -664,12 +666,12 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                 {isSaving ? (
                   <>
                     <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                    <span>Menyimpan &amp; Upload...</span>
+                    <span>{t.editTxSavingBtn}</span>
                   </>
                 ) : (
                   <>
                     <Save className="w-3.5 h-3.5" />
-                    <span>Simpan Perubahan</span>
+                    <span>{t.editTxSaveBtn}</span>
                   </>
                 )}
               </button>
