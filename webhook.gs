@@ -1207,7 +1207,7 @@ function handleApplyHeaderFormat(ss, data) {
 
   return {
     success: true,
-    message: 'Standardisasi header dan format kolom berhasil diterapkan dengan menyesuaikan kolom yang sudah ada!',
+    message: 'Header standardization and column formatting applied successfully by adjusting the existing columns!',
     target: target,
     idempotent: true,
     details: details,
@@ -1464,7 +1464,7 @@ function resetAllPasswords(ss) {
     total: resetCount + skipped,
     defaultUserPassword: DEFAULT_USER_PASSWORD,
     defaultSuperAdminPassword: DEFAULT_SUPER_ADMIN_PASSWORD,
-    message: 'Reset password selesai (v3.12.3): ' + resetCount + ' user di-reset ke default (' + superAdminResetCount + ' superadmin → "' + DEFAULT_SUPER_ADMIN_PASSWORD + '", sisanya → "' + DEFAULT_USER_PASSWORD + '"). ' + skipped + ' dilewati. Force ganti password pada login berikutnya, KECUALI role VIEWER (' + viewerSkipped + ' viewer dilewati).'
+    message: 'Password reset complete (v3.12.3): ' + resetCount + ' users reset to default (' + superAdminResetCount + ' superadmin → "' + DEFAULT_SUPER_ADMIN_PASSWORD + '", the rest → "' + DEFAULT_USER_PASSWORD + '"). ' + skipped + ' skipped. Password change will be forced on next login, EXCEPT for the VIEWER role (' + viewerSkipped + ' viewers skipped).'
   };
 }
 
@@ -1806,7 +1806,7 @@ function handleLogin(ss, data) {
 
     return {
       success: true,
-      message: 'Login berhasil.',
+      message: 'Login successful.',
       userProfile: profile,
       mustChangePassword: mustChangePassword,
       token: sessionToken,
@@ -1903,7 +1903,7 @@ function handleChangePassword(ss, data) {
 
     return {
       success: true,
-      message: 'Kata sandi berhasil diperbarui.',
+      message: 'Password updated successfully.',
       email: email,
       sessionsRevoked: sessionsRevoked
     };
@@ -2527,7 +2527,7 @@ function handleUpdateUser(ss, data) {
     success: true,
     email: targetEmail,
     applied: applied,
-    message: 'Profil ' + targetEmail + ' berhasil diperbarui (' + applied.join(', ') + ').'
+    message: 'Profile ' + targetEmail + ' updated successfully (' + applied.join(', ') + ').'
   };
 }
 
@@ -2761,12 +2761,12 @@ function handlePayload(data) {
     }
     var vResult = validateSessionToken(vEmail, tokenStr);
     if (!vResult.valid) {
-      return jsonResponse({ success: true, valid: false, message: 'Sesi tidak valid atau sudah dicabut.' });
+      return jsonResponse({ success: true, valid: false, message: 'Session invalid or revoked.' });
     }
     var ssValidate = getSpreadsheet(data.spreadsheetId);
     var restoredProfile = buildUserProfileFromSheet(ssValidate, vEmail);
     if (!restoredProfile) {
-      return jsonResponse({ success: true, valid: false, message: 'User tidak ditemukan di sheet Users.' });
+      return jsonResponse({ success: true, valid: false, message: 'User not found in the Users sheet.' });
     }
     return jsonResponse({ success: true, valid: true, sessionId: vResult.sessionId, userProfile: restoredProfile });
   }
@@ -2960,7 +2960,7 @@ function handlePayload(data) {
   if (action === 'ping' || action === 'test') {
     return jsonResponse({
       success: true,
-      message: 'Koneksi Webhook Terpusat Aktif & Terhubung!',
+      message: 'Centralized Webhook Connected & Active!',
       spreadsheetTitle: ss.getName(),
       spreadsheetId: ss.getId(),
       sheetName: sheet.getName(),
@@ -3073,7 +3073,7 @@ function handlePayload(data) {
         success: true,
         count: 0,
         transactions: [],
-        message: 'Sheet belum memiliki baris data transaksi'
+        message: 'The sheet does not have any transaction rows yet'
       }, reqIdempotencyKey);
     }
 
@@ -3482,8 +3482,8 @@ function handlePayload(data) {
         updatedRows: updatedRowIndices,
         startRow: rowsToAppend.length > 0 ? (trueLastRow + 1) : null,
         message: rowsToAppend.length > 0
-          ? (rowsToAppend.length + ' baris transaksi berhasil disimpan' + (updatedCount > 0 ? ', ' + updatedCount + ' baris diperbarui secara idempotent (anti-duplikasi)' : ''))
-          : ('Semua ' + updatedCount + ' transaksi sudah ada di Google Sheet (Idempotent: 0 baris ganda dibuat)')
+          ? (rowsToAppend.length + ' transaction rows saved successfully' + (updatedCount > 0 ? ', ' + updatedCount + ' rows updated idempotently (anti-duplicate)' : ''))
+          : ('All ' + updatedCount + ' transactions already exist in the Google Sheet (Idempotent: 0 duplicate rows created)')
       }, reqIdempotencyKey);
     }
 
@@ -3508,7 +3508,7 @@ function handlePayload(data) {
 
       var trueLastRow = findLastDataRow(sheet);
       if (trueLastRow < 2) {
-        return jsonResponse({ success: false, message: 'Tab db belum memiliki baris data' });
+        return jsonResponse({ success: false, message: 'Tab db has no transaction rows' });
       }
 
       var idRangeValues = sheet.getRange(2, txIdColIdx + 1, trueLastRow - 1, 1).getValues();
@@ -3521,7 +3521,7 @@ function handlePayload(data) {
       }
 
       if (matchingRows.length === 0) {
-        return jsonResponse({ success: false, message: 'Transaksi ' + txId + ' tidak ditemukan di sheet' });
+        return jsonResponse({ success: false, message: 'Transaction ' + txId + ' not found in the sheet' });
       }
 
       // v3.10.0: Block self-approval — user tidak boleh approve/reject transaksi sendiri
@@ -3610,7 +3610,7 @@ function handlePayload(data) {
         idempotent: true,
         updatedCount: matchingRows.length,
         updatedRows: matchingRows,
-        message: 'Transaksi ' + txId + ' (' + matchingRows.length + ' baris induk & pajak) berhasil diperbarui'
+        message: 'Transaction ' + txId + ' (' + matchingRows.length + ' parent & tax rows) updated successfully'
       }, reqIdempotencyKey);
     }
 
@@ -3625,7 +3625,7 @@ function handlePayload(data) {
       }
       var lastRowFix = findLastDataRow(sheet);
       if (lastRowFix < 2) {
-        return jsonResponse({ success: true, updatedRows: 0, message: 'Tab db kosong' });
+        return jsonResponse({ success: true, updatedRows: 0, message: 'Tab db is empty' });
       }
       var idValsFix = sheet.getRange(2, txIdColFix + 1, lastRowFix - 1, 1).getValues();
       var voucherValsFix = sheet.getRange(2, voucherColFix + 1, lastRowFix - 1, 1).getValues();
@@ -3652,7 +3652,7 @@ function handlePayload(data) {
       return jsonResponse({
         success: true,
         updatedRows: fixedRowsCount,
-        message: fixedRowsCount + ' nomor voucher berhasil diperbaiki di Google Sheets tab db.'
+        message: fixedRowsCount + ' voucher numbers fixed successfully in Google Sheets tab db.'
       }, reqIdempotencyKey);
     }
 
@@ -3694,7 +3694,7 @@ function handlePayload(data) {
         }
         var bTrueLastRow = findLastDataRow(sheet);
         if (bTrueLastRow < 2) {
-          batchResults.push({ index: bi, txId: bTxId, success: false, message: 'Tab db belum memiliki baris data' });
+          batchResults.push({ index: bi, txId: bTxId, success: false, message: 'Tab db has no transaction rows' });
           batchFail++;
           continue;
         }
@@ -3707,7 +3707,7 @@ function handlePayload(data) {
           }
         }
         if (bMatchingRows.length === 0) {
-          batchResults.push({ index: bi, txId: bTxId, success: false, message: 'Transaksi ' + bTxId + ' tidak ditemukan di sheet' });
+          batchResults.push({ index: bi, txId: bTxId, success: false, message: 'Transaction ' + bTxId + ' not found in the sheet' });
           batchFail++;
           continue;
         }
@@ -3800,7 +3800,7 @@ function handlePayload(data) {
         succeeded: batchOk,
         failed: batchFail,
         results: batchResults,
-        message: batchOk + ' dari ' + batchItems.length + ' transaksi berhasil diperbarui' + (batchFail > 0 ? ' (' + batchFail + ' gagal — detail di results)' : '')
+        message: batchOk + ' of ' + batchItems.length + ' transactions updated successfully' + (batchFail > 0 ? ' (' + batchFail + ' failed — details in results)' : '')
       }, reqIdempotencyKey);
     }
 
@@ -3865,7 +3865,7 @@ function handlePayload(data) {
           idempotent: true,
           alreadyExists: true,
           tabName: newTabName,
-          message: "Tab '" + newTabName + "' sudah tersedia di spreadsheet (Idempotent: tidak dibuat ganda)."
+          message: "Tab '" + newTabName + "' already exists in the spreadsheet (Idempotent: not created twice)."
         }, reqIdempotencyKey);
       }
       ss.insertSheet(newTabName);
@@ -3874,7 +3874,7 @@ function handlePayload(data) {
         idempotent: true,
         alreadyExists: false,
         tabName: newTabName,
-        message: "Tab '" + newTabName + "' berhasil dibuat."
+        message: "Tab '" + newTabName + "' created successfully."
       }, reqIdempotencyKey);
     }
 
@@ -3919,7 +3919,7 @@ function handlePayload(data) {
         succeeded: syncOk,
         failed: syncFail,
         results: syncResults,
-        message: syncOk + ' dari ' + userList.length + ' user berhasil disinkronkan ke tab Users.' + (syncFail > 0 ? ' (' + syncFail + ' gagal — detail di results)' : '')
+        message: syncOk + ' of ' + userList.length + ' users synced successfully to the Users tab.' + (syncFail > 0 ? ' (' + syncFail + ' failed — details in results)' : '')
       }, reqIdempotencyKey);
     }
 
@@ -3960,11 +3960,11 @@ function handlePayload(data) {
           idempotent: true,
           deletedCount: softDeletedCount,
           softDeletedCount: softDeletedCount,
-          message: softDeletedCount + ' baris transaksi berhasil ditandai DELETED (soft delete aman & idempotent)'
+          message: softDeletedCount + ' transaction rows successfully marked DELETED (safe & idempotent soft delete)'
         }, reqIdempotencyKey);
       }
 
-      return jsonResponse({ success: true, idempotent: true, deletedCount: 0, softDeletedCount: 0, message: 'Tidak ada baris yang dihapus' }, reqIdempotencyKey);
+      return jsonResponse({ success: true, idempotent: true, deletedCount: 0, softDeletedCount: 0, message: 'No rows were deleted' }, reqIdempotencyKey);
     }
 
     // 8. INIT CASH ON HAND SHEET (IDEMPOTENT: TIDAK DUPLIKASI SAMPEL JIKA SUDAH ADA)
@@ -3983,13 +3983,13 @@ function handlePayload(data) {
         return jsonResponse({
           success: true,
           idempotent: true,
-          message: "Tab '" + cohSheetName + "' berhasil dibuat lengkap dengan 10 header resmi."
+          message: "Tab '" + cohSheetName + "' created successfully with the 10 official headers."
         }, reqIdempotencyKey);
       }
       return jsonResponse({
         success: true,
         idempotent: true,
-        message: "Tab '" + cohSheetName + "' sudah tersedia di spreadsheet (Idempotent: tidak ada perubahan ganda)."
+        message: "Tab '" + cohSheetName + "' already exists in the spreadsheet (Idempotent: no duplicate changes)."
       }, reqIdempotencyKey);
     }
 
@@ -4005,12 +4005,12 @@ function handlePayload(data) {
         }
       }
       if (!cohSheet) {
-        return jsonResponse({ success: true, count: 0, entries: [], message: "Tab '" + cohSheetName + "' belum ditemukan." }, reqIdempotencyKey);
+        return jsonResponse({ success: true, count: 0, entries: [], message: "Tab '" + cohSheetName + "' not found yet." }, reqIdempotencyKey);
       }
 
       var trueLastRow = findLastDataRow(cohSheet);
       if (trueLastRow < 2) {
-        return jsonResponse({ success: true, count: 0, entries: [], message: 'Sheet CashOnHand belum memiliki data baris.' }, reqIdempotencyKey);
+        return jsonResponse({ success: true, count: 0, entries: [], message: 'The CashOnHand sheet does not have any data rows yet.' }, reqIdempotencyKey);
       }
 
       var headerRow = cohSheet.getRange(1, 1, 1, Math.max(1, cohSheet.getLastColumn())).getValues()[0];
@@ -4116,7 +4116,7 @@ function handlePayload(data) {
           idempotent: true,
           updated: true,
           row: existingOrderRow,
-          message: 'Data Cash on Hand dengan nomor order ' + orderNo + ' sudah ada & berhasil diperbarui secara idempotent.'
+          message: 'Cash on Hand data with order number ' + orderNo + ' already exists & was updated idempotently.'
         }, reqIdempotencyKey);
       } else {
         cohSheet.appendRow(rowValues);
@@ -4124,7 +4124,7 @@ function handlePayload(data) {
           success: true,
           idempotent: true,
           inserted: true,
-          message: 'Distribusi kas departemen berhasil ditambahkan ke sheet ' + cohSheetName
+          message: 'Department cash distribution successfully added to sheet ' + cohSheetName
         }, reqIdempotencyKey);
       }
     }

@@ -130,17 +130,57 @@ export function reloadWithCacheBypass(versionTag?: string): void {
 }
 
 /**
- * One-click nuclear cache purge and reload for users experiencing connection
- * or stale-bundle issues. Clears localStorage, sessionStorage, CacheStorage,
- * and unregisters any legacy Service Workers before reloading the page.
+ * v3.16.1 — Reset Cache runs in WHITELIST mode: only the rebuildable cache
+ * keys listed below are removed. Every other localStorage key survives by
+ * default, so future keys can never be wiped accidentally.
+ *
+ * Keys INTENTIONALLY PRESERVED (never listed above, never removed):
+ *  - gate_petty_cash_transactions_v40_clean  → pending_sync offline transactions
+ *  - gate_petty_cash_settings_v40            → app settings
+ *  - gate_user_passwords_v1 / gate_managed_users_v1 / gate_pwd_hashed_v1
+ *  - gate_session_v314 / gate_active_user_v1 → logged-in session & profile
+ *  - gate_shared_drive_token_v1 / gate_shared_drive_connected_v1 /
+ *    gate_shared_drive_meta_v1 / gate_google_user_meta_v1 → Drive connection
+ *  - gate_petty_cash_lang                    → language preference
+ *  - gate_remembered_email / gate_remember_me
+ *  - gate_firestore_quota_cooldown_v1
+ *  - gate_dismissed_version, GTK_PUBLIC_APP_URL
+ *
+ * (The only deliberate overrides are the two webhook keys below, which are
+ * RESET to canonical — that is the original purpose of this reset.)
+ */
+export const CACHE_KEYS_TO_CLEAR: string[] = [
+  'gate_all_sheets_cache_v1', // full sheet data cache (re-fetched from Sheets)
+  'gate_sheet_sync_meta_v1', // sheet sync metadata / timestamps
+  'gate_auto_sync_metadata_v1', // auto-sync stats
+  'gate_last_all_sheets_sync_v1', // last full-sync display summary
+  'gate_dept_cash_on_hand_v1', // dept cash-on-hand cache (re-fetched live)
+  'gate_projects_metadata_v1', // projects metadata cache (re-fetched live)
+  'gate_user_session_v1' // orphaned legacy key (no longer written anywhere)
+];
+
+/**
+ * One-click cache reset for users experiencing connection issues.
+ * v3.16.1: surgical whitelist purge (was: nuclear localStorage.clear()).
+ * Business data, session, Drive connection and preferences all survive.
  */
 export function resetAllLocalCacheAndReload(): void {
   const asyncTasks: Promise<unknown>[] = [];
 
   try {
     if (typeof localStorage !== 'undefined') {
-      localStorage.clear();
+      // Reset any custom webhook override back to canonical (original intent)
+      localStorage.setItem(WEBHOOK_STORAGE_KEY, CANONICAL_WEBHOOK_URL);
       localStorage.setItem(AUTHKEY_STORAGE_KEY, CANONICAL_WEBHOOK_SECRET);
+
+      // Whitelist purge: only rebuildable cache keys are removed.
+      CACHE_KEYS_TO_CLEAR.forEach((key) => {
+        try {
+          localStorage.removeItem(key);
+        } catch {
+          /* per-key guard: one bad key never aborts the reset */
+        }
+      });
     }
   } catch {}
 
@@ -213,4 +253,3 @@ export function getResolvedWebhookEndpoint(): ResolvedWebhookEndpoint {
     isCanonical: effectiveUrl === CANONICAL_WEBHOOK_URL
   };
 }
-

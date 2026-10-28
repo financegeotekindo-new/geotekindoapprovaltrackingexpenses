@@ -9,6 +9,7 @@ import { storeLocalSession } from '../services/sessionService';
 import { getWebhookUrl, saveWebhookUrl, saveWebhookAuthKey } from '../services/autoSyncService';
 import { subscribeToSharedWorkspace, fetchSharedWorkspaceFromCloud } from '../services/firestoreService';
 import { resetAllLocalCacheAndReload, sanitizeWebhookUrl } from '../config/webhookConfig';
+import ResetCacheConfirmModal from './ResetCacheConfirmModal';
 // v3.16.0 Phase 2 — ADMIN-only Google Drive connection (optional OAuth layer).
 import { signInWithGooglePopup, getSharedDriveSession, saveSharedDriveSession, clearSharedDriveSession } from '../services/auth';
 import { verifyGoogleEmailIsAdmin } from '../services/webhookReadService';
@@ -80,6 +81,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, webhookUrl
   const [showRequestAccess, setShowRequestAccess] = useState(false);
   const [requestNote, setRequestNote] = useState('');
   const [requestSent, setRequestSent] = useState(false);
+  // v3.16.1 — Reset Cache now requires explicit confirmation before the
+  // (whitelist-mode) cache reset runs.
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [resettingCache, setResettingCache] = useState(false);
 
   // [GATE default-reset] Full-screen modal paksa ganti sandi.
   // Muncul setelah login berhasil jika server mengirim mustChangePassword=true.
@@ -258,6 +263,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, webhookUrl
     }
   };
 
+  // v3.16.1 P2 — confirm first; run the whitelist reset only on consent.
+  const handleResetCacheConfirmed = () => {
+    setResettingCache(true);
+    // Give the modal one frame to paint its busy state before the reload.
+    window.setTimeout(() => resetAllLocalCacheAndReload(), 60);
+  };
+
   return (
     <div className="min-h-screen w-full bg-gradient-to-b from-[#000d20] via-[#001738] to-[#01224f] text-slate-100 flex flex-col justify-between items-center p-3 sm:p-6 relative font-sans overflow-x-hidden selection:bg-emerald-500 selection:text-white">
       {/* Luxury Ambient Lighting & Grid */}
@@ -350,8 +362,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, webhookUrl
               <div className="pt-1 border-t border-rose-200/60 flex items-center justify-end">
                 <button
                   type="button"
-                  onClick={() => resetAllLocalCacheAndReload()}
-                  title={t.verFreshResetCacheTitle}
+                  onClick={() => setConfirmResetOpen(true)}
                   className="inline-flex items-center gap-1.5 px-2 py-1 text-[11px] font-semibold text-rose-800 bg-rose-200/80 hover:bg-rose-200 rounded-md transition shadow-2xs"
                 >
                   <RefreshCw className="w-3 h-3" />
@@ -452,9 +463,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, webhookUrl
                 </button>
                 <button
                   type="button"
-                  onClick={() => resetAllLocalCacheAndReload()}
+                  onClick={() => setConfirmResetOpen(true)}
                   className="text-[11px] text-slate-400 hover:text-slate-600 flex items-center gap-1 transition"
-                  title={t.verFreshResetCacheTitle}
+                  title={t.verFreshResetCacheBtn}
                 >
                   <RefreshCw className="w-3 h-3 text-slate-400" />
                   <span>{t.verFreshResetCacheBtn}</span>
@@ -679,6 +690,16 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, webhookUrl
           </div>
         </div>
       )}
+
+      {/* v3.16.1 P2 — Reset Cache confirmation dialog (whitelist reset:
+          transactions & login state survive, only rebuildable caches go). */}
+      <ResetCacheConfirmModal
+        open={confirmResetOpen}
+        busy={resettingCache}
+        t={t}
+        onConfirm={handleResetCacheConfirmed}
+        onCancel={() => setConfirmResetOpen(false)}
+      />
     </div>
   );
 };

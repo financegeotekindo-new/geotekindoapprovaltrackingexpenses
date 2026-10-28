@@ -1,6 +1,17 @@
 # Changelog
 All notable changes to this project will be documented in this file.
 
+## [v3.16.1] - 2026-10-28
+### Perbaikan Reset Cache (mode whitelist) + pesan backend webhook.gs dalam bahasa Inggris + dialog konfirmasi Reset Cache
+- **P0-1 — Reset Cache tidak lagi menghapus semua localStorage (`src/config/webhookConfig.ts`)**:
+  - `localStorage.clear()` dihapus dan diganti mode WHITELIST: konstanta `CACHE_KEYS_TO_CLEAR` hanya memuat key cache yang bisa dibangun ulang (`gate_all_sheets_cache_v1`, `gate_sheet_sync_meta_v1`, `gate_auto_sync_metadata_v1`, `gate_last_all_sheets_sync_v1`, `gate_dept_cash_on_hand_v1`, `gate_projects_metadata_v1`, plus key legacy yatim `gate_user_session_v1`), dihapus satu per satu via `removeItem`.
+  - Key bisnis TIDAK pernah disentuh: transaksi offline `pending_sync` (`gate_petty_cash_transactions_v40_clean`), settings (`gate_petty_cash_settings_v40`), kata sandi & pengguna terkelola (`gate_user_passwords_v1`, `gate_managed_users_v1`, `gate_pwd_hashed_v1`), sesi & profil (`gate_session_v314`, `gate_active_user_v1`), koneksi Google Drive (`gate_shared_drive_token_v1`, `gate_shared_drive_connected_v1`, `gate_shared_drive_meta_v1`, `gate_google_user_meta_v1`), bahasa (`gate_petty_cash_lang`), remember-me (`gate_remembered_email`, `gate_remember_me`), `gate_firestore_quota_cooldown_v1`, `gate_dismissed_version`, `GTK_PUBLIC_APP_URL`. Key webhook/authKey tetap di-reset ke canonical (tujuan asli tombol ini).
+  - Bagian lain dipertahankan: `sessionStorage.clear()`, penghapusan Cache API, unregister Service Worker (baru, agar cache lama tidak hidup kembali); reload akhir kini lewat `reloadWithCacheBypass()` (param `?_v=<timestamp>` + `location.replace`, guard sessionStorage anti-loop, `_v` dibersihkan `index.html` setelah load).
+- **P0-2 — Versi v3.16.0 → v3.16.1** (`src/config/version.ts`) agar auto-reload versi (FIX-4) terpicu untuk perangkat yang masih memegang bundle lama; `version.json` ikut ter-regenerasi saat build.
+- **P2 — dialog konfirmasi Reset Cache**: semua tombol Reset Cache (dua di `LoginPage.tsx`, satu di `VersionFreshnessPanel.tsx`) kini membuka dialog konfirmasi i18n (`ResetCacheConfirmModal.tsx` baru) yang menjelaskan bahwa hanya cache yang dihapus — transaksi & status login tidak terpengaruh — sebelum reset dijalankan. Key baru tiga bahasa: `verFreshResetCacheBtn`, `verFreshResettingCache`, `verFreshResetCacheTitle`, `resetCacheConfirmText`, `resetCacheConfirmBtn`; key `verFresh*` yang sudah ada tidak diubah.
+- **Permintaan pengguna — pesan backend dalam bahasa Inggris (`webhook.gs`)**: seluruh 30 string `message:` diterjemahkan dari bahasa Indonesia ke bahasa Inggris (mis. `Login successful.`, `Password updated successfully.`, `Session invalid or revoked.`, `Centralized Webhook Connected & Active!`). HANYA string literal yang berubah — tidak ada perubahan logika, nama key, struktur respons, atau kontrak API; ke-31 aksi, authKey/session/RBAC/idempotency/LockService tidak disentuh. Audit grep frontend: tidak ada perbandingan `message === '...'` terhadap string backend, jadi tidak ada kopling yang perlu diperbarui.
+- **Batasan yang dijaga**: canonical URL & `assertCanonicalWebhookUrl` tidak disentuh; `index.html` tidak diubah (logika pembersihan `_v` TJ tetap); tanpa dependensi baru.
+
 ## [v3.16.0] - 2026-10-28
 ### Phase 2 Login ADMIN via popup GIS + 4 aksi webhook baru + cakupan i18n penuh (20 file UI, +453 key) + 5 perbaikan UX
 - **Phase 2 — koneksi Google Drive khusus ADMIN via popup GIS (`LoginPage.tsx`, `App.tsx`, `auth.ts`, `webhookReadService.ts`)**:

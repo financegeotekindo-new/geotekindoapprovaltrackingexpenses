@@ -26,6 +26,10 @@
  * over (auto-reload once, sessionStorage-guarded) — this panel never reloads
  * anything itself. The button also refreshes the sync-time / pending display.
  *
+ * v3.16.1 — Reset Cache (whitelist mode) with confirmation dialog: the button
+ * stays in the header row (TJ layout preserved); clicking it opens the shared
+ * ResetCacheConfirmModal instead of resetting immediately.
+ *
  * Zero data-path changes: dataReconciler, sync services and App.tsx state
  * management are not touched. Pure helpers are exported and unit-tested in
  * scripts/verify-dana-masuk-fix.ts section [11].
@@ -38,6 +42,7 @@ import { resetAllLocalCacheAndReload } from '../config/webhookConfig';
 import { compareVersions, FORCE_VERSION_CHECK_EVENT } from './VersionCheckBanner';
 import { getPendingSyncTransactions } from '../services/transactionService';
 import { useLanguage, TranslationFunction } from '../utils/i18n';
+import ResetCacheConfirmModal from './ResetCacheConfirmModal';
 
 /** localStorage key where unifiedSheetSyncService ALREADY persists the last
  * full-sync summary ({ timestamp, ... }) — read-only here. */
@@ -154,6 +159,8 @@ export default function VersionFreshnessPanel() {
   const [checking, setChecking] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [status, setStatus] = useState<{ tone: 'ok' | 'info' | 'err'; text: string } | null>(null);
+  // v3.16.1 — Reset Cache (whitelist mode) with confirmation dialog.
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
 
   const refreshSyncDisplay = useCallback(() => {
     setSyncTs(readLastSyncTs());
@@ -202,6 +209,13 @@ export default function VersionFreshnessPanel() {
 
   const source = describeDataSource({ syncTs, pendingCount }, t);
 
+  // v3.16.1 — confirm first; run the whitelist reset only on explicit consent.
+  const handleResetCacheConfirmed = useCallback(() => {
+    setResetting(true);
+    // Give the modal one frame to paint its busy state before the reload.
+    window.setTimeout(() => resetAllLocalCacheAndReload(), 60);
+  }, []);
+
   return (
     <div className="bg-white rounded-xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -228,10 +242,7 @@ export default function VersionFreshnessPanel() {
           </button>
           <button
             type="button"
-            onClick={() => {
-              setResetting(true);
-              resetAllLocalCacheAndReload();
-            }}
+            onClick={() => setConfirmResetOpen(true)}
             disabled={resetting}
             title={t.verFreshResetCacheTitle}
             className="px-3.5 py-2 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 disabled:opacity-60 text-rose-700 text-xs font-semibold flex items-center gap-1.5 transition"
@@ -281,6 +292,16 @@ export default function VersionFreshnessPanel() {
       <p className="text-[10px] text-slate-400">
         {t.verFreshFooterHint}
       </p>
+
+      {/* v3.16.1 — Reset Cache (whitelist mode): clears only rebuildable
+          caches; transactions, session and Drive connection survive. */}
+      <ResetCacheConfirmModal
+        open={confirmResetOpen}
+        busy={resetting}
+        t={t}
+        onConfirm={handleResetCacheConfirmed}
+        onCancel={() => setConfirmResetOpen(false)}
+      />
     </div>
   );
 }
