@@ -30,6 +30,14 @@
         localStorage.removeItem('gate_shared_drive_webhook_v1');
         localStorage.setItem('gate_shared_drive_authkey_v1', 'gate-geotekindo-2026-!');
       } catch (e) {}
+      // Strip temporary _v cache-busting query parameter from address bar after fresh load
+      try {
+        if (window.location && window.location.search && window.location.search.indexOf('_v=') !== -1 && window.history && window.history.replaceState) {
+          var cleanUrl = new URL(window.location.href);
+          cleanUrl.searchParams.delete('_v');
+          window.history.replaceState(null, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+        }
+      } catch (e) {}
     </script>
     <link rel="icon" type="image/png" href="/logogate.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />

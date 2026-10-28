@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw, Sparkles, X } from 'lucide-react';
 import { VERSION } from '../config/version';
+import { reloadWithCacheBypass } from '../config/webhookConfig';
 import { useLanguage } from '../utils/i18n';
 
 /**
@@ -153,7 +154,7 @@ export const VersionCheckBanner: React.FC = () => {
         // prevents a reload loop if a hostile proxy keeps serving the old
         // bundle. In that case fall through to the manual banner.
         if (setAutoReloadGuard(remote)) {
-          window.location.reload();
+          reloadWithCacheBypass(remote);
           return;
         }
       }
@@ -207,7 +208,7 @@ export const VersionCheckBanner: React.FC = () => {
       </span>
       <button
         type="button"
-        onClick={() => window.location.reload()}
+        onClick={() => reloadWithCacheBypass(newVersion)}
         className="flex shrink-0 items-center gap-1 rounded-lg bg-teal-500 px-2.5 py-1 text-[11px] font-bold text-[#00204A] transition hover:bg-teal-400"
         title={t.verBannerRefreshTitle}
       >

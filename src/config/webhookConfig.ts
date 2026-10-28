@@ -103,35 +103,83 @@ export function purgeStaleWebhookCache(): { purged: boolean; reason?: string } {
 }
 
 /**
- * One-click nuclear cache purge and reload for users experiencing connection issues
+ * Perform a hard reload that bypasses aggressive mobile/ISP/CDN HTML caches
+ * by attaching a fresh `_v` query parameter before falling back to reload().
+ */
+export function reloadWithCacheBypass(versionTag?: string): void {
+  try {
+    if (typeof window !== 'undefined' && window.location) {
+      const href = String(window.location.href || '');
+      if (href.startsWith('http://') || href.startsWith('https://')) {
+        const u = new URL(href);
+        u.searchParams.set('_v', (versionTag ? `${versionTag}-` : '') + String(Date.now()));
+        if (typeof window.location.replace === 'function') {
+          window.location.replace(u.toString());
+          return;
+        }
+      }
+      if (typeof window.location.reload === 'function') {
+        window.location.reload();
+      }
+    }
+  } catch {
+    try {
+      window.location.reload();
+    } catch {}
+  }
+}
+
+/**
+ * One-click nuclear cache purge and reload for users experiencing connection
+ * or stale-bundle issues. Clears localStorage, sessionStorage, CacheStorage,
+ * and unregisters any legacy Service Workers before reloading the page.
  */
 export function resetAllLocalCacheAndReload(): void {
+  const asyncTasks: Promise<unknown>[] = [];
+
   try {
     if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(WEBHOOK_STORAGE_KEY, CANONICAL_WEBHOOK_URL);
+      localStorage.clear();
       localStorage.setItem(AUTHKEY_STORAGE_KEY, CANONICAL_WEBHOOK_SECRET);
-      // Remove any stale sync or session caches
-      localStorage.removeItem('gate_active_user_v1');
-      localStorage.removeItem('gate_user_session_v1');
-      localStorage.removeItem('gate_all_sheets_cache_v1');
-      localStorage.removeItem('gate_sheet_sync_meta_v1');
-      localStorage.removeItem('gate_auto_sync_metadata_v1');
-      // Purge dead OAuth tokens to prevent 401s from Google Sheets API
-      localStorage.removeItem('gate_shared_drive_token_v1');
-      localStorage.removeItem('gate_shared_drive_connected_v1');
-      localStorage.removeItem('gate_google_user_meta_v1');
-      localStorage.removeItem('gate_shared_drive_meta_v1');
-      sessionStorage.clear();
-    }
-    if (typeof caches !== 'undefined') {
-      caches.keys().then((names) => {
-        names.forEach((name) => caches.delete(name));
-      }).catch(() => {});
     }
   } catch {}
 
-  // Force hard reload with cache bypass
-  window.location.reload();
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.clear();
+    }
+  } catch {}
+
+  try {
+    if (typeof caches !== 'undefined' && typeof caches.keys === 'function') {
+      asyncTasks.push(
+        caches
+          .keys()
+          .then((names) => Promise.all(names.map((name) => caches.delete(name))))
+          .catch(() => {})
+      );
+    }
+  } catch {}
+
+  try {
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && navigator.serviceWorker) {
+      asyncTasks.push(
+        navigator.serviceWorker
+          .getRegistrations()
+          .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+          .catch(() => {})
+      );
+    }
+  } catch {}
+
+  if (asyncTasks.length > 0) {
+    const timeout = new Promise<void>((resolve) => setTimeout(resolve, 350));
+    void Promise.race([Promise.allSettled(asyncTasks), timeout]).finally(() => {
+      reloadWithCacheBypass();
+    });
+  } else {
+    reloadWithCacheBypass();
+  }
 }
 
 /**

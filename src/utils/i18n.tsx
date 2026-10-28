@@ -470,6 +470,9 @@ export interface Translations {
   verFreshNewVersionDetected: string;
   verFreshUpToDate: string;
   verFreshFooterHint: string;
+  verFreshResetCacheBtn: string;
+  verFreshResettingCache: string;
+  verFreshResetCacheTitle: string;
   // v3.16.0 i18n — InstructionModal (P1). Long instructional sentences with
   // inline <strong>/<em> emphasis are split into segment keys (Pre/F*/Sep/
   // Mid/Post/End) so every visible string routes through t.* while the
@@ -1285,7 +1288,10 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     verFreshCheckFailed: 'Gagal membaca versi terbaru — periksa koneksi, lalu coba lagi.',
     verFreshNewVersionDetected: 'Versi baru {version} terdeteksi — pembaruan diproses otomatis.',
     verFreshUpToDate: 'Versi Anda terbaru ({version}).',
-    verFreshFooterHint: 'Jika versi di sini berbeda dari rilis terbaru, klik Periksa Sekarang — pembaruan diproses otomatis.',
+    verFreshFooterHint: 'Jika versi di sini berbeda dari rilis terbaru, klik Periksa Sekarang atau Reset Cache Lokal & Muat Ulang.',
+    verFreshResetCacheBtn: 'Reset Cache Lokal & Muat Ulang',
+    verFreshResettingCache: 'Mereset Cache...',
+    verFreshResetCacheTitle: 'Bersihkan localStorage, sessionStorage, dan CacheStorage lalu muat ulang halaman',
     // v3.16.0 — InstructionModal
     instrEyebrow: 'PANDUAN OPERASIONAL CEPAT',
     instrTitle: 'Instruksi Penggunaan Sistem GATE',
@@ -2097,7 +2103,10 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     verFreshCheckFailed: 'Failed to read the latest version — check your connection, then try again.',
     verFreshNewVersionDetected: 'New version {version} detected — update is processed automatically.',
     verFreshUpToDate: 'You are on the latest version ({version}).',
-    verFreshFooterHint: 'If the version here differs from the latest release, click Check Now — the update is processed automatically.',
+    verFreshFooterHint: 'If the version here differs from the latest release, click Check Now or Reset Local Cache & Reload.',
+    verFreshResetCacheBtn: 'Reset Local Cache & Reload',
+    verFreshResettingCache: 'Resetting Cache...',
+    verFreshResetCacheTitle: 'Clear localStorage, sessionStorage, and CacheStorage then reload the page',
     // v3.16.0 — InstructionModal
     instrEyebrow: 'QUICK OPERATIONAL GUIDE',
     instrTitle: 'GATE System Usage Instructions',
@@ -2909,7 +2918,10 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     verFreshCheckFailed: '读取最新版本失败——请检查网络连接后重试。',
     verFreshNewVersionDetected: '检测到新版本 {version}——更新将自动处理。',
     verFreshUpToDate: '您已是最新版本（{version}）。',
-    verFreshFooterHint: '若此处版本与最新发布不同，请点击"立即检查"——更新将自动处理。',
+    verFreshFooterHint: '若此处版本与最新发布不同，请点击“立即检查”或“重置本地缓存并重新加载”。',
+    verFreshResetCacheBtn: '重置本地缓存并重新加载',
+    verFreshResettingCache: '正在重置缓存...',
+    verFreshResetCacheTitle: '清除 localStorage、sessionStorage 与 CacheStorage 并重新加载页面',
     // v3.16.0 — InstructionModal
     instrEyebrow: '快速操作指南',
     instrTitle: 'GATE 系统使用说明',

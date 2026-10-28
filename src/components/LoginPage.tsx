@@ -351,10 +351,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, webhookUrl
                 <button
                   type="button"
                   onClick={() => resetAllLocalCacheAndReload()}
+                  title={t.verFreshResetCacheTitle}
                   className="inline-flex items-center gap-1.5 px-2 py-1 text-[11px] font-semibold text-rose-800 bg-rose-200/80 hover:bg-rose-200 rounded-md transition shadow-2xs"
                 >
                   <RefreshCw className="w-3 h-3" />
-                  <span>Reset Cache</span>
+                  <span>{t.verFreshResetCacheBtn}</span>
                 </button>
               </div>
             </div>
@@ -453,10 +454,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, webhookUrl
                   type="button"
                   onClick={() => resetAllLocalCacheAndReload()}
                   className="text-[11px] text-slate-400 hover:text-slate-600 flex items-center gap-1 transition"
-                  title="Reset cache"
+                  title={t.verFreshResetCacheTitle}
                 >
                   <RefreshCw className="w-3 h-3 text-slate-400" />
-                  <span>Reset Cache</span>
+                  <span>{t.verFreshResetCacheBtn}</span>
                 </button>
               </>
             ) : (
