@@ -1,6 +1,13 @@
 # Changelog
 All notable changes to this project will be documented in this file.
 
+## [v3.16.2] - 2026-10-29
+### Tombol hard-refresh kecil di halaman Login + teks versi kecil di footer Login
+- **Tombol refresh kecil di sudut halaman Login (`src/components/LoginPage.tsx`)**: tombol bulat kecil (`w-8 h-8`, ikon `RotateCcw` dua panah dari lucide — ikon yang sama dengan panel versi, tanpa dependensi baru) di pojok kanan-bawah (`fixed bottom-3 right-3 z-30`; pojok kanan-atas sudah terisi bar logo + language switcher). Ukuran kecil yang sama di desktop & mobile. Klik TIDAK langsung menghapus apa pun — membuka dialog konfirmasi Reset Cache whitelist dari v3.16.1 (`setConfirmResetOpen(true)`), sehingga transaksi offline & login tetap aman. `title`/`aria-label` memakai key i18n yang sudah ada `verFreshResetCacheBtn` — **tidak ada key i18n baru**.
+- **Teks versi kecil di footer Login**: baris baru `{VERSION}` (`text-[10px]`, warna redup, font mono) di bawah "Internal Project Finance App"; `VERSION` diimpor dari `../config/version`.
+- **Versi**: `src/config/version.ts` v3.16.1 → v3.16.2 agar auto-reload versi (FIX-4) terpicu untuk perangkat yang masih memegang bundle lama; `version.json` ikut ter-regenerasi saat build.
+- **Batasan yang dijaga**: hanya 4 file berubah (`LoginPage.tsx`, `version.ts`, `CHANGELOG.md`, `version.json` hasil build); `webhook.gs`, canonical URL, logika auth, komponen lain, dan kontrak API tidak disentuh; tanpa dependensi baru; tanpa key i18n baru.
+
 ## [v3.16.1] - 2026-10-28
 ### Perbaikan Reset Cache (mode whitelist) + pesan backend webhook.gs dalam bahasa Inggris + dialog konfirmasi Reset Cache
 - **P0-1 — Reset Cache tidak lagi menghapus semua localStorage (`src/config/webhookConfig.ts`)**:

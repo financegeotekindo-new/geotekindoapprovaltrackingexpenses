@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Eye, EyeOff, AlertCircle, Mail, ShieldCheck, Lock, ChevronRight, KeyRound, CheckCircle2, RefreshCw } from 'lucide-react';
+import { Eye, EyeOff, AlertCircle, Mail, ShieldCheck, Lock, ChevronRight, KeyRound, CheckCircle2, RefreshCw, RotateCcw } from 'lucide-react';
 import { UserProfile } from '../types';
 import { useLanguage, LanguageSwitcher, googleAuthErrorText, adminVerifyErrorText } from '../utils/i18n';
 import { GateLogoIcon, GeotekindoPolosLogo, GeoharbourPolosLogo } from './BrandLogos';
@@ -9,6 +9,7 @@ import { storeLocalSession } from '../services/sessionService';
 import { getWebhookUrl, saveWebhookUrl, saveWebhookAuthKey } from '../services/autoSyncService';
 import { subscribeToSharedWorkspace, fetchSharedWorkspaceFromCloud } from '../services/firestoreService';
 import { resetAllLocalCacheAndReload, sanitizeWebhookUrl } from '../config/webhookConfig';
+import { VERSION } from '../config/version';
 import ResetCacheConfirmModal from './ResetCacheConfirmModal';
 // v3.16.0 Phase 2 — ADMIN-only Google Drive connection (optional OAuth layer).
 import { signInWithGooglePopup, getSharedDriveSession, saveSharedDriveSession, clearSharedDriveSession } from '../services/auth';
@@ -276,6 +277,21 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, webhookUrl
       <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_0%,rgba(16,185,129,0.18)_0%,rgba(6,182,212,0.08)_40%,transparent_75%)] pointer-events-none" />
       <div className="absolute inset-0 bg-[radial-gradient(circle_at_100%_100%,rgba(14,165,233,0.12)_0%,transparent_60%)] pointer-events-none" />
       <div className="absolute inset-0 bg-[linear-gradient(to_right,#ffffff08_1px,transparent_1px),linear-gradient(to_bottom,#ffffff08_1px,transparent_1px)] bg-[size:40px_40px] pointer-events-none" />
+
+      {/* v3.16.2 — Small corner hard-refresh button. Opens the v3.16.1 whitelist
+          Reset Cache confirmation dialog (no direct wipe). Placed bottom-right on
+          purpose: the top-right corner is occupied by the logo bar + language
+          switcher. z-30 = above page content (z-10/z-20), below all modals
+          (z-[100]+). Same small size on desktop & mobile. */}
+      <button
+        type="button"
+        onClick={() => setConfirmResetOpen(true)}
+        title={t.verFreshResetCacheBtn}
+        aria-label={t.verFreshResetCacheBtn}
+        className="fixed bottom-3 right-3 z-30 w-8 h-8 rounded-full bg-white/10 border border-white/20 text-slate-300 hover:text-emerald-300 hover:border-emerald-400/50 hover:bg-white/15 backdrop-blur-sm shadow-lg flex items-center justify-center transition"
+      >
+        <RotateCcw className="w-3.5 h-3.5" />
+      </button>
 
       {/* TOP BAR: LOGO GEOPOLOS (TOP-LEFT), STATUS WEBSITE (CENTER), & LOGO GEOHARBOURPOLOS (TOP-RIGHT) */}
       <header className="w-full max-w-7xl relative z-20 grid grid-cols-1 sm:grid-cols-3 items-center gap-3 pt-2 pb-4 sm:py-4 px-2">
@@ -591,6 +607,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, webhookUrl
         </p>
         <p className="text-[10px] text-slate-400/80">
           Internal Project Finance App
+        </p>
+        {/* v3.16.2 — Small version text at the bottom of the login page. */}
+        <p className="text-[10px] font-mono tracking-wide text-slate-500/80">
+          {VERSION}
         </p>
       </footer>
 
