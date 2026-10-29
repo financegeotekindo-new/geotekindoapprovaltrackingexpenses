@@ -1,6 +1,14 @@
 # Changelog
 All notable changes to this project will be documented in this file.
 
+## [v3.16.3] - 2026-10-29
+### Pemeriksaan versi (FIX-4) kini juga aktif di halaman Login — tab lama yang parkir di login otomatis memperbarui diri
+- **Cabang login kini memasang `VersionCheckBanner` (`src/App.tsx`)**: return cabang belum-login (sebelumnya hanya `<LoginPage/>`) kini merender `<><LoginPage/><VersionCheckBanner/></>`. Efeknya: tab lama (desktop maupun mobile) yang berhenti di halaman login setelah deploy baru akan mendeteksi versi baru via `fetch('/version.json', { cache: 'no-store' })` saat buka/fokus, lalu auto-reload SEKALI (guard sessionStorage anti-loop, mekanisme FIX-4 yang sama dengan view terotentikasi); jika guard tidak bisa persist, banner tampil sebagai fallback refresh manual.
+- **Tidak ada double-mount**: cabang login dan view terotentikasi adalah dua `return` yang saling eksklusif — banner tetap terpasang tepat satu kali di jalur mana pun.
+- **Nol hal baru**: memakai ulang komponen yang sudah ada (diimpor sejak v3.14.3), key i18n yang sudah ada, dan logika auto-reload yang sudah ada — nol logika baru, nol key i18n baru, nol dependensi baru. Gaya banner tidak diubah (tumpang-tindih singkat dengan bar logo di layar kecil hanya mungkin saat ada versi baru menunggu, hilang setelah auto-reload — diterima sesuai spesifikasi).
+- **Versi**: `src/config/version.ts` v3.16.2 → v3.16.3 agar auto-reload versi (FIX-4) terpicu untuk perangkat yang masih memegang bundle lama; `version.json` ikut ter-regenerasi saat build.
+- **Batasan yang dijaga**: hanya 4 file berubah (`App.tsx`, `version.ts`, `CHANGELOG.md`, `version.json` hasil build); `webhook.gs`, canonical URL, logika auth, tata letak `LoginPage`, dan `i18n.tsx` tidak disentuh.
+
 ## [v3.16.2] - 2026-10-29
 ### Tombol hard-refresh kecil di halaman Login + teks versi kecil di footer Login
 - **Tombol refresh kecil di sudut halaman Login (`src/components/LoginPage.tsx`)**: tombol bulat kecil (`w-8 h-8`, ikon `RotateCcw` dua panah dari lucide — ikon yang sama dengan panel versi, tanpa dependensi baru) di pojok kanan-bawah (`fixed bottom-3 right-3 z-30`; pojok kanan-atas sudah terisi bar logo + language switcher). Ukuran kecil yang sama di desktop & mobile. Klik TIDAK langsung menghapus apa pun — membuka dialog konfirmasi Reset Cache whitelist dari v3.16.1 (`setConfirmResetOpen(true)`), sehingga transaksi offline & login tetap aman. `title`/`aria-label` memakai key i18n yang sudah ada `verFreshResetCacheBtn` — **tidak ada key i18n baru**.

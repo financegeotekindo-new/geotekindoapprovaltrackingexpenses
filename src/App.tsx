@@ -2893,7 +2893,18 @@ export default function App() {
         />
       );
     }
-    return <LoginPage onLoginSuccess={handleLoginSuccess} webhookUrl={webhookUrl} />;
+    return (
+      <>
+        <LoginPage onLoginSuccess={handleLoginSuccess} webhookUrl={webhookUrl} />
+        {/* v3.16.3 — mount the version check (FIX-4) on the login branch too, so
+            stale bundles parked on the login page auto-reload once (sessionStorage
+            guard prevents loops); the banner is the manual fallback if the guard
+            cannot persist. Mutually exclusive with the authenticated-view mount —
+            never double-mounted. Reuses the existing component, its i18n keys and
+            auto-reload logic: zero new logic, zero new i18n keys, zero deps. */}
+        <VersionCheckBanner />
+      </>
+    );
   }
 
   return (
