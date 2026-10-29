@@ -2,4 +2,4 @@
  * GATE Application Version
  * Updated with each release per CHANGELOG.md
  */
-export const VERSION = 'v3.16.4';
+export const VERSION = 'v3.17.0';

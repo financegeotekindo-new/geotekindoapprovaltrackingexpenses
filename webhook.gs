@@ -239,9 +239,14 @@ function getActorRole(ss, email) {
   return '';
 }
 
-var RBAC_READ_ACTIONS = ['get_headers', 'get_transactions', 'read_transactions', 'read', 'list', 'get_cash_on_hand', 'read_cash_on_hand', 'read_users', 'read_sheet', 'inspect_header_setup'];
+/* ==RBAC-PURE-BEGIN== */
+// v3.17.0: RBAC section dibungkus marker PURE agar bisa diuji unit oleh
+// scripts/test_fix_voucher_rbac.cjs (pola sama dengan PS-PURE / PS2-PURE).
+var RBAC_READ_ACTIONS = ['get_headers', 'get_transactions', 'read_transactions', 'read', 'list', 'get_cash_on_hand', 'read_cash_on_hand', 'read_users', 'read_sheet', 'inspect_header_setup', 'list_projects'];
 var RBAC_CREATE_ACTIONS = ['upload_attachment', 'append_transaction', 'batch_append'];
-var RBAC_ADMIN_ACTIONS = ['delete_transaction', 'init_cash_on_hand', 'add_cash_on_hand', 'migrate_passwords', 'reset_all_passwords', 'revoke_user_session', 'update_user', 'apply_header_format', 'batch_update_transactions', 'list_drive_folder', 'create_sheet_tab', 'sync_users'];
+// v3.17.0: 'fix_voucher_numbers' terdaftar di sini sebagai registri kanonik + jaring
+// pengaman (ADMIN-only). Jalur aktifnya adalah cabang khusus di checkRbac di bawah.
+var RBAC_ADMIN_ACTIONS = ['delete_transaction', 'init_cash_on_hand', 'add_cash_on_hand', 'migrate_passwords', 'reset_all_passwords', 'revoke_user_session', 'update_user', 'apply_header_format', 'batch_update_transactions', 'list_drive_folder', 'create_sheet_tab', 'sync_users', 'fix_voucher_numbers'];
 
 function checkRbac(action, role, data) {
   // Login & baca: sudah digerbang authKey/rate-limit sendiri; semua user internal boleh.
@@ -256,6 +261,27 @@ function checkRbac(action, role, data) {
   if (RBAC_CREATE_ACTIONS.indexOf(action) !== -1) {
     if (role !== 'VIEWER') return { allowed: true };
     return { allowed: false, error: 'Akses ditolak: role VIEWER tidak boleh membuat transaksi atau mengunggah lampiran.' };
+  }
+
+  // v3.17.0 (keputusan security Pak Djolly 2026-10-29): fix_voucher_numbers =
+  // ADMIN + Project Admin (own project only). Lapisan RBAC ini hanya menjawab
+  // "siapa yang boleh memanggil": role harus ADMIN.
+  //   - Super Admin  : role ADMIN, lolos di sini; W4 gate di handler memberi
+  //                    filtering:false (seluruh tabel).
+  //   - Project Admin: role ADMIN + assignedProject konkret (bukan Super Admin),
+  //                    lolos di sini; pembatasan "own project only" dijamin
+  //                    struktural oleh gerbang baris W4 yang sudah ada di handler
+  //                    (getTransactionReadScope_ + rowVisibleForScope_, kondisi
+  //                    ganda: proyek baris saat ini DAN awalan voucher baru harus
+  //                    dalam scope aktor; baris lintas proyek dilewati + dihitung
+  //                    scopeSkipped).
+  // Gerbang ini TIDAK bergantung flag: saklar PROJECT_SCOPING_ENABLED hanya
+  // memfilter baris di W4 saat ON; saat OFF W4 memberi filtering:false sehingga
+  // respons ADMIN pemanggil identik-bait dengan baseline Phase 2.
+  // Aksi ini juga terdaftar di RBAC_ADMIN_ACTIONS (registri kanonik + jaring
+  // pengaman bila cabang ini dihapus di masa depan).
+  if (action === 'fix_voucher_numbers') {
+    return checkFixVoucherNumbersRbac_(role);
   }
 
   if (RBAC_ADMIN_ACTIONS.indexOf(action) !== -1) {
@@ -312,6 +338,17 @@ function checkUpdateRbac(role, data) {
   }
   return { allowed: false, error: 'Akses ditolak: perubahan status "' + status + '" memerlukan ADMIN.' };
 }
+
+// v3.17.0: gerbang RBAC khusus fix_voucher_numbers — hanya menjawab "siapa yang
+// boleh memanggil" (role ADMIN). Pembedaan Super Admin vs Project Admin TIDAK
+// dilakukan di sini: keduanya membawa role ADMIN. Batas "own project only" milik
+// Project Admin dijamin struktural oleh gerbang baris W4 di handler, dan Super
+// Admin mendapat filtering:false (seluruh tabel) dari getTransactionReadScope_.
+function checkFixVoucherNumbersRbac_(role) {
+  if (role === 'ADMIN') return { allowed: true };
+  return { allowed: false, error: 'Akses ditolak: hanya ADMIN yang boleh memperbaiki nomor voucher (role: ' + role + '). Project Admin dibatasi ke proyeknya sendiri oleh gerbang baris W4 di handler.' };
+}
+/* ==RBAC-PURE-END== */
 
 /**
  * v3.14.4 (MUST-2): returns TRUE when a column header stores SECRET password
@@ -1677,6 +1714,669 @@ function releaseLock_(lockHandle) {
   } catch (relErr) {}
 }
 
+// ============================================================================
+// PROJECT SCOPING — PHASE 1 (MVP Build Spec §6: W1, W3, W6, W8; W2/W4/W5/W7/W9
+// are Phase 2 / PENDING-STEP0).
+// ----------------------------------------------------------------------------
+// Build base: webhook v3.15.10. This entire block is ADDITIVE and sits behind
+// the System_Config switch PROJECT_SCOPING_ENABLED (default OFF; a missing
+// System_Config tab, missing row, or empty value is also OFF).
+//
+// While the switch is OFF the runtime behaviour of every existing action is
+// byte-identical to v3.15.10:
+//   - checkProjectWriteScope_() short-circuits to {allowed:true} before any
+//     extra sheet read (one cheap getSheetByName is the only addition);
+//   - list_projects reports scopingEnabled:false with an empty project list;
+//   - create_project / create_user are brand-new routes no existing client
+//     calls (Super Admin-only; create_user was a PENDING-STEP0 stub in
+//     Phase 1 and is fully implemented in the Phase 2 block below).
+//
+// Phase 2 follow-up status (updated by the Phase 2 build — see the PS2
+// module header below for the full map):
+//   - Users.Project multi-value validation in update_user (W4) .... DONE (PS2)
+//   - full create_user implementation (W5) ........................ DONE (PS2,
+//       schema-safe; no longer blocked on Step 0)
+//   - server-side read filter for scoped users (W9) ............... DONE (PS2:
+//       get_transactions + read_sheet)
+//   - scoped gating for delete/append/batch paths ................. DONE (PS2,
+//       W4 close-out)
+//   - voucher numbering scheme per project (W2) ......... still PENDING-STEP0
+//       (needs Step 0 sampling item ④),
+//   - CashOnHand PROJECT column (W7) .................. still PENDING-STEP0
+//       (needs Step 0 sampling item ③).
+//
+// Deliberate Phase-1 semantics (documented for review, can be vetoed):
+//   1. Empty Users.Project field = legacy user = unrestricted, even when the
+//      switch is ON (spec: "empty = legacy"). This avoids locking anyone out
+//      before Step 0 sampling maps existing values; tighten in Phase 2.
+//   2. When the switch is ON and a scoped (non-ALL, non-empty) user edits a
+//      transaction whose project code cannot be determined, the write is
+//      REJECTED (fail-closed). Super Admin and ALL-admins are never blocked.
+//   3. delete_transaction / append_transaction are NOT project-scoped in this
+//      phase (delete stays ADMIN-role-only per existing RBAC). Scoped-admin
+//      gating for those paths arrives with W4 in Phase 2. [Phase 2 note:
+//      DONE — both paths (plus batch_update/fix_voucher/upload_attachment)
+//      are now gated in the PS2 hooks; see PS2 module header.]
+//   4. Super Admin list is read from System_Config.SUPER_ADMIN_EMAILS
+//      (semicolon/comma separated). The constant below is a last-resort
+//      fallback only — the sheet value always overrides it.
+// ============================================================================
+
+// Last-resort fallback; System_Config.SUPER_ADMIN_EMAILS overrides.
+var DEFAULT_SUPER_ADMIN_EMAILS = 'finance.geotekindo@gmail.com';
+var PROJECT_SCOPING_SWITCH_KEY = 'PROJECT_SCOPING_ENABLED';
+var PROJECTS_TAB_NAME = 'Projects';
+var PROJECTS_TAB_HEADER = ['PROJECT_CODE', 'PROJECT_NAME', 'SITE', 'STATUS', 'PROJECT_ADMIN_EMAIL', 'CREATED_AT', 'CREATED_BY'];
+var PROJECT_STATUS_VALUES = ['ACTIVE', 'ARCHIVED', 'PENDING'];
+
+/* ==PS-PURE-BEGIN== Pure functions — unit tests slice this exact block. */
+
+/** Normalise one project code: trim + uppercase; null/undefined/'' -> ''. */
+function normaliseProjectCode(code) {
+  return String(code === undefined || code === null ? '' : code).trim().toUpperCase();
+}
+
+/**
+ * W1 canonical multi-value parser for Users.Project.
+ * trim -> uppercase -> split ';' -> trim parts -> drop empties -> dedupe ->
+ * 'ALL' absorbs everything -> sort -> rejoin with ';'.
+ * Empty / blank / null / undefined -> '' (legacy marker, handled by callers).
+ */
+function canonicaliseProjectField(raw) {
+  var s = String(raw === undefined || raw === null ? '' : raw).trim().toUpperCase();
+  if (!s) return '';
+  var parts = s.split(';');
+  var seen = {};
+  var out = [];
+  for (var i = 0; i < parts.length; i++) {
+    var p = parts[i].trim();
+    if (!p) continue;
+    if (p === 'ALL') return 'ALL';
+    if (!seen[p]) { seen[p] = true; out.push(p); }
+  }
+  out.sort();
+  return out.join(';');
+}
+
+/** Array form of the canonical project list. '' -> [], 'ALL' -> ['ALL']. */
+function getUserProjectList(raw) {
+  var c = canonicaliseProjectField(raw);
+  if (!c) return [];
+  if (c === 'ALL') return ['ALL'];
+  return c.split(';');
+}
+
+/**
+ * Does a user (by their raw Users.Project value) have access to a project?
+ * Empty field = legacy user = unrestricted (true). 'ALL' = true. Otherwise
+ * exact membership on normalised codes; empty target code -> false.
+ */
+function userHasProjectAccess(projectsRaw, projectCode) {
+  var list = getUserProjectList(projectsRaw);
+  if (list.length === 0) return true; // legacy: unrestricted
+  if (list.indexOf('ALL') !== -1) return true;
+  var target = normaliseProjectCode(projectCode);
+  if (!target) return false;
+  return list.indexOf(target) !== -1;
+}
+
+/**
+ * Pure decision core of the W8 write-scope gate. checkProjectWriteScope_
+ * gathers the inputs (sheet reads) and delegates here, keeping the whole
+ * policy table unit-testable without any Apps Script API.
+ * Inputs: { scopingEnabled, isSuperAdmin, actorRole, actorProjectsRaw,
+ *           targetProjectCode }
+ */
+function evaluateProjectWriteScope_(opts) {
+  var o = opts || {};
+  // 1. Switch OFF -> byte-identical legacy behaviour.
+  if (!o.scopingEnabled) return { allowed: true };
+  // 2. Super Admin always passes.
+  if (o.isSuperAdmin) return { allowed: true };
+  // 3. Legacy users (empty project field) stay unrestricted.
+  var canonical = canonicaliseProjectField(o.actorProjectsRaw);
+  if (!canonical) return { allowed: true };
+  // 4. 'ALL' assignment (any role) passes.
+  if (canonical === 'ALL') return { allowed: true };
+  // 5. Scoped user: the target transaction must carry a known project code.
+  var target = normaliseProjectCode(o.targetProjectCode);
+  if (!target) {
+    return { allowed: false, reason: 'Project scoping aktif tetapi transaksi ini tidak memiliki kode proyek yang dapat dibaca. Hubungi Super Admin.' };
+  }
+  // 6. Membership check on the canonical list.
+  if (canonical.split(';').indexOf(target) !== -1) return { allowed: true };
+  return { allowed: false, reason: 'Akses ditolak: user hanya ditugaskan ke proyek [' + canonical + '], sedangkan transaksi ini milik proyek ' + target + '.' };
+}
+
+/* ==PS-PURE-END== */
+
+// --- W3: System_Config reader (read-only; missing tab/row/key = fallback) ---
+function getSystemConfigValue_(ss, key, fallback) {
+  try {
+    if (!ss) return fallback;
+    var cfgSheet = ss.getSheetByName('System_Config');
+    if (!cfgSheet) return fallback;
+    var lastRow = cfgSheet.getLastRow();
+    if (lastRow < 2) return fallback;
+    var maxCol = Math.max(1, cfgSheet.getLastColumn());
+    var headerRow = cfgSheet.getRange(1, 1, 1, maxCol).getValues()[0];
+    var keyIdx = -1, valIdx = -1;
+    for (var i = 0; i < headerRow.length; i++) {
+      var h = String(headerRow[i] || '').trim().toUpperCase();
+      if (keyIdx === -1 && h === 'KEY') keyIdx = i;
+      if (valIdx === -1 && (h === 'VALUE' || h === 'NILAI')) valIdx = i;
+    }
+    if (keyIdx === -1 || valIdx === -1) return fallback;
+    var wanted = String(key || '').trim().toUpperCase();
+    var vals = cfgSheet.getRange(2, 1, lastRow - 1, maxCol).getValues();
+    for (var r = 0; r < vals.length; r++) {
+      if (String(vals[r][keyIdx] || '').trim().toUpperCase() === wanted) {
+        var v = vals[r][valIdx];
+        if (v === '' || v === null || v === undefined) return fallback;
+        return String(v).trim();
+      }
+    }
+  } catch (e) {}
+  return fallback;
+}
+
+/** Switch reader: only the literal 'ON' (case-insensitive) enables scoping. */
+function isProjectScopingEnabled_(ss) {
+  return String(getSystemConfigValue_(ss, PROJECT_SCOPING_SWITCH_KEY, 'OFF')).trim().toUpperCase() === 'ON';
+}
+
+function getSuperAdminEmails_(ss) {
+  var raw = getSystemConfigValue_(ss, 'SUPER_ADMIN_EMAILS', DEFAULT_SUPER_ADMIN_EMAILS);
+  var parts = String(raw).split(/[;,]/);
+  var out = [];
+  for (var i = 0; i < parts.length; i++) {
+    var e = parts[i].trim().toLowerCase();
+    if (e) out.push(e);
+  }
+  return out;
+}
+
+function isSuperAdmin_(ss, email) {
+  var em = String(email || '').trim().toLowerCase();
+  if (!em) return false;
+  return getSuperAdminEmails_(ss).indexOf(em) !== -1;
+}
+
+/**
+ * One Users-sheet scan returning role + raw project field for an email.
+ * Header matching mirrors getActorRole / handleUpdateUser for consistency.
+ */
+function getUserScopeInfo_(ss, email) {
+  var result = { found: false, role: '', projectsRaw: '' };
+  var em = String(email || '').trim().toLowerCase();
+  if (!em) return result;
+  try {
+    var usersSheet = ss.getSheetByName('Users');
+    if (!usersSheet) return result;
+    var lastRow = usersSheet.getLastRow();
+    if (lastRow < 2) return result;
+    var maxCol = Math.max(1, usersSheet.getLastColumn());
+    var headerRow = usersSheet.getRange(1, 1, 1, maxCol).getValues()[0];
+    var emailIdx = -1, roleIdx = -1, projIdx = -1;
+    for (var i = 0; i < headerRow.length; i++) {
+      var h = String(headerRow[i] || '').trim().toLowerCase();
+      if (emailIdx === -1 && (h.indexOf('email') !== -1 || h.indexOf('surel') !== -1 || h.indexOf('mail') !== -1)) emailIdx = i;
+      else if (roleIdx === -1 && (h.indexOf('role') !== -1 || h.indexOf('peran') !== -1 || h.indexOf('level') !== -1 || h.indexOf('akses') !== -1)) roleIdx = i;
+      else if (projIdx === -1 && (h.indexOf('proj') !== -1 || h.indexOf('proyek') !== -1)) projIdx = i;
+    }
+    if (emailIdx === -1) return result;
+    var vals = usersSheet.getRange(2, 1, lastRow - 1, maxCol).getValues();
+    for (var r = 0; r < vals.length; r++) {
+      if (String(vals[r][emailIdx] || '').trim().toLowerCase() === em) {
+        result.found = true;
+        result.role = roleIdx !== -1 ? normalizeRoleForRbac(vals[r][roleIdx]) : '';
+        result.projectsRaw = projIdx !== -1 ? String(vals[r][projIdx] || '') : '';
+        return result;
+      }
+    }
+  } catch (e) {}
+  return result;
+}
+
+/**
+ * Derive the project code of one transaction row. Mirrors get_transactions:
+ * PROJECT_CODE column first (aliases PROJECT/PROYEK/SITE/KODE_PROYEK), then
+ * voucher prefix /^([A-Z0-9]{4,8})/. Difference by design: returns '' when
+ * unknown (get_transactions defaults to '26IN04') — the scope gate must stay
+ * fail-closed instead of assuming a real project.
+ */
+function resolveTransactionProjectCode_(sheet, headerRow, rowNumber) {
+  try {
+    var projIdx = matchHeaderIndex(headerRow, 'PROJECT_CODE');
+    if (projIdx !== -1) {
+      var direct = String(sheet.getRange(rowNumber, projIdx + 1).getValue() || '').trim().toUpperCase();
+      if (direct) return direct;
+    }
+    var voucherIdx = matchHeaderIndex(headerRow, 'VOUCHER_NO');
+    if (voucherIdx !== -1) {
+      var rawVoucher = String(sheet.getRange(rowNumber, voucherIdx + 1).getValue() || '').trim().toUpperCase();
+      var m = rawVoucher.match(/^([A-Z0-9]{4,8})/);
+      if (m) return m[1];
+    }
+  } catch (e) {}
+  return '';
+}
+
+/**
+ * W8: single write-scope gate for every approve / reject / edit that flows
+ * through update_transaction. Switch OFF (default) -> {allowed:true} before
+ * any extra sheet read, i.e. byte-identical legacy behaviour.
+ */
+function checkProjectWriteScope_(ss, sheet, headerRow, rowNumber, data) {
+  if (!isProjectScopingEnabled_(ss)) return { allowed: true }; // fast path
+  var actorEmail = (data && data.actorEmail) || '';
+  var info = getUserScopeInfo_(ss, actorEmail);
+  var verdict = evaluateProjectWriteScope_({
+    scopingEnabled: true,
+    isSuperAdmin: isSuperAdmin_(ss, actorEmail),
+    actorRole: info.role,
+    actorProjectsRaw: info.projectsRaw,
+    targetProjectCode: resolveTransactionProjectCode_(sheet, headerRow, rowNumber)
+  });
+  return verdict.allowed ? { allowed: true } : { allowed: false, error: verdict.reason };
+}
+
+// --- LockService safe mode: guaranteed-release wrapper (try/finally) ---
+/**
+ * Runs fn() under the script lock with guaranteed release. Returns
+ * {ok:true, result} or {ok:false, error[, lockBusy]}. Reuses the existing
+ * v3.12.0 tryAcquireLock_/releaseLock_ pair.
+ */
+function withScriptLock_(fn, timeoutMs) {
+  var acq = tryAcquireLock_(timeoutMs || 5000);
+  if (!acq.acquired) return { ok: false, lockBusy: true, error: acq.error };
+  try {
+    return { ok: true, result: fn() };
+  } catch (err) {
+    return { ok: false, error: err && err.message ? err.message : String(err) };
+  } finally {
+    releaseLock_(acq.lock);
+  }
+}
+
+// --- projectService skeleton: Projects-tab registry (spec §3, 7 columns) ---
+function getProjectsSheet_(ss) {
+  try { return ss.getSheetByName(PROJECTS_TAB_NAME); } catch (e) { return null; }
+}
+
+/** Creates the Projects tab with the canonical header ONLY when missing. */
+function ensureProjectsSheet_(ss) {
+  var sheet = getProjectsSheet_(ss);
+  if (sheet) return sheet;
+  sheet = ss.insertSheet(PROJECTS_TAB_NAME);
+  sheet.getRange(1, 1, 1, PROJECTS_TAB_HEADER.length).setValues([PROJECTS_TAB_HEADER]);
+  sheet.setFrozenRows(1);
+  return sheet;
+}
+
+function listProjectRecords_(ss) {
+  try {
+    var sheet = getProjectsSheet_(ss);
+    if (!sheet) return [];
+    var lastRow = sheet.getLastRow();
+    if (lastRow < 2) return [];
+    var vals = sheet.getRange(2, 1, lastRow - 1, PROJECTS_TAB_HEADER.length).getValues();
+    var out = [];
+    for (var r = 0; r < vals.length; r++) {
+      var code = normaliseProjectCode(vals[r][0]);
+      if (!code) continue;
+      out.push({
+        code: code,
+        name: String(vals[r][1] || '').trim(),
+        site: String(vals[r][2] || '').trim(),
+        status: String(vals[r][3] || 'ACTIVE').trim().toUpperCase(),
+        adminEmail: String(vals[r][4] || '').trim().toLowerCase(),
+        createdAt: String(vals[r][5] || ''),
+        createdBy: String(vals[r][6] || '').trim().toLowerCase()
+      });
+    }
+    return out;
+  } catch (e) { return []; }
+}
+
+function findProjectByCode_(ss, code) {
+  var target = normaliseProjectCode(code);
+  if (!target) return null;
+  var all = listProjectRecords_(ss);
+  for (var i = 0; i < all.length; i++) {
+    if (all[i].code === target) return all[i];
+  }
+  return null;
+}
+
+/** Read handler for action 'list_projects' (RBAC_READ_ACTIONS member). */
+function handleListProjects(ss, data) {
+  var enabled = isProjectScopingEnabled_(ss);
+  if (!enabled) {
+    // Switch OFF: frontend keeps today's behaviour — expose the state flag
+    // but no registry contents.
+    return { success: true, scopingEnabled: false, projects: [] };
+  }
+  var projects = listProjectRecords_(ss);
+  var actorEmail = (data && data.actorEmail) || '';
+  if (isSuperAdmin_(ss, actorEmail)) {
+    return { success: true, scopingEnabled: true, projects: projects };
+  }
+  var info = getUserScopeInfo_(ss, actorEmail);
+  var scoped = [];
+  for (var i = 0; i < projects.length; i++) {
+    if (userHasProjectAccess(info.projectsRaw, projects[i].code)) scoped.push(projects[i]);
+  }
+  return { success: true, scopingEnabled: true, projects: scoped };
+}
+
+/**
+ * W6: create a project (Super Admin-only — gated at the dispatch point).
+ * Data-independent by design; safe to ship before Step 0 results.
+ */
+function handleCreateProject(ss, data) {
+  var d = data || {};
+  var code = normaliseProjectCode(d.projectCode || d.code);
+  var name = String(d.projectName || d.name || '').trim();
+  if (!code) return { success: false, error: 'projectCode wajib diisi.' };
+  if (!/^[A-Z0-9_-]{2,20}$/.test(code)) {
+    return { success: false, error: 'projectCode hanya boleh huruf A-Z, angka, "_" atau "-" (2-20 karakter). Contoh: 26IN04.' };
+  }
+  if (code === 'ALL') return { success: false, error: 'projectCode "ALL" dicadangkan untuk penugasan semua proyek.' };
+  if (!name) return { success: false, error: 'projectName wajib diisi.' };
+  var site = String(d.site || '').trim();
+  var status = String(d.status || 'ACTIVE').trim().toUpperCase();
+  if (PROJECT_STATUS_VALUES.indexOf(status) === -1) {
+    return { success: false, error: 'status harus salah satu: ' + PROJECT_STATUS_VALUES.join(', ') + '.' };
+  }
+  var adminEmail = String(d.adminEmail || '').trim().toLowerCase();
+  if (adminEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(adminEmail)) {
+    return { success: false, error: 'adminEmail tidak valid: ' + adminEmail };
+  }
+  var actorEmail = String(d.actorEmail || '').trim().toLowerCase();
+
+  var out = withScriptLock_(function() {
+    ensureProjectsSheet_(ss);
+    if (findProjectByCode_(ss, code)) {
+      return { success: false, error: 'Proyek ' + code + ' sudah terdaftar di tab Projects.' };
+    }
+    var nowStr;
+    try { nowStr = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyy-MM-dd HH:mm:ss'); }
+    catch (eT) { nowStr = new Date().toISOString(); }
+    var sheet = getProjectsSheet_(ss);
+    sheet.appendRow([code, name, site, status, adminEmail, nowStr, actorEmail]);
+    return {
+      success: true,
+      project: { code: code, name: name, site: site, status: status, adminEmail: adminEmail, createdAt: nowStr, createdBy: actorEmail },
+      message: 'Proyek ' + code + ' berhasil dibuat.'
+    };
+  }, 10000);
+  if (!out.ok) return { success: false, error: out.error || 'Gagal mengunci server untuk create_project.' };
+  return out.result;
+}
+
+// ============================================================================
+// PROJECT SCOPING — PHASE 2 (W4 close-out + W5 create_user + W9 read filter).
+// Build base: v3.16.3 (603904a) + accepted Phase 1 packet. Same switch
+// semantics as Phase 1: PROJECT_SCOPING_ENABLED OFF (default) = byte-identical
+// legacy behaviour on every existing action; every hook short-circuits before
+// any extra sheet read when OFF.
+//
+// W4 close-out (this module + hooks inside the write actions):
+//   - update_transaction .......... gated in Phase 1 (W8) — unchanged
+//   - append_transaction/batch_append ... pre-pass gate on every inbound row
+//     (new rows: the effective payload project code; idempotent upserts: the
+//     stored row's project) — one violation rejects the whole call, so no
+//     partial write can occur
+//   - batch_update_transactions ... per-item gate (mirror of the W8 gate;
+//     one failing item does not abort the rest, matching the action's design)
+//   - delete_transaction .......... gate on the first matched row (fail-closed)
+//   - fix_voucher_numbers ......... gate on the row's current project AND the
+//     new voucher's prefix (both must lie inside the actor's scope)
+//   - upload_attachment ........... gate on the effective Drive subfolder code
+//   - update_user / sync_users .... W4 validation chain on assignedProject
+//     (sync_users loops handleUpdateUser, so it inherits the chain for free)
+//   - read_sheet on the db tab .... W9 read filter (closes the raw-read bypass)
+//   - get_transactions ............ W9 read filter
+//   Assessed and deliberately NOT project-scoped (no transaction-row target;
+//   remain ADMIN-role-gated): list_drive_folder, create_sheet_tab,
+//   apply_header_format, migrate_passwords. Full assessment in the manifest.
+//   Cash on hand actions (init/get/add) wait for W7 (needs Step 0 sampling ③).
+//   Remaining PENDING-STEP0: voucher numbering scheme per project (W2),
+//   CashOnHand PROJECT column (W7).
+// ============================================================================
+
+/* ==PS2-PURE-BEGIN== */
+var PROJECT_CODE_REGEX = /^[A-Z0-9_-]{2,20}$/;
+// Mirror of ALLOWED_ROLES inside handleUpdateUser (single source would be
+// nicer but the allowlist lives inline there; kept identical by test).
+var CREATE_USER_ALLOWED_ROLES = ['ADMIN', 'MAKER', 'SITE_MANAGER', 'PROJECT_MANAGER', 'VIEWER', 'OPERATOR'];
+
+/**
+ * W4 pure validation chain for Users.Project assignments (multi-value).
+ * Inputs (all caller-supplied; no sheet access):
+ *   candidateRaw ........ the value about to be written ('' = legacy marker)
+ *   assignerIsSuper ..... assigner is Super Admin (System_Config list)
+ *   assignerProjectsRaw . assigner's own raw Users.Project field (''=legacy)
+ *   registryCodes ....... array of known project codes; null/[] skips the
+ *                         registry existence check (rollout-friendly)
+ * Rules: every part matches PROJECT_CODE_REGEX or is ALL; granting ALL
+ * requires an unrestricted assigner (super / legacy-empty / ALL); a scoped
+ * assigner may only grant projects inside their own scope; registry
+ * membership enforced only when the registry has at least one record.
+ */
+function evaluateProjectAssignment_(opts) {
+  var o = opts || {};
+  var canonical = canonicaliseProjectField(o.candidateRaw);
+  if (!canonical) return { valid: true, canonical: '' };
+  var parts = canonical.split(';');
+  for (var i = 0; i < parts.length; i++) {
+    if (parts[i] !== 'ALL' && !PROJECT_CODE_REGEX.test(parts[i])) {
+      return { valid: false, error: 'Kode proyek tidak valid: "' + parts[i] + '". Format yang diizinkan: huruf A-Z, angka, "_" atau "-" (2-20 karakter), atau ALL.' };
+    }
+  }
+  var assignerCanonical = o.assignerIsSuper ? 'ALL' : canonicaliseProjectField(o.assignerProjectsRaw);
+  var assignerUnrestricted = o.assignerIsSuper || !assignerCanonical || assignerCanonical === 'ALL';
+  if (!assignerUnrestricted) {
+    var assignerList = assignerCanonical.split(';');
+    for (var j = 0; j < parts.length; j++) {
+      if (parts[j] === 'ALL') {
+        return { valid: false, error: 'Access denied: only the Super Admin (or an unrestricted admin) may grant ALL project access.' };
+      }
+      if (assignerList.indexOf(parts[j]) === -1) {
+        return { valid: false, error: 'Access denied: you may only assign projects within your own scope [' + assignerCanonical + ']; "' + parts[j] + '" is outside it.' };
+      }
+    }
+  }
+  var registry = o.registryCodes;
+  if (registry && registry.length > 0) {
+    for (var k = 0; k < parts.length; k++) {
+      if (parts[k] === 'ALL') continue;
+      var foundReg = false;
+      for (var m = 0; m < registry.length; m++) {
+        if (normaliseProjectCode(registry[m]) === parts[k]) { foundReg = true; break; }
+      }
+      if (!foundReg) {
+        return { valid: false, error: 'Project code "' + parts[k] + '" does not exist in the Projects registry. Create it first (create_project) or check the spelling.' };
+      }
+    }
+  }
+  return { valid: true, canonical: canonical };
+}
+
+/** Pure input validation for create_user: email format, name, role allowlist. */
+function validateNewUserInput_(opts) {
+  var o = opts || {};
+  var email = String(o.email || '').trim().toLowerCase();
+  if (!email) return { valid: false, error: 'email wajib diisi.' };
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { valid: false, error: 'Format email tidak valid: "' + email + '".' };
+  }
+  var name = String(o.name || '').trim();
+  if (!name) return { valid: false, error: 'name wajib diisi.' };
+  var role = normalizeRoleForRbac(String(o.role || ''));
+  if (!role) return { valid: false, error: 'role wajib diisi.' };
+  if (CREATE_USER_ALLOWED_ROLES.indexOf(role) === -1) {
+    return { valid: false, error: 'Role tidak valid: "' + role + '". Role yang diizinkan: ' + CREATE_USER_ALLOWED_ROLES.join(', ') + '.' };
+  }
+  return { valid: true, email: email, name: name, role: role };
+}
+
+/**
+ * W9 pure read-filter predicate. scope = {filtering:false} (show everything)
+ * or {filtering:true, projects:[...]}. Rows whose project cannot be resolved
+ * ('') are hidden from scoped readers (fail-closed); unrestricted readers
+ * (switch OFF / Super Admin / legacy-empty / ALL) see every row.
+ */
+function rowVisibleForScope_(scope, resolvedProjectCode) {
+  if (!scope || !scope.filtering) return true;
+  var code = normaliseProjectCode(resolvedProjectCode);
+  if (!code) return false;
+  return scope.projects.indexOf(code) !== -1;
+}
+/* ==PS2-PURE-END== */
+
+// --- W4 glue: sheet-aware wrapper around the pure assignment chain ---
+/**
+ * Validates one Users.Project assignment. Call ONLY when scoping is ON
+ * (the hooks check first — OFF keeps the legacy write byte-identical).
+ * Registry existence check runs only when the Projects tab has >= 1 record.
+ */
+function validateProjectAssignment_(ss, rawValue, actorEmail) {
+  var assignerIsSuper = isSuperAdmin_(ss, actorEmail);
+  var assignerProjectsRaw = '';
+  if (!assignerIsSuper) {
+    var info = getUserScopeInfo_(ss, actorEmail);
+    assignerProjectsRaw = info.projectsRaw;
+  }
+  var registryCodes = null;
+  try {
+    var records = listProjectRecords_(ss);
+    registryCodes = [];
+    for (var i = 0; i < records.length; i++) registryCodes.push(records[i].code);
+  } catch (eReg) { registryCodes = null; }
+  return evaluateProjectAssignment_({
+    candidateRaw: rawValue,
+    assignerIsSuper: assignerIsSuper,
+    assignerProjectsRaw: assignerProjectsRaw,
+    registryCodes: registryCodes
+  });
+}
+
+// --- W9 glue: who needs read filtering on transaction data? ---
+function getTransactionReadScope_(ss, actorEmail) {
+  if (!isProjectScopingEnabled_(ss)) return { filtering: false };
+  if (isSuperAdmin_(ss, actorEmail)) return { filtering: false };
+  var info = getUserScopeInfo_(ss, actorEmail);
+  var canonical = canonicaliseProjectField(info.projectsRaw);
+  if (!canonical || canonical === 'ALL') return { filtering: false };
+  return { filtering: true, projects: canonical.split(';') };
+}
+
+/**
+ * W5 (Phase 2): full create_user — schema-safe by construction, which removes
+ * the Step 0 dependency. Columns are resolved by header name using the exact
+ * alias rules of handleUpdateUser; EMAIL and ROLE are mandatory-resolvable
+ * (otherwise the call aborts and writes nothing); every other field is only
+ * written into a resolvable column. Whatever the real Users header looks
+ * like, this either maps onto it by name or refuses cleanly — it can never
+ * misalign a column. Gate chain (authKey + session + Super-Admin-or-ADMIN)
+ * is enforced at the dispatch point.
+ */
+function handleCreateUser(ss, data) {
+  var d = data || {};
+  var inputCheck = validateNewUserInput_({
+    email: d.email || d.targetEmail,
+    name: d.name || d.userName,
+    role: d.role
+  });
+  if (!inputCheck.valid) return { success: false, error: inputCheck.error };
+  var email = inputCheck.email;
+  var name = inputCheck.name;
+  var role = inputCheck.role;
+
+  var passwordHash = String(d.newPasswordHash || '').trim().toLowerCase();
+  if (passwordHash && !/^[0-9a-f]{64}$/.test(passwordHash)) {
+    return { success: false, error: 'newPasswordHash harus hex SHA-256 64 karakter.' };
+  }
+
+  // Project assignment is optional. Empty stays empty (= legacy unrestricted
+  // marker). When scoping is ON the value goes through the W4 chain (format
+  // + assigner authority + registry existence); OFF keeps it as typed.
+  var projectRaw = d.assignedProject !== undefined ? d.assignedProject : d.project;
+  var projectValue = String(projectRaw === undefined || projectRaw === null ? '' : projectRaw).trim();
+  if (projectValue && isProjectScopingEnabled_(ss)) {
+    var paCheck = validateProjectAssignment_(ss, projectValue, String(d.actorEmail || ''));
+    if (!paCheck.valid) return { success: false, error: paCheck.error, projectAssignmentRejected: true };
+    projectValue = paCheck.canonical;
+  }
+
+  var out = withScriptLock_(function() {
+    var usersSheet = ss.getSheetByName('Users');
+    if (!usersSheet) return { success: false, error: "Tab 'Users' tidak ditemukan di spreadsheet." };
+    var maxCol = Math.max(1, usersSheet.getLastColumn());
+    var headerRow = usersSheet.getRange(1, 1, 1, maxCol).getValues()[0];
+    // Alias rules copied verbatim from handleUpdateUser (kept in sync by the
+    // shared header-scan pattern used across the scoping module).
+    var emailIdx = -1, nameIdx = -1, roleIdx = -1, projIdx = -1, statusIdx = -1, passIdx = -1, mustIdx = -1;
+    for (var i = 0; i < headerRow.length; i++) {
+      var h = String(headerRow[i] || '').trim().toLowerCase();
+      if (emailIdx === -1 && (h.indexOf('email') !== -1 || h.indexOf('surel') !== -1 || h.indexOf('mail') !== -1)) emailIdx = i;
+      else if (nameIdx === -1 && (h === 'nama' || h === 'name' || h.indexOf('nama lengkap') !== -1)) nameIdx = i;
+      else if (roleIdx === -1 && (h.indexOf('role') !== -1 || h.indexOf('peran') !== -1 || h.indexOf('level') !== -1 || h.indexOf('akses') !== -1)) roleIdx = i;
+      else if (projIdx === -1 && (h.indexOf('proj') !== -1 || h.indexOf('proyek') !== -1)) projIdx = i;
+      else if (statusIdx === -1 && h.indexOf('status') !== -1) statusIdx = i;
+      else if (passIdx === -1 && (h.indexOf('pass') !== -1 || h.indexOf('sandi') !== -1) && h.indexOf('log') === -1 && h.indexOf('update') === -1 && h.indexOf('tanggal') === -1) passIdx = i;
+      else if (mustIdx === -1 && (h.indexOf('must_change') !== -1 || h.indexOf('ganti_password') !== -1 || h.indexOf('ubah_sandi') !== -1 || h.indexOf('force_change') !== -1)) mustIdx = i;
+    }
+    if (emailIdx === -1) return { success: false, error: 'Kolom EMAIL tidak ditemukan di tab Users — create_user dibatalkan tanpa menulis apa pun (fail-safe).' };
+    if (roleIdx === -1) return { success: false, error: 'Kolom ROLE tidak ditemukan di tab Users — create_user dibatalkan tanpa menulis apa pun (fail-safe).' };
+
+    // Duplicate check: case-insensitive trimmed email.
+    var lastRow = usersSheet.getLastRow();
+    if (lastRow >= 2) {
+      var existingEmails = usersSheet.getRange(2, emailIdx + 1, lastRow - 1, 1).getValues();
+      for (var e = 0; e < existingEmails.length; e++) {
+        if (String(existingEmails[e][0] || '').trim().toLowerCase() === email) {
+          return { success: false, error: 'User ' + email + ' sudah terdaftar di tab Users.', duplicate: true };
+        }
+      }
+    }
+
+    var newRow = new Array(headerRow.length).fill('');
+    newRow[emailIdx] = email;
+    newRow[roleIdx] = role;
+    var applied = ['email', 'role'];
+    var skipped = [];
+    if (nameIdx !== -1) { newRow[nameIdx] = name; applied.push('name'); } else { skipped.push('name'); }
+    if (projectValue) {
+      if (projIdx !== -1) { newRow[projIdx] = projectValue; applied.push('assignedProject'); } else { skipped.push('assignedProject'); }
+    }
+    var statusValue = String(d.status || '').trim();
+    if (statusValue) {
+      if (statusIdx !== -1) { newRow[statusIdx] = statusValue; applied.push('status'); } else { skipped.push('status'); }
+    }
+    if (passwordHash) {
+      if (passIdx !== -1) { newRow[passIdx] = passwordHash; applied.push('password'); }
+      else { return { success: false, error: 'Kolom PASSWORD tidak ditemukan di tab Users — tidak bisa menyimpan password hash (fail-safe).' }; }
+    }
+    if (d.mustChangePassword !== undefined && d.mustChangePassword !== null) {
+      if (mustIdx !== -1) { newRow[mustIdx] = Boolean(d.mustChangePassword); applied.push('mustChangePassword'); } else { skipped.push('mustChangePassword'); }
+    }
+
+    usersSheet.appendRow(newRow);
+    return {
+      success: true,
+      email: email,
+      applied: applied,
+      skippedFields: skipped,
+      message: 'User ' + email + ' berhasil dibuat (role: ' + role + ', proyek: ' + (projectValue || '(legacy — belum ditugaskan)') + ').'
+    };
+  }, 10000);
+  if (!out.ok) return { success: false, error: out.error || 'Gagal mengunci server untuk create_user.' };
+  return out.result;
+}
+
 function handleLogin(ss, data) {
   var email = String((data && data.email) || '').trim().toLowerCase();
   var providedHash = String((data && data.passwordHash) || '').trim().toLowerCase();
@@ -2472,7 +3172,19 @@ function handleUpdateUser(ss, data) {
     }
   }
   if (updates.assignedProject !== undefined && projIdx >= 0) {
-    usersSheet.getRange(rowNumber, projIdx + 1).setValue(String(updates.assignedProject || '').trim() || 'ALL');
+    // W4 close-out (Phase 2): when scoping is ON, validate the EFFECTIVE value
+    // (empty input defaults to 'ALL' — that default itself must pass the chain,
+    // otherwise a scoped assigner could grant ALL by sending an empty value).
+    // Chain = format + assigner authority + Projects registry existence.
+    // OFF: write exactly as v3.16.3 did (byte-identical, no normalisation).
+    var effectiveProjects = String(updates.assignedProject || '').trim() || 'ALL';
+    if (isProjectScopingEnabled_(ss)) {
+      var uuPaCheck = validateProjectAssignment_(ss, effectiveProjects, (data && data.actorEmail) || '');
+      if (!uuPaCheck.valid) return { success: false, error: uuPaCheck.error, projectAssignmentRejected: true };
+      usersSheet.getRange(rowNumber, projIdx + 1).setValue(uuPaCheck.canonical || 'ALL');
+    } else {
+      usersSheet.getRange(rowNumber, projIdx + 1).setValue(effectiveProjects);
+    }
     applied.push('assignedProject');
   }
   if (updates.department !== undefined && deptIdx >= 0) {
@@ -2889,6 +3601,43 @@ function handlePayload(data) {
   }
 
   // =========================================================================
+  // PROJECT SCOPING PHASE 1 (W6): create_project — SUPER ADMIN ONLY.
+  // New route; no existing client calls it. Gate chain mirrors update_user:
+  // authKey -> live session -> Super Admin check (System_Config-driven).
+  // =========================================================================
+  if (action === 'create_project') {
+    if (!isAuthorized(data)) return unauthorizedResponse();
+    var sessCP = requireValidSession_(data);
+    if (!sessCP.valid) return jsonResponse({ success: false, error: sessCP.error, sessionDenied: true });
+    var ssCP = getSpreadsheet(data.spreadsheetId);
+    if (!isSuperAdmin_(ssCP, data.actorEmail)) {
+      return jsonResponse({ success: false, error: 'Access denied: only the Super Admin may create projects.', rbacDenied: true });
+    }
+    return jsonResponse(handleCreateProject(ssCP, data));
+  }
+
+  // =========================================================================
+  // PROJECT SCOPING — create_user route + gate chain.
+  // Phase 1 (W5) added the route; Phase 2 replaces the stub with the full
+  // schema-safe implementation (header-name column resolution, mandatory-
+  // column abort, write-only-resolvable-fields, W4 assignment chain).
+  // Allowed callers: Super Admin, or ADMIN (project-scope of the assigner is
+  // enforced inside validateProjectAssignment_ when scoping is ON).
+  // =========================================================================
+  if (action === 'create_user') {
+    if (!isAuthorized(data)) return unauthorizedResponse();
+    var sessCU = requireValidSession_(data);
+    if (!sessCU.valid) return jsonResponse({ success: false, error: sessCU.error, sessionDenied: true });
+    var ssCU = getSpreadsheet(data.spreadsheetId);
+    var cuIsSuper = isSuperAdmin_(ssCU, data.actorEmail);
+    var cuRole = getActorRole(ssCU, data.actorEmail);
+    if (!cuIsSuper && cuRole !== 'ADMIN') {
+      return jsonResponse({ success: false, error: 'Access denied: only the Super Admin or a project ADMIN may create users.', rbacDenied: true });
+    }
+    return jsonResponse(handleCreateUser(ssCU, data));
+  }
+
+  // =========================================================================
   // AUTH (P0-3): hanya ping/test/status yang publik; sisanya wajib authKey.
   // Cek di sini (sebelum idempotency cache) supaya respons ter-cache pun tidak
   // bocor ke pemanggil tanpa auth.
@@ -2969,6 +3718,13 @@ function handlePayload(data) {
     }, reqIdempotencyKey);
   }
 
+  // 1a. LIST PROJECTS (PROJECT SCOPING PHASE 1): read-only Projects registry.
+  // Switch OFF -> scopingEnabled:false + empty list, so the frontend can keep
+  // today's behaviour without any new UI state.
+  if (action === 'list_projects') {
+    return jsonResponse(handleListProjects(ss, data), reqIdempotencyKey);
+  }
+
   // 2. GET HEADERS
   if (action === 'get_headers') {
     var headerRow = sheet.getRange(1, 1, 1, Math.max(1, sheet.getLastColumn())).getValues()[0];
@@ -3040,6 +3796,35 @@ function handlePayload(data) {
       return jsonResponse({ success: true, count: 0, headers: safeHeaders, rows: [] }, reqIdempotencyKey);
     }
     var rDataRows = targetSheet.getRange(2, 1, rLastRow - 1, rMaxCol).getValues();
+    // W9 close-out (Phase 2): read_sheet can read ANY tab by name — including
+    // the transactions tab — which would be a raw-read bypass of the
+    // get_transactions W9 filter. When scoping is ON, apply the same row
+    // visibility to the transactions tab: resolve each row's project
+    // (PROJECT_CODE column first, else voucher prefix /^([A-Z0-9]{4,8})/,
+    // same rules as resolveTransactionProjectCode_ but in-memory over the
+    // bulk-fetched rows to avoid per-row getRange calls) and keep only rows
+    // within the reader's scope; unresolvable rows are hidden (fail-closed).
+    // Other tabs: untouched. OFF / super / legacy-empty / ALL: untouched
+    // (byte-identical to v3.16.3 — the scope check short-circuits first).
+    if (String(targetSheet.getName()) === String(sheet.getName())) {
+      var rsScope = getTransactionReadScope_(ss, (data && data.actorEmail) || '');
+      if (rsScope.filtering) {
+        var rsProjIdx = matchHeaderIndex(rHeaderRow, 'PROJECT_CODE');
+        var rsVoucherIdx = matchHeaderIndex(rHeaderRow, 'VOUCHER_NO');
+        var rsFilteredRows = [];
+        for (var rsi = 0; rsi < rDataRows.length; rsi++) {
+          var rsRow = rDataRows[rsi];
+          var rsCode = rsProjIdx >= 0 ? String(rsRow[rsProjIdx] || '').trim().toUpperCase() : '';
+          if (!rsCode && rsVoucherIdx >= 0) {
+            var rsVoucher = String(rsRow[rsVoucherIdx] || '').trim().toUpperCase();
+            var rsM = rsVoucher.match(/^([A-Z0-9]{4,8})/);
+            if (rsM) rsCode = rsM[1];
+          }
+          if (rowVisibleForScope_(rsScope, rsCode)) rsFilteredRows.push(rsRow);
+        }
+        rDataRows = rsFilteredRows;
+      }
+    }
     return jsonResponse({
       success: true,
       sheetName: targetSheetName,
@@ -3079,6 +3864,10 @@ function handlePayload(data) {
 
     var dataRows = sheet.getRange(2, 1, trueLastRow - 1, headerColsCount).getValues();
     var txList = [];
+    // W9 (Phase 2): parallel array — per kept row, the project code BEFORE the
+    // '26IN04' display default, so the read filter can fail-close on truly
+    // unresolvable rows instead of passing them through the display default.
+    var txResolvedProjects = [];
 
     var dateIdx = matchHeaderIndex(headerRow, 'DATE');
     var vendorIdx = matchHeaderIndex(headerRow, 'VENDOR');
@@ -3160,6 +3949,8 @@ function handlePayload(data) {
         var m = rawVoucher.match(/^([A-Z0-9]{4,8})/);
         if (m) rawProj = m[1];
       }
+      // W9: capture pre-default resolution for the read filter (fail-closed on '').
+      var resolvedProjForScope = rawProj;
       if (!rawProj) rawProj = '26IN04';
 
       var noUrut = noUrutIdx >= 0 ? (Number(row[noUrutIdx]) || (r + 1)) : (r + 1);
@@ -3195,6 +3986,21 @@ function handlePayload(data) {
         ppn: ppnIdx >= 0 ? parseIdrNumber(row[ppnIdx]) : 0,
         syncStatus: 'synced'
       });
+      txResolvedProjects.push(resolvedProjForScope);
+    }
+
+    // W9 read filter (Phase 2): with scoping ON, scoped readers only receive
+    // rows whose resolved project is within their assigned list; rows with an
+    // unresolvable project are hidden from scoped readers (fail-closed).
+    // OFF / Super Admin / legacy-empty Users.Project / ALL: the SAME list as
+    // v3.16.3 — zero extra sheet reads on those paths (scope short-circuits).
+    var gtScope = getTransactionReadScope_(ss, (data && data.actorEmail) || '');
+    if (gtScope.filtering) {
+      var gtFiltered = [];
+      for (var gtf = 0; gtf < txList.length; gtf++) {
+        if (rowVisibleForScope_(gtScope, txResolvedProjects[gtf])) gtFiltered.push(txList[gtf]);
+      }
+      txList = gtFiltered;
     }
 
     return jsonResponse({
@@ -3215,6 +4021,28 @@ function handlePayload(data) {
     var fileName = data.fileName || ('Nota_' + (new Date()).getTime() + '.pdf');
     var rawBase64 = String(data.base64Data || '');
     var mimeType = data.mimeType || (fileName.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg');
+
+    // W4 close-out (Phase 2): the effective project code selects the Drive
+    // subfolder this attachment lands in (created on the fly if missing), so
+    // it is a project-scoped write and gets the same gate. Mirrors the folder
+    // pick above exactly — '26IN04' default included. Switch OFF: one boolean
+    // short-circuit, zero extra sheet reads, byte-identical legacy behaviour.
+    if (isProjectScopingEnabled_(ss)) {
+      var upActorEmail = (data && data.actorEmail) || '';
+      if (!isSuperAdmin_(ss, upActorEmail)) {
+        var upInfo = getUserScopeInfo_(ss, upActorEmail);
+        var upVerdict = evaluateProjectWriteScope_({
+          scopingEnabled: true,
+          isSuperAdmin: false,
+          actorRole: upInfo.role,
+          actorProjectsRaw: upInfo.projectsRaw,
+          targetProjectCode: normaliseProjectCode(projectCode)
+        });
+        if (!upVerdict.allowed) {
+          return jsonResponse({ success: false, error: upVerdict.reason, projectScopeDenied: true });
+        }
+      }
+    }
 
     if (!rawBase64) {
       return jsonResponse({ success: false, error: 'Data base64 lampiran kosong' });
@@ -3340,6 +4168,97 @@ function handlePayload(data) {
         setIfFound('WHT', parseIdrNumber(tx.wht));
         setIfFound('PPN', parseIdrNumber(tx.ppn));
         return rowArr;
+      }
+
+      // =====================================================================
+      // W4 close-out (Phase 2): PRE-PASS scope gate for append/batch_append.
+      // Evaluated BEFORE any write below — both the UPSERT and APPEND paths
+      // write inside the mapping loops, so an in-loop check would allow
+      // partial writes. One violation rejects the WHOLE call (atomic).
+      //   - new rows .............. gated on the effective project written
+      //     (transactions[]: the mapped PROJECT_CODE cell incl. the '26IN04'
+      //     default — a faithful mirror of what lands in the sheet;
+      //     rows[]/row: the cell at the PROJECT_CODE index, fail-closed when
+      //     a new raw row carries no project cell at all)
+      //   - idempotent upserts .... gated on the stored row's project (same
+      //     rule as the update_transaction W8 gate) AND on the incoming
+      //     target cell when the write covers PROJECT_CODE — setValues
+      //     overwrites every covered column, so an upsert could otherwise
+      //     move a row into an out-of-scope project.
+      // Fail-closed: an unidentifiable project is outside every scope list.
+      // OFF / Super Admin / legacy-empty Users.Project / ALL: skipped
+      // entirely (one boolean short-circuit, zero extra sheet reads).
+      // =====================================================================
+      var appScope = getTransactionReadScope_(ss, (data && data.actorEmail) || '');
+      if (appScope.filtering) {
+        var appProjIdx = matchHeaderIndex(headerRow, 'PROJECT_CODE');
+        var appViolations = [];
+        var appDescribe_ = function(i, code, kind) {
+          return 'row ' + (i + 1) + ' (' + kind + ' project "' + normaliseProjectCode(code) + '")';
+        };
+
+        if (data.transactions && Array.isArray(data.transactions) && data.transactions.length > 0) {
+          for (var agt = 0; agt < data.transactions.length; agt++) {
+            var agtTx = data.transactions[agt];
+            var agtCell = appProjIdx >= 0 ? mapTxToRowArray(agtTx)[appProjIdx] : '';
+            if (!rowVisibleForScope_(appScope, agtCell)) {
+              appViolations.push(appDescribe_(agt, agtCell, 'target'));
+              continue;
+            }
+            var agtTxId = String(agtTx.txId || '').trim();
+            if (agtTxId && existingTxMap[agtTxId]) {
+              var agtStored = resolveTransactionProjectCode_(sheet, headerRow, existingTxMap[agtTxId]);
+              if (!rowVisibleForScope_(appScope, agtStored)) {
+                appViolations.push(appDescribe_(agt, agtStored, 'stored'));
+              }
+            }
+          }
+        } else if (data.rows && Array.isArray(data.rows) && data.rows.length > 0) {
+          for (var agr = 0; agr < data.rows.length; agr++) {
+            var agrRow = data.rows[agr];
+            var agrTxId = (txIdColIdx !== -1 && agrRow[txIdColIdx]) ? String(agrRow[txIdColIdx]).trim() : '';
+            var agrIsUpsert = !!(agrTxId && existingTxMap[agrTxId]);
+            if (agrIsUpsert) {
+              var agrStored = resolveTransactionProjectCode_(sheet, headerRow, existingTxMap[agrTxId]);
+              if (!rowVisibleForScope_(appScope, agrStored)) {
+                appViolations.push(appDescribe_(agr, agrStored, 'stored'));
+                continue;
+              }
+            }
+            if (appProjIdx >= 0 && appProjIdx < agrRow.length) {
+              if (!rowVisibleForScope_(appScope, agrRow[appProjIdx])) {
+                appViolations.push(appDescribe_(agr, agrRow[appProjIdx], agrIsUpsert ? 'target' : 'new'));
+              }
+            } else if (!agrIsUpsert) {
+              appViolations.push(appDescribe_(agr, '', 'new'));
+            }
+          }
+        } else if (data.row && Array.isArray(data.row)) {
+          var agsRow = data.row;
+          var agsTxId = (txIdColIdx !== -1 && agsRow[txIdColIdx]) ? String(agsRow[txIdColIdx]).trim() : '';
+          var agsIsUpsert = !!(agsTxId && existingTxMap[agsTxId]);
+          if (agsIsUpsert) {
+            var agsStored = resolveTransactionProjectCode_(sheet, headerRow, existingTxMap[agsTxId]);
+            if (!rowVisibleForScope_(appScope, agsStored)) {
+              appViolations.push(appDescribe_(0, agsStored, 'stored'));
+            }
+          }
+          if (appProjIdx >= 0 && appProjIdx < agsRow.length) {
+            if (!rowVisibleForScope_(appScope, agsRow[appProjIdx])) {
+              appViolations.push(appDescribe_(0, agsRow[appProjIdx], agsIsUpsert ? 'target' : 'new'));
+            }
+          } else if (!agsIsUpsert) {
+            appViolations.push(appDescribe_(0, '', 'new'));
+          }
+        }
+
+        if (appViolations.length > 0) {
+          return jsonResponse({
+            success: false,
+            error: 'Project scope violation on ' + appViolations.length + ' row(s): ' + appViolations.join('; ') + '. You can only write transactions for projects in your assigned scope.',
+            projectScopeDenied: true
+          });
+        }
       }
 
       if (data.transactions && Array.isArray(data.transactions) && data.transactions.length > 0) {
@@ -3524,6 +4443,15 @@ function handlePayload(data) {
         return jsonResponse({ success: false, message: 'Transaction ' + txId + ' not found in the sheet' });
       }
 
+      // PROJECT SCOPING PHASE 1 (W8): single write-scope gate covering every
+      // approve / reject / edit that flows through update_transaction.
+      // Switch OFF (default) -> {allowed:true} before any extra sheet read,
+      // i.e. byte-identical legacy behaviour.
+      var scopeGate = checkProjectWriteScope_(ss, sheet, headerRow, matchingRows[0], data);
+      if (!scopeGate.allowed) {
+        return jsonResponse({ success: false, error: scopeGate.error, projectScopeDenied: true });
+      }
+
       // v3.10.0: Block self-approval — user tidak boleh approve/reject transaksi sendiri
       var newStatus = String(updates.status || '').trim().toUpperCase();
       if (newStatus) {
@@ -3629,6 +4557,21 @@ function handlePayload(data) {
       }
       var idValsFix = sheet.getRange(2, txIdColFix + 1, lastRowFix - 1, 1).getValues();
       var voucherValsFix = sheet.getRange(2, voucherColFix + 1, lastRowFix - 1, 1).getValues();
+      // W4 close-out (Phase 2): voucher numbers encode project identity when
+      // the PROJECT_CODE column is empty (get_transactions / read_sheet fall
+      // back to the /^([A-Z0-9]{4,8})/ prefix), so a voucher rewrite CAN move
+      // a row between projects. Gate per row: (a) the row's resolved project
+      // must be within the actor's scope; (b) when the PROJECT_CODE cell is
+      // empty, the NEW voucher's prefix must also be within scope — it
+      // becomes the row's identity. Denied rows are skipped + counted.
+      // OFF / super / legacy-empty / ALL: zero extra reads, byte-identical
+      // response (the scope check short-circuits before any of this runs).
+      var fixScope = getTransactionReadScope_(ss, (data && data.actorEmail) || '');
+      var fixProjColFix = fixScope.filtering ? matchHeaderIndex(headerRowFix, 'PROJECT_CODE') : -1;
+      var fixProjVals = (fixScope.filtering && fixProjColFix !== -1)
+        ? sheet.getRange(2, fixProjColFix + 1, lastRowFix - 1, 1).getValues()
+        : null;
+      var fixScopeSkipped = 0;
       var mapByTxId = {};
       for (var it = 0; it < items.length; it++) {
         var item = items[it];
@@ -3645,15 +4588,38 @@ function handlePayload(data) {
         if (!isPlaceholder) continue;
         var newV = mapByTxId[rTxId];
         if (newV) {
+          if (fixScope.filtering) {
+            // (a) row's resolved identity: PROJECT_CODE column first, else
+            // the CURRENT voucher prefix.
+            var fixCellProj = fixProjVals ? String(fixProjVals[rf][0] || '').trim().toUpperCase() : '';
+            var fixRowProj = fixCellProj;
+            if (!fixRowProj) {
+              var fixCurM = curV.toUpperCase().match(/^([A-Z0-9]{4,8})/);
+              if (fixCurM) fixRowProj = fixCurM[1];
+            }
+            // (b) when the PROJECT_CODE cell is empty, the voucher prefix IS
+            // the row's identity after this write — it must be in scope too.
+            var fixPrefixM = String(newV).toUpperCase().match(/^([A-Z0-9]{4,8})/);
+            var fixPrefix = fixPrefixM ? fixPrefixM[1] : '';
+            if (!rowVisibleForScope_(fixScope, fixRowProj) || (!fixCellProj && !rowVisibleForScope_(fixScope, fixPrefix))) {
+              fixScopeSkipped++;
+              continue;
+            }
+          }
           sheet.getRange(rf + 2, voucherColFix + 1).setValue(newV);
           fixedRowsCount++;
         }
       }
-      return jsonResponse({
+      var fixResponse = {
         success: true,
         updatedRows: fixedRowsCount,
         message: fixedRowsCount + ' voucher numbers fixed successfully in Google Sheets tab db.'
-      }, reqIdempotencyKey);
+      };
+      // Reported only when the scope gate actually skipped rows (scoping ON +
+      // scoped actor). With OFF the counter is always 0 and the field is
+      // omitted, so the response stays byte-identical to v3.16.3.
+      if (fixScopeSkipped > 0) fixResponse.scopeSkipped = fixScopeSkipped;
+      return jsonResponse(fixResponse, reqIdempotencyKey);
     }
 
     // =========================================================================
@@ -3674,6 +4640,9 @@ function handlePayload(data) {
       var batchResults = [];
       var batchOk = 0;
       var batchFail = 0;
+      // W4 close-out (Phase 2): compute the scope context ONCE for the whole
+      // batch (switch -> super -> scope list) and reuse it per item.
+      var bScope = getTransactionReadScope_(ss, (data && data.actorEmail) || '');
       for (var bi = 0; bi < batchItems.length; bi++) {
         var bItem = batchItems[bi] || {};
         var bTxId = String(bItem.txId || '').trim();
@@ -3710,6 +4679,19 @@ function handlePayload(data) {
           batchResults.push({ index: bi, txId: bTxId, success: false, message: 'Transaction ' + bTxId + ' not found in the sheet' });
           batchFail++;
           continue;
+        }
+        // W4 close-out (Phase 2): per-item scope gate on the stored row's
+        // resolved project — same rule as the update_transaction W8 gate
+        // (Phase 1). The batch's continue-on-failure design is preserved:
+        // a denied item is reported as failed and the remaining items run.
+        // Fail-closed: an unresolvable project is outside every scope list.
+        if (bScope.filtering) {
+          var bRowProj = resolveTransactionProjectCode_(sheet, bHeaderRow, bMatchingRows[0]);
+          if (!rowVisibleForScope_(bScope, bRowProj)) {
+            batchResults.push({ index: bi, txId: bTxId, success: false, error: 'Project scope violation: this transaction belongs to project "' + (bRowProj || '(unknown)') + '", outside your assigned scope.', projectScopeDenied: true });
+            batchFail++;
+            continue;
+          }
         }
         // Self-approval block + status state-machine (mirror of section 6).
         var bNewStatus = String(bUpdates.status || '').trim().toUpperCase();
@@ -3808,6 +4790,10 @@ function handlePayload(data) {
     // 6d. LIST DRIVE FOLDER — v3.16.0 Phase 2 (gap audit item 4: enumerate a
     // Drive folder from the app). Read-only metadata, ADMIN-only via RBAC +
     // session gate. Error handling mirrors upload_attachment's getFolderById.
+    // W4 assessment (Phase 2): NOT scoping-applicable — the target is an
+    // arbitrary folderId (no transaction row, no project identity to gate);
+    // its ADMIN-only RBAC + session gate remains the control. Assessed, not
+    // silently skipped.
     // =========================================================================
     if (action === 'list_drive_folder') {
       var listFolderId = String(data.folderId || '').trim();
@@ -3852,6 +4838,10 @@ function handlePayload(data) {
     // 6e. CREATE SHEET TAB — v3.16.0 Phase 2 (gap audit item: create Projects
     // / Users / custom tabs from the app). Idempotent: existing tab returns
     // success + alreadyExists instead of an error (init_cash_on_hand pattern).
+    // W4 assessment (Phase 2): NOT scoping-applicable — creating a tab is a
+    // spreadsheet-structure operation with no transaction-row / project
+    // target; ADMIN-only RBAC + session gate remains the control. Assessed,
+    // not silently skipped.
     // =========================================================================
     if (action === 'create_sheet_tab') {
       var newTabName = String(data.tabName || '').trim();
@@ -3885,6 +4875,11 @@ function handlePayload(data) {
     // per row (role allowlist, SHA-256 hash format, header scan). Per-row
     // results; one failing row does not abort the rest. New-user creation is
     // intentionally OUT of scope — no create-user action exists today.
+    // W4 close-out (Phase 2): because every row flows through
+    // handleUpdateUser WITH actorEmail, the assignedProject W4 validation
+    // chain (format + assigner authority + registry) applies per row
+    // automatically — no separate hook needed here. A denied row is reported
+    // as a failed row; the rest continue.
     // =========================================================================
     if (action === 'sync_users') {
       var userList = Array.isArray(data.users) ? data.users : [];
@@ -3947,6 +4942,26 @@ function handlePayload(data) {
       var trueLastRow = findLastDataRow(sheet);
       if (trueLastRow >= 2) {
         var idValues = sheet.getRange(2, txIdColIdx + 1, trueLastRow - 1, 1).getValues();
+        // W4 close-out (Phase 2): scope gate on the FIRST matched row — same
+        // rule as the update_transaction W8 gate (Phase 1), reusing the same
+        // function. The soft delete still targets every matched row (induk +
+        // pajak derivatives share the txId prefix and the same project
+        // identity). Switch OFF: checkProjectWriteScope_ short-circuits
+        // before any extra sheet read (byte-identical legacy behaviour).
+        var delFirstMatchRow = -1;
+        for (var dm = 0; dm < idValues.length; dm++) {
+          var dmId = String(idValues[dm][0] || '').trim();
+          if (dmId === txId || dmId.indexOf(txId + '_') === 0) {
+            delFirstMatchRow = dm + 2;
+            break;
+          }
+        }
+        if (delFirstMatchRow !== -1) {
+          var delScopeGate = checkProjectWriteScope_(ss, sheet, headerRow, delFirstMatchRow, data);
+          if (!delScopeGate.allowed) {
+            return jsonResponse({ success: false, error: delScopeGate.error, projectScopeDenied: true });
+          }
+        }
         var softDeletedCount = 0;
         for (var r = 0; r < idValues.length; r++) {
           var rowId = String(idValues[r][0] || '').trim();
