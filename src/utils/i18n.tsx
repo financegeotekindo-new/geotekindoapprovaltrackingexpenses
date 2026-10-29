@@ -863,6 +863,41 @@ export interface Translations {
   deptCashCopyCodeBtn: string;
   deptCashRecheckBtn: string;
   deptCashCloseBtn: string;
+  // ---- v3.16.4 Phase 1 MVP: project scoping (kit keys; projectCode/projectSite
+  //      renamed to projCode/projSite because those names already exist in the
+  //      v3.16.3 baseline with different values — existing keys never modified) ----
+  allProjects: string;
+  selectProject: string;
+  projectAccess: string;
+  assignProjectAccess: string;
+  searchProjects: string;
+  selectedNProjects: string;
+  cashOnHandByProject: string;
+  unassigned: string;
+  totalNProjects: string;
+  projects: string;
+  projCode: string;
+  projectName: string;
+  projSite: string;
+  projectStatus: string;
+  projectAdmin: string;
+  active: string;
+  archived: string;
+  createProject: string;
+  viewOnly: string;
+  addUserToProject: string;
+  temporaryPassword: string;
+  generatePassword: string;
+  copyPassword: string;
+  passwordCopied: string;
+  mustChangePassword: string;
+  emailAlreadyExists: string;
+  projectSettings: string;
+  projectDetails: string;
+  usersInThisProject: string;
+  noProjectAccess: string;
+  noDataInProject: string;
+  noProjectsYet: string;
 }
 
 export const TRANSLATIONS: Record<Language, Translations> = {
@@ -1682,6 +1717,39 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     deptCashCopyCodeBtn: 'Salin Kode Webhook.gs Terbaru',
     deptCashRecheckBtn: 'Cek Ulang Spreadsheet',
     deptCashCloseBtn: 'Tutup',
+    // ---- v3.16.4 Phase 1 MVP: project scoping ----
+    allProjects: 'Semua Proyek',
+    selectProject: 'Pilih Proyek',
+    projectAccess: 'Akses Proyek',
+    assignProjectAccess: 'Atur Akses Proyek',
+    searchProjects: 'Cari proyek...',
+    selectedNProjects: '{n} proyek dipilih',
+    cashOnHandByProject: 'Kas per Proyek',
+    unassigned: 'Belum ditentukan',
+    totalNProjects: 'Total: {n} proyek',
+    projects: 'Proyek',
+    projCode: 'Kode',
+    projectName: 'Nama',
+    projSite: 'Site',
+    projectStatus: 'Status',
+    projectAdmin: 'Project Admin',
+    active: 'Aktif',
+    archived: 'Diarsipkan',
+    createProject: 'Buat Proyek',
+    viewOnly: 'Hanya lihat',
+    addUserToProject: 'Tambah User ke {project}',
+    temporaryPassword: 'Password Sementara',
+    generatePassword: 'Generate',
+    copyPassword: 'Salin',
+    passwordCopied: 'Password disalin',
+    mustChangePassword: 'User harus ganti password di login pertama.',
+    emailAlreadyExists: 'User dengan email ini sudah ada',
+    projectSettings: 'Proyek',
+    projectDetails: 'Detail Proyek',
+    usersInThisProject: 'User di Proyek Ini',
+    noProjectAccess: 'Tidak ada akses proyek — hubungi admin.',
+    noDataInProject: 'Belum ada data di proyek ini.',
+    noProjectsYet: 'Belum ada proyek.',
   },
 
   en: {
@@ -2500,6 +2568,39 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     deptCashCopyCodeBtn: 'Copy Latest Webhook.gs Code',
     deptCashRecheckBtn: 'Re-check Spreadsheet',
     deptCashCloseBtn: 'Close',
+    // ---- v3.16.4 Phase 1 MVP: project scoping ----
+    allProjects: 'All Projects',
+    selectProject: 'Select Project',
+    projectAccess: 'Project Access',
+    assignProjectAccess: 'Assign Project Access',
+    searchProjects: 'Search projects...',
+    selectedNProjects: '{n} projects selected',
+    cashOnHandByProject: 'Cash on Hand by Project',
+    unassigned: 'Unassigned',
+    totalNProjects: 'Total: {n} projects',
+    projects: 'Projects',
+    projCode: 'Code',
+    projectName: 'Name',
+    projSite: 'Site',
+    projectStatus: 'Status',
+    projectAdmin: 'Project Admin',
+    active: 'Active',
+    archived: 'Archived',
+    createProject: 'Create Project',
+    viewOnly: 'View only',
+    addUserToProject: 'Add User to {project}',
+    temporaryPassword: 'Temporary Password',
+    generatePassword: 'Generate',
+    copyPassword: 'Copy',
+    passwordCopied: 'Password copied',
+    mustChangePassword: 'User must change password on first login.',
+    emailAlreadyExists: 'User with this email already exists',
+    projectSettings: 'Project',
+    projectDetails: 'Project Details',
+    usersInThisProject: 'Users in this Project',
+    noProjectAccess: 'No project access — contact your administrator.',
+    noDataInProject: 'No data in this project yet.',
+    noProjectsYet: 'No projects yet.',
   },
 
   zh: {
@@ -3318,6 +3419,39 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     deptCashCopyCodeBtn: '复制最新 Webhook.gs 代码',
     deptCashRecheckBtn: '重新检查电子表格',
     deptCashCloseBtn: '关闭',
+    // ---- v3.16.4 Phase 1 MVP: project scoping ----
+    allProjects: '所有项目',
+    selectProject: '选择项目',
+    projectAccess: '项目权限',
+    assignProjectAccess: '分配项目权限',
+    searchProjects: '搜索项目...',
+    selectedNProjects: '已选 {n} 个项目',
+    cashOnHandByProject: '各项目备用金',
+    unassigned: '未分配',
+    totalNProjects: '总计：{n} 个项目',
+    projects: '项目',
+    projCode: '编号',
+    projectName: '名称',
+    projSite: '地点',
+    projectStatus: '状态',
+    projectAdmin: '项目管理员',
+    active: '活跃',
+    archived: '已归档',
+    createProject: '创建项目',
+    viewOnly: '只读',
+    addUserToProject: '向 {project} 添加用户',
+    temporaryPassword: '临时密码',
+    generatePassword: '生成',
+    copyPassword: '复制',
+    passwordCopied: '密码已复制',
+    mustChangePassword: '用户首次登录时必须修改密码。',
+    emailAlreadyExists: '该邮箱用户已存在',
+    projectSettings: '项目',
+    projectDetails: '项目详情',
+    usersInThisProject: '本项目用户',
+    noProjectAccess: '无项目访问权限，请联系管理员。',
+    noDataInProject: '该项目暂无数据。',
+    noProjectsYet: '暂无项目。',
   }
 };
 

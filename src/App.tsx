@@ -67,6 +67,20 @@ import { SummaryInquiryView } from './components/SummaryInquiryView';
 import { UserManagementDashboard } from './components/UserManagementDashboard';
 import { HeaderFormatSetupDashboard } from './components/HeaderFormatSetupDashboard';
 import { DeptCashOnHandDashboard } from './components/DeptCashOnHandDashboard';
+// v3.16.4 Phase 1 MVP — project scoping surfaces (all flag-gated; OFF = zero DOM)
+import { ProjectSwitcher } from './components/ProjectSwitcher';
+import { ProjectCashOnHandCard } from './components/ProjectCashOnHandCard';
+import { ProjectsList } from './components/ProjectsList';
+import {
+  fetchProjectScopingFlag,
+  getSavedCurrentProject,
+  saveCurrentProject,
+  isSuperAdminEmail,
+  MOCK_PROJECTS,
+  MOCK_CASH_BY_PROJECT,
+  MOCK_UNASSIGNED_AMOUNT,
+  MOCK_TOTAL_CASH
+} from './services/projectScopingService';
 import { ApprovalLogModal } from './components/ApprovalLogModal';
 import { GateSplashScreen } from './components/GateSplashScreen';
 import { InstructionModal } from './components/InstructionModal';
@@ -231,7 +245,28 @@ export default function App() {
   });
 
   const user = currentUser || FALLBACK_EMPTY_USER;
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'transaksi' | 'tambah' | 'approval' | 'cash_on_hand' | 'cetak' | 'laporan' | 'pengaturan' | 'sheet_inspect' | 'tanya_summary' | 'kelola_user' | 'setup_header'>('dashboard');
+  // v3.16.4: 'projects' tab added — only reachable when the project-scoping
+  // flag is ON and the user is Admin-or-above (guarded below + in navGroups).
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'transaksi' | 'tambah' | 'approval' | 'cash_on_hand' | 'cetak' | 'laporan' | 'pengaturan' | 'sheet_inspect' | 'tanya_summary' | 'kelola_user' | 'setup_header' | 'projects'>('dashboard');
+
+  // v3.16.4 Phase 1 MVP — PROJECT_SCOPING_ENABLED flag gate. Fail-closed:
+  // defaults OFF; the async reader (System_Config tab via read_sheet) can only
+  // ever switch it ON when the literal 'ON' is present. When OFF, every
+  // flag-gated surface below renders nothing → UI identical to v3.16.3.
+  const [projectScopingEnabled, setProjectScopingEnabled] = useState(false);
+  const [currentProjectScope, setCurrentProjectScopeState] = useState<string>(() => getSavedCurrentProject());
+  const setCurrentProjectScope = (code: string) => {
+    setCurrentProjectScopeState(code);
+    saveCurrentProject(code);
+  };
+
+  useEffect(() => {
+    let alive = true;
+    fetchProjectScopingFlag()
+      .then(on => { if (alive) setProjectScopingEnabled(on); })
+      .catch(() => { /* fail-closed: stays false */ });
+    return () => { alive = false; };
+  }, []);
   const [transactions, setTransactionsState] = useState<Transaction[]>(() => getTransactions());
   const [cashOnHandEntries, setCashOnHandEntriesState] = useState<CashOnHandEntry[]>(() => getSavedCashOnHandEntries());
 
@@ -2307,6 +2342,18 @@ export default function App() {
     'OPERATOR'
   ].includes(user.role);
 
+  // v3.16.4 Phase 1 MVP — role predicates for project scoping (locked role
+  // model: SA by email, Admin = role ADMIN, Project Admin = role ADMIN with a
+  // specific project). Used ONLY inside flag-gated surfaces.
+  const scopingIsSuperAdmin = isSuperAdminEmail(user.email);
+  const scopingIsAdminOrAbove = user.role === 'ADMIN';
+  const scopingPaCode = String(user.assignedProject || '').trim().toUpperCase();
+  const scopingIsProjectAdmin =
+    scopingIsAdminOrAbove && !scopingIsSuperAdmin && scopingPaCode !== '' && scopingPaCode !== 'ALL';
+  const canAccessProjectsTab = projectScopingEnabled && scopingIsAdminOrAbove;
+  // Phase 1 mock lookup for the Settings "Project" section (PA variant).
+  const scopingPaProject = MOCK_PROJECTS.find(p => p.code === scopingPaCode);
+
   useEffect(() => {
     if (activeTab === 'kelola_user' && !canAccessUserManagement) {
       setActiveTab('dashboard');
@@ -2317,7 +2364,11 @@ export default function App() {
     if (activeTab === 'sheet_inspect' && !isSuperAdmin) {
       setActiveTab('dashboard');
     }
-  }, [activeTab, canAccessUserManagement, isSuperAdmin]);
+    // v3.16.4: projects tab is flag-gated + Admin-or-above.
+    if (activeTab === 'projects' && !canAccessProjectsTab) {
+      setActiveTab('dashboard');
+    }
+  }, [activeTab, canAccessUserManagement, isSuperAdmin, canAccessProjectsTab]);
 
   const navGroups: { groupLabel: string; items: { id: string; label: string; icon: any; count?: number }[] }[] = [
     {
@@ -2344,6 +2395,8 @@ export default function App() {
         ...(isSuperAdmin ? [{ id: 'sheet_inspect', label: t.navSheetInspect, icon: Search }] : []),
         ...(canAccessUserManagement ? [{ id: 'kelola_user', label: t.navManageUsers, icon: Users }] : []),
         ...(isSuperAdmin ? [{ id: 'setup_header', label: t.navSetupHeader, icon: Table }] : []),
+        // v3.16.4 Phase 1 MVP — surface 2: Projects nav item (flag ON + Admin-or-above).
+        ...(canAccessProjectsTab ? [{ id: 'projects', label: t.projects, icon: Building }] : []),
         { id: 'pengaturan', label: t.navSettings, icon: Settings }
       ]
     }
@@ -2435,6 +2488,7 @@ export default function App() {
       case 'sheet_inspect': return t.navSheetInspect;
       case 'kelola_user': return t.navManageUsers;
       case 'setup_header': return t.navSetupHeader;
+      case 'projects': return t.projects;
       case 'pengaturan': return t.navSettings;
       default: return t.brandTitle;
     }
@@ -3160,6 +3214,16 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2">
+            {/* v3.16.4 Phase 1 MVP — surface 1: ProjectSwitcher (flag ON only;
+                the component itself returns null with ≤1 accessible project). */}
+            {projectScopingEnabled && (
+              <ProjectSwitcher
+                currentProject={currentProjectScope}
+                projects={MOCK_PROJECTS}
+                onChange={setCurrentProjectScope}
+                variant="compact"
+              />
+            )}
             {activeTab !== 'tambah' && (
               <button
                 onClick={() => setActiveTab('tambah')}
@@ -3287,6 +3351,16 @@ export default function App() {
           {/* VIEW 1: DASHBOARD */}
           {activeTab === 'dashboard' && (
             <div className="w-full space-y-6">
+              {/* v3.16.4 Phase 1 MVP — surface 3: Cash on Hand by Project card
+                  (flag ON + consolidated 'ALL' scope only). */}
+              {projectScopingEnabled && currentProjectScope === 'ALL' && (
+                <ProjectCashOnHandCard
+                  cashByProject={MOCK_CASH_BY_PROJECT}
+                  unassignedAmount={MOCK_UNASSIGNED_AMOUNT}
+                  totalCash={MOCK_TOTAL_CASH}
+                />
+              )}
+
               {/* Project Scope Filter & Quick Actions Bar */}
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
                 {/* Project Scope Filter: Stacks downward on mobile without horizontal scroll */}
@@ -4580,6 +4654,11 @@ export default function App() {
                           )}
                         </div>
                       </th>
+                      {/* v3.16.4 Phase 1 MVP — surface 4: Project column in the
+                          transaction list (flag ON + consolidated 'ALL' scope). */}
+                      {projectScopingEnabled && currentProjectScope === 'ALL' && (
+                        <th className="py-2.5 px-3">{t.projects}</th>
+                      )}
                       <th
                         onClick={() => handleToggleSort('voucherNo')}
                         className="py-2.5 px-3 cursor-pointer select-none hover:bg-slate-100 transition group"
@@ -4693,6 +4772,10 @@ export default function App() {
                             />
                           </td>
                           <td className="py-2.5 px-3 font-mono text-slate-500 whitespace-nowrap">{formatToDmy(tx.txDate) || tx.txDate}</td>
+                          {/* v3.16.4 surface 4: Project column body cell */}
+                          {projectScopingEnabled && currentProjectScope === 'ALL' && (
+                            <td className="py-2.5 px-3 font-mono text-slate-500 whitespace-nowrap">{tx.projectCode || '—'}</td>
+                          )}
                           <td className="py-2.5 px-3 font-bold font-mono text-[#00204A] whitespace-nowrap">
                             <div className="flex items-center gap-1.5">
                               <span>{tx.voucherNo}</span>
@@ -5757,6 +5840,9 @@ export default function App() {
             <UserManagementDashboard
               currentUser={user}
               googleToken={googleToken}
+              /* v3.16.4 Phase 1 MVP — surfaces 5 & 8 (both no-op when flag OFF) */
+              projectScopingEnabled={projectScopingEnabled}
+              scopingProjects={MOCK_PROJECTS}
               onSwitchUser={u => {
                 setCurrentUser(u);
                 showToast(`Beralih ke akun ${u.name} (${u.role})`, 'ok');
@@ -5764,6 +5850,18 @@ export default function App() {
               onUserUpdated={setCurrentUser}
               showToast={showToast}
             />
+          )}
+
+          {/* VIEW: PROJECTS (v3.16.4 Phase 1 MVP — surface 2; flag ON + Admin-or-above;
+              mock data; Create Project is a Phase 2 handoff) */}
+          {activeTab === 'projects' && canAccessProjectsTab && (
+            <div className="w-full space-y-4">
+              <ProjectsList
+                projects={MOCK_PROJECTS}
+                canCreate={scopingIsSuperAdmin}
+                onCreate={() => showToast('Create Project — Phase 2 handoff (mock data only).', 'info')}
+              />
+            </div>
           )}
 
           {/* VIEW: SETUP HEADER & FORMAT KOLOM (KHUSUS SUPER ADMIN) */}
@@ -5999,6 +6097,69 @@ export default function App() {
                   (version, build time, last sync, data source + Periksa
                   Sekarang). Pure display: no data-path or state changes. */}
               <VersionFreshnessPanel />
+
+              {/* v3.16.4 Phase 1 MVP — surface 6: Settings "Project" section
+                  (flag ON + Project-Admin-or-above). PA sees own project
+                  details; Admin/SA sees consolidated scope. */}
+              {projectScopingEnabled && (scopingIsProjectAdmin || scopingIsAdminOrAbove) && (
+                <div className="bg-white rounded-xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4">
+                  <div className="flex items-center gap-3">
+                    <div className="w-9 h-9 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-700 flex-shrink-0">
+                      <Building className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h4 className="font-bold text-xs text-[#00204A]">{t.projectSettings}</h4>
+                      <p className="text-[11px] text-slate-500">{t.projectDetails}</p>
+                    </div>
+                  </div>
+
+                  {scopingIsProjectAdmin && scopingPaProject ? (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
+                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">{t.projCode}</span>
+                        <span className="font-mono font-bold text-[#00204A]">{scopingPaProject.code}</span>
+                      </div>
+                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">{t.projectName}</span>
+                        <span className="font-semibold text-slate-800">{scopingPaProject.name}</span>
+                      </div>
+                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">{t.projSite}</span>
+                        <span className="font-semibold text-slate-800">{scopingPaProject.site || '-'}</span>
+                      </div>
+                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">{t.projectStatus}</span>
+                        <span className="font-semibold text-slate-800">{scopingPaProject.status === 'archived' ? t.archived : t.active}</span>
+                      </div>
+                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 col-span-2">
+                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">{t.projectAdmin}</span>
+                        <span className="font-mono text-[11px] text-slate-600">{scopingPaProject.projectAdminEmail || '-'}</span>
+                      </div>
+                      {/* usersInThisProject: Phase 2 handoff (needs real user-project mapping) */}
+                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 col-span-2 sm:col-span-3">
+                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">{t.usersInThisProject}</span>
+                        <span className="text-[11px] text-slate-400 italic">{t.noDataInProject}</span>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mr-2">{t.projectAccess}:</span>
+                      <span className="font-bold text-[#00204A]">{t.allProjects}</span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* v3.16.4 Phase 1 MVP — surface 7: Settings "Projects" section
+                  (flag ON; Super Admin full, Admin read-only, Project Admin
+                  hidden). Reuses the same ProjectsList as the projects tab. */}
+              {projectScopingEnabled && scopingIsAdminOrAbove && (
+                <ProjectsList
+                  projects={MOCK_PROJECTS}
+                  canCreate={scopingIsSuperAdmin}
+                  onCreate={() => showToast('Create Project — Phase 2 handoff (mock data only).', 'info')}
+                />
+              )}
 
               {/* Card Master Proyek Google Sheets (Tab 'Projects') */}
               <div className="bg-white rounded-xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4">
