@@ -127,8 +127,12 @@ export function renderVoucherPage(doc: jsPDF, tx: Transaction, preparedByName = 
   let effectiveWht = tx.wht || 0;
   let effectiveWhtName = tx.whtTaxName || 'PPh';
   let effectiveBc = tx.bankCharge || 0;
+  let whtChild: any = null;
 
-  if (!effectivePpn || !effectiveWht || !effectiveBc) {
+  // v3.16.5: also enter the child lookup when the WHT article name is unknown
+  // (tx.whtTaxName does not survive the Sheets round-trip), not only when
+  // amounts are missing.
+  if (!effectivePpn || !effectiveWht || !effectiveBc || !tx.whtTaxName) {
     try {
       const stored = localStorage.getItem('gate_petty_cash_transactions_v40_clean');
       if (stored) {
@@ -142,20 +146,27 @@ export function renderVoucherPage(doc: jsPDF, tx: Transaction, preparedByName = 
           if (ppnChild && !effectivePpn) {
             effectivePpn = ppnChild.paidIdr || ppnChild.receivedIdr || 0;
           }
-          const whtChild = list.find((c: any) =>
+          whtChild = list.find((c: any) =>
             c.txId === `${tx.txId}_WHT` ||
             c.voucherNo === `${tx.voucherNo}_WHT` ||
             (c.txId?.endsWith('_WHT') && (c.voucherNo === tx.voucherNo || c.voucherNo === `${tx.voucherNo}_WHT`))
           );
-          if (whtChild && !effectiveWht) {
-            effectiveWht = whtChild.paidIdr || whtChild.receivedIdr || 0;
-            effectiveWhtName = whtChild.simplifiedCategory?.includes('23')
-              ? 'PPh 23'
-              : whtChild.simplifiedCategory?.includes('21')
-              ? 'PPh 21'
-              : whtChild.simplifiedCategory?.includes('4')
-              ? 'PPh 4(2)'
-              : 'PPh';
+          if (whtChild) {
+            if (!effectiveWht) {
+              effectiveWht = whtChild.paidIdr || whtChild.receivedIdr || 0;
+            }
+            if (!tx.whtTaxName) {
+              // v3.16.5: the _WHT child keeps the correct whtTaxName written at
+              // creation time — prefer it; guess from the category only as fallback.
+              effectiveWhtName = whtChild.whtTaxName
+                || (whtChild.simplifiedCategory?.includes('23')
+                  ? 'PPh 23'
+                  : whtChild.simplifiedCategory?.includes('21')
+                  ? 'PPh 21'
+                  : whtChild.simplifiedCategory?.includes('4')
+                  ? 'PPh 4(2)'
+                  : effectiveWhtName);
+            }
           }
           const bcChild = list.find((c: any) =>
             c.txId === `${tx.txId}_BC` ||
@@ -184,7 +195,10 @@ export function renderVoucherPage(doc: jsPDF, tx: Transaction, preparedByName = 
     // v3.13.2: Each component on its own line (Tax Base / VAT / WHT / Bank Charge) in
     // italic, with a non-italic "(amount on voucher is net)" note for OUT.
     const cleanWhtArticlePdf = (() => {
-      const raw = `${effectiveWhtName || ''} ${tx.description || ''}`.toLowerCase();
+      // v3.16.5: also scan the _WHT child's description (it carries
+      // "... - WHT (PPh 21) 2.5%"), the same source PettyCashVoucherCard uses,
+      // so the printed voucher and the card stay in agreement.
+      const raw = `${effectiveWhtName || ''} ${whtChild?.description || ''} ${tx.description || ''}`.toLowerCase();
       if (raw.includes('21')) return 'PPh 21';
       if (raw.includes('4')) return 'PPh 4(2)';
       return 'PPh 23';
