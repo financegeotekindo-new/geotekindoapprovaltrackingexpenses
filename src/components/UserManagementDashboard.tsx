@@ -44,7 +44,13 @@ import { CONTAINER_SPREADSHEET_ID } from '../services/sheetInspector';
 import { useLanguage } from '../utils/i18n';
 // ---- v3.16.4 Phase 1 MVP: project scoping (surfaces 5 & 8) ----
 import { ProjectAssignmentModal } from './ProjectAssignmentModal';
-import { SUPER_ADMIN_EMAIL, ScopingProject } from '../services/projectScopingService';
+import {
+  SUPER_ADMIN_EMAIL,
+  ScopingProject,
+  parseAssignedProjectList,
+  joinAssignedProjectList,
+  persistProjectAccessViaWebhook
+} from '../services/projectScopingService';
 
 interface UserManagementDashboardProps {
   currentUser: UserProfile;
@@ -1268,31 +1274,34 @@ export const UserManagementDashboard: React.FC<UserManagementDashboardProps> = (
       )}
 
       {/* v3.16.4 Phase 1 (surface 5): Project Access assignment modal.
-          Flag-gated mount; Phase 1 persistence is LOCAL ONLY (upsert +
-          toast + close). Phase 2 handoff: persist multi-project access via
-          webhook `update_user` project-access fields. */}
+          v3.17.2 Phase 2: persistence is REAL — webhook `update_user`
+          (nested updates.assignedProject, W4 assignment chain server-side).
+          Local state only refreshes AFTER the server confirms; on rejection
+          the modal stays open with the server's error toast. */}
       {scopingOn && assignmentUser && (
         <ProjectAssignmentModal
           user={assignmentUser}
           projects={scopingProjectsList}
-          selectedProjects={
-            !assignmentUser.assignedProject ||
-            assignmentUser.assignedProject.trim().toUpperCase() === 'ALL'
-              ? 'ALL'
-              : assignmentUser.assignedProject
-                  .split(',')
-                  .map(s => s.trim().toUpperCase())
-                  .filter(Boolean)
-          }
+          selectedProjects={parseAssignedProjectList(assignmentUser.assignedProject || '')}
           canAssignAll={scopingIsAdminOrAbove}
           canRemove={canViewAllUsers}
           onSave={next => {
-            const value = next === 'ALL' ? 'ALL' : next.join(',');
-            const updated: UserProfile = { ...assignmentUser, assignedProject: value };
-            upsertManagedUser(updated, undefined);
-            loadUsers();
-            setAssignmentUser(null);
-            showToast(`${t('projectAccess')} ${updated.name}: ${value}`, 'ok');
+            // Canonical backend form: ';'-joined (webhook.gs canonicaliseProjectField).
+            const value = joinAssignedProjectList(next);
+            const target = assignmentUser;
+            persistProjectAccessViaWebhook(target.email, value)
+              .then(res => {
+                if (!res.success) {
+                  showToast(res.message || 'Gagal menyimpan akses proyek.', 'err');
+                  return; // modal stays open — nothing was written
+                }
+                const updated: UserProfile = { ...target, assignedProject: value };
+                upsertManagedUser(updated, undefined);
+                loadUsers();
+                setAssignmentUser(null);
+                showToast(`${t('projectAccess')} ${updated.name}: ${value}`, 'ok');
+              })
+              .catch(() => showToast('Gagal menyimpan akses proyek.', 'err'));
           }}
           onClose={() => setAssignmentUser(null)}
         />

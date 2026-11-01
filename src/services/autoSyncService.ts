@@ -313,7 +313,11 @@ export async function testWebhookConnection(webhookUrl: string): Promise<{ succe
  * transactions directly from Google Sheet as the single source of truth.
  */
 export async function fetchTransactionsViaWebhook(
-  customWebhookUrl?: string
+  customWebhookUrl?: string,
+  // v3.17.2 Phase 2 (item 4): optional project scope forwarded to
+  // `get_transactions`. Only a SPECIFIC code is sent — 'ALL'/empty adds no
+  // parameter at all, keeping the request byte-identical to v3.17.1.
+  projectScope?: string
 ): Promise<{ success: boolean; transactions: Transaction[]; count: number; message: string }> {
   const url = (customWebhookUrl || getWebhookUrl() || '').trim();
   if (!url) {
@@ -323,9 +327,12 @@ export async function fetchTransactionsViaWebhook(
   // only call site that may receive a URL from outside getWebhookUrl().
   assertCanonicalWebhookUrl(url);
 
+  const scope = String(projectScope || '').trim().toUpperCase();
+  const scoped = !!scope && scope !== 'ALL';
+
   // 1. Try GET request first
   try {
-    const fetchUrl = `${url}${url.includes('?') ? '&' : '?'}action=get_transactions&authKey=${encodeURIComponent(getWebhookAuthKey())}`;
+    const fetchUrl = `${url}${url.includes('?') ? '&' : '?'}action=get_transactions&authKey=${encodeURIComponent(getWebhookAuthKey())}${scoped ? `&projectScope=${encodeURIComponent(scope)}` : ''}`;
     const res = await fetch(fetchUrl);
     if (res.ok) {
       const data = await res.json();
@@ -347,7 +354,13 @@ export async function fetchTransactionsViaWebhook(
     const postRes = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ action: 'get_transactions', authKey: getWebhookAuthKey() })
+      body: JSON.stringify({
+        action: 'get_transactions',
+        authKey: getWebhookAuthKey(),
+        // v3.17.2 Phase 2 (item 4): scope param only when a specific project
+        // is selected — server-side W9 actor filtering applies regardless.
+        ...(scoped ? { projectScope: scope } : {})
+      })
     });
     if (postRes.ok) {
       const data = await postRes.json();

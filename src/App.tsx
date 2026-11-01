@@ -76,11 +76,13 @@ import {
   getSavedCurrentProject,
   saveCurrentProject,
   isSuperAdminEmail,
-  MOCK_PROJECTS,
-  MOCK_CASH_BY_PROJECT,
-  MOCK_UNASSIGNED_AMOUNT,
-  MOCK_TOTAL_CASH
+  fetchScopingProjects,
+  fetchProjectCashAggregation,
+  ProjectCashAggregation
 } from './services/projectScopingService';
+import type { ScopingProject } from './services/projectScopingService';
+// v3.17.2 Phase 2 — Super-Admin create-project form behind ProjectsList's button.
+import { CreateProjectModal } from './components/CreateProjectModal';
 import { ApprovalLogModal } from './components/ApprovalLogModal';
 import { GateSplashScreen } from './components/GateSplashScreen';
 import { InstructionModal } from './components/InstructionModal';
@@ -267,6 +269,47 @@ export default function App() {
       .catch(() => { /* fail-closed: stays false */ });
     return () => { alive = false; };
   }, []);
+
+  // v3.17.2 Phase 2 — real scoping data (replaces the Phase 1 MOCK_*
+  // constants). Everything below is flag-gated: when the flag is OFF no fetch
+  // fires and the state stays empty, so OFF rendering stays identical to
+  // v3.17.1.
+  const [scopingProjectsList, setScopingProjectsList] = useState<ScopingProject[]>([]);
+  const [scopingCash, setScopingCash] = useState<ProjectCashAggregation>({ cashByProject: [], unassignedAmount: 0, totalCash: 0 });
+  const [showCreateProjectModal, setShowCreateProjectModal] = useState(false);
+
+  const refreshScopingProjects = () => {
+    fetchScopingProjects()
+      .then(res => setScopingProjectsList(res.projects))
+      .catch(() => setScopingProjectsList([]));
+  };
+
+  // Project registry: fetched only while the flag is ON; cleared when OFF.
+  useEffect(() => {
+    if (!projectScopingEnabled) {
+      setScopingProjectsList([]);
+      setScopingCash({ cashByProject: [], unassignedAmount: 0, totalCash: 0 });
+      return;
+    }
+    let alive = true;
+    fetchScopingProjects()
+      .then(res => { if (alive) setScopingProjectsList(res.projects); })
+      .catch(() => { if (alive) setScopingProjectsList([]); });
+    return () => { alive = false; };
+  }, [projectScopingEnabled]);
+
+  // Per-project cash aggregation: dashboard card is only rendered in the
+  // consolidated 'ALL' scope, so fetch there (re-runs when the registry
+  // loads or the scope returns to 'ALL').
+  useEffect(() => {
+    if (!projectScopingEnabled || currentProjectScope !== 'ALL') return;
+    let alive = true;
+    fetchProjectCashAggregation(scopingProjectsList)
+      .then(agg => { if (alive) setScopingCash(agg); })
+      .catch(() => { if (alive) setScopingCash({ cashByProject: [], unassignedAmount: 0, totalCash: 0 }); });
+    return () => { alive = false; };
+  }, [projectScopingEnabled, currentProjectScope, scopingProjectsList]);
+
   const [transactions, setTransactionsState] = useState<Transaction[]>(() => getTransactions());
   const [cashOnHandEntries, setCashOnHandEntriesState] = useState<CashOnHandEntry[]>(() => getSavedCashOnHandEntries());
 
@@ -2004,6 +2047,17 @@ export default function App() {
   // Sheet Users: 'Departemen' == Sheet db: 'DEPT'
   const mainTx: Transaction[] = useMemo<Transaction[]>(() => {
     return transactions.filter((t: Transaction) => {
+      // 0. v3.17.2 Phase 2 (item 4) — ProjectSwitcher scope. NO-OP when the
+      // flag is OFF (byte-identical to v3.17.1). Server-side W9 already
+      // hides rows outside the actor's assignment on every webhook read;
+      // this client clause narrows to the scope the user selected.
+      if (projectScopingEnabled && currentProjectScope !== 'ALL') {
+        const txProj = (t.projectCode || '').trim().toUpperCase();
+        if (txProj !== currentProjectScope) {
+          return false;
+        }
+      }
+
       // 1. Project-based access control:
       // Jika staf memiliki proyek khusus (misal 26IN04), hanya tampilkan transaksi untuk proyek tersebut
       if (user.assignedProject && user.assignedProject !== 'ALL') {
@@ -2037,7 +2091,7 @@ export default function App() {
 
       return true;
     });
-  }, [transactions, isDepartmentUnrestricted, selectedDeptFilter, user.department, user.assignedProject, user.name, user.email]);
+  }, [transactions, isDepartmentUnrestricted, selectedDeptFilter, user.department, user.assignedProject, user.name, user.email, projectScopingEnabled, currentProjectScope]);
 
   // Active department filter if Maker or department dropdown selected
   const activeDeptScope = !isDepartmentUnrestricted
@@ -2351,8 +2405,9 @@ export default function App() {
   const scopingIsProjectAdmin =
     scopingIsAdminOrAbove && !scopingIsSuperAdmin && scopingPaCode !== '' && scopingPaCode !== 'ALL';
   const canAccessProjectsTab = projectScopingEnabled && scopingIsAdminOrAbove;
-  // Phase 1 mock lookup for the Settings "Project" section (PA variant).
-  const scopingPaProject = MOCK_PROJECTS.find(p => p.code === scopingPaCode);
+  // v3.17.2 Phase 2 — real registry lookup for the Settings "Project"
+  // section (PA variant); empty registry (flag OFF) simply finds nothing.
+  const scopingPaProject = scopingProjectsList.find(p => p.code === scopingPaCode);
 
   useEffect(() => {
     if (activeTab === 'kelola_user' && !canAccessUserManagement) {
@@ -3219,7 +3274,7 @@ export default function App() {
             {projectScopingEnabled && (
               <ProjectSwitcher
                 currentProject={currentProjectScope}
-                projects={MOCK_PROJECTS}
+                projects={scopingProjectsList}
                 onChange={setCurrentProjectScope}
                 variant="compact"
               />
@@ -3355,9 +3410,10 @@ export default function App() {
                   (flag ON + consolidated 'ALL' scope only). */}
               {projectScopingEnabled && currentProjectScope === 'ALL' && (
                 <ProjectCashOnHandCard
-                  cashByProject={MOCK_CASH_BY_PROJECT}
-                  unassignedAmount={MOCK_UNASSIGNED_AMOUNT}
-                  totalCash={MOCK_TOTAL_CASH}
+                  cashByProject={scopingCash.cashByProject}
+                  unassignedAmount={scopingCash.unassignedAmount}
+                  totalCash={scopingCash.totalCash}
+                  onProjectClick={code => setCurrentProjectScope(code)}
                 />
               )}
 
@@ -5842,7 +5898,7 @@ export default function App() {
               googleToken={googleToken}
               /* v3.16.4 Phase 1 MVP — surfaces 5 & 8 (both no-op when flag OFF) */
               projectScopingEnabled={projectScopingEnabled}
-              scopingProjects={MOCK_PROJECTS}
+              scopingProjects={scopingProjectsList}
               onSwitchUser={u => {
                 setCurrentUser(u);
                 showToast(`Beralih ke akun ${u.name} (${u.role})`, 'ok');
@@ -5852,16 +5908,29 @@ export default function App() {
             />
           )}
 
-          {/* VIEW: PROJECTS (v3.16.4 Phase 1 MVP — surface 2; flag ON + Admin-or-above;
-              mock data; Create Project is a Phase 2 handoff) */}
+          {/* VIEW: PROJECTS (v3.16.4 Phase 1 MVP — surface 2; flag ON + Admin-or-above).
+              v3.17.2 Phase 2: real registry via list_projects; Create Project
+              (Super Admin only) opens the CreateProjectModal → create_project. */}
           {activeTab === 'projects' && canAccessProjectsTab && (
             <div className="w-full space-y-4">
               <ProjectsList
-                projects={MOCK_PROJECTS}
+                projects={scopingProjectsList}
                 canCreate={scopingIsSuperAdmin}
-                onCreate={() => showToast('Create Project — Phase 2 handoff (mock data only).', 'info')}
+                onCreate={() => setShowCreateProjectModal(true)}
               />
             </div>
+          )}
+
+          {/* v3.17.2 Phase 2 — create-project modal (flag ON + Super Admin only). */}
+          {projectScopingEnabled && scopingIsSuperAdmin && showCreateProjectModal && (
+            <CreateProjectModal
+              onClose={() => setShowCreateProjectModal(false)}
+              onCreated={project => {
+                setShowCreateProjectModal(false);
+                showToast(`Proyek ${project.code} berhasil dibuat.`, 'ok');
+                refreshScopingProjects();
+              }}
+            />
           )}
 
           {/* VIEW: SETUP HEADER & FORMAT KOLOM (KHUSUS SUPER ADMIN) */}
@@ -6155,9 +6224,9 @@ export default function App() {
                   hidden). Reuses the same ProjectsList as the projects tab. */}
               {projectScopingEnabled && scopingIsAdminOrAbove && (
                 <ProjectsList
-                  projects={MOCK_PROJECTS}
+                  projects={scopingProjectsList}
                   canCreate={scopingIsSuperAdmin}
-                  onCreate={() => showToast('Create Project — Phase 2 handoff (mock data only).', 'info')}
+                  onCreate={() => setShowCreateProjectModal(true)}
                 />
               )}
 

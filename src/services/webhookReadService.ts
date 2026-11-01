@@ -69,6 +69,43 @@ async function callWebhookRead(action: string, extra: Record<string, any> = {}):
 }
 
 /**
+ * v3.17.2 Phase 2 — generic webhook POST returning the FULL parsed JSON
+ * response (`success`, `error`/`message` and payload included), for actions
+ * whose callers need the server's error text (create_project / update_user).
+ *
+ * Deliberate differences from callWebhookRead:
+ *   - returns the response object even when `success` is false (the caller
+ *     surfaces `error`/`message`), and
+ *   - hits the PRIMARY endpoint only — NO candidate-URL fallback, so a write
+ *     action can never be submitted twice (double-create / double-write) by a
+ *     retry against an alternate endpoint.
+ * Returns null only on transport failure / unconfigured endpoint.
+ */
+export async function callWebhookActionRaw(action: string, extra: Record<string, any> = {}): Promise<any | null> {
+  const { url, authKey } = getWebhookEndpoint();
+  if (!url || !authKey) return null;
+  const actorEmail = getActorEmail() || 'finance.geotekindo@gmail.com';
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        action,
+        authKey,
+        actorEmail,
+        _ts: Date.now(),
+        ...extra
+      }),
+    });
+    if (!res.ok) return null;
+    const json = await res.json();
+    if (json && typeof json === 'object') return json;
+  } catch {}
+  return null;
+}
+
+/**
  * Fetch all users from Users sheet via webhook `read_users` action.
  * Returns null if webhook is not configured or call fails.
  */
