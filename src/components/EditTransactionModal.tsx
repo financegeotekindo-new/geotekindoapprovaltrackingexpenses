@@ -92,7 +92,6 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
   const hasPpn = initPpn > 0;
   const hasWht = initWht > 0;
   const [hasPpnFlag, setHasPpnFlag] = useState<boolean>(hasPpn);
-  const [hasWhtFlag, setHasWhtFlag] = useState<boolean>(hasWht);
 
   const initialWhtArticle = detectWhtArticleName({
     whtTaxName: tx.whtTaxName,
@@ -110,7 +109,16 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
       ? !!tx.tanpaNpwp
       : Boolean(childWht?.tanpaNpwp || (childWht?.description && /no\s*npwp|tanpa\s*npwp/i.test(childWht.description)));
 
-  const [whtType, setWhtType] = useState<string>(initialWhtArticle);
+  // v3.17.3: WHT multi-select — tiga checkbox independen (PPh 23 / 21 / 4(2)),
+  // konsisten dengan form input. Lapisan persistensi menyimpan SATU pasal per
+  // transaksi; jika lebih dari satu dicentang, prioritas 23 > 21 > 4(2) menentukan
+  // pasal yang tersimpan — sama persis dengan rantai else-if submitTransaction
+  // di transactionService.ts, sehingga perilaku simpan tidak berubah.
+  const [whtPph23, setWhtPph23] = useState<boolean>(hasWht && initialWhtArticle === 'PPh 23');
+  const [whtPph21, setWhtPph21] = useState<boolean>(hasWht && initialWhtArticle === 'PPh 21');
+  const [whtPph42, setWhtPph42] = useState<boolean>(hasWht && initialWhtArticle === 'PPh 4(2)');
+  const hasWhtFlag = whtPph23 || whtPph21 || whtPph42;
+  const whtType = whtPph23 ? 'PPh 23' : whtPph21 ? 'PPh 21' : 'PPh 4(2)';
   const [tanpaNpwp, setTanpaNpwp] = useState<boolean>(initTanpaNpwp);
   const [vendorNpwp, setVendorNpwp] = useState<string>(tx.vendorNpwp || '');
 
@@ -589,36 +597,43 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                     </label>
                   </div>
 
-                  {/* WHT Checkbox */}
+                  {/* WHT Checkboxes — v3.17.3: multi-select independen PPh 23 / 21 / 4(2) */}
                   <div className={`p-2.5 rounded-lg border transition ${hasWhtFlag ? 'bg-white border-teal-400 shadow-2xs' : 'bg-white/70 border-slate-200'}`}>
-                    <div className="flex items-center justify-between gap-1.5">
-                      <label className="flex items-center gap-2 font-semibold text-slate-800 cursor-pointer">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-semibold text-slate-800 text-[11px] mr-0.5">{t.editTxWhtLabel}:</span>
+                      <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 cursor-pointer bg-white px-2 py-1 rounded-md border border-slate-200">
                         <input
                           type="checkbox"
-                          checked={hasWhtFlag}
-                          onChange={e => setHasWhtFlag(e.target.checked)}
-                          className="rounded accent-teal-600 w-4 h-4 cursor-pointer"
+                          checked={whtPph23}
+                          onChange={e => setWhtPph23(e.target.checked)}
+                          className="rounded accent-teal-600 w-3.5 h-3.5 cursor-pointer"
                         />
-                        <span>{t.editTxWhtLabel} ({whtType})</span>
+                        <span>PPh 23 (2%)</span>
                       </label>
-
-                      {hasWhtFlag && (
-                        <select
-                          value={whtType}
-                          onChange={e => setWhtType(e.target.value)}
-                          className="bg-white border border-slate-300 rounded px-1.5 py-0.5 text-[11px] font-bold text-slate-800 outline-none focus:border-teal-600"
-                        >
-                          <option value="PPh 23">PPh 23 (2%)</option>
-                          <option value="PPh 21">PPh 21 (2.5%)</option>
-                          <option value="PPh 4(2)">PPh 4(2) (10%)</option>
-                        </select>
-                      )}
+                      <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 cursor-pointer bg-white px-2 py-1 rounded-md border border-slate-200">
+                        <input
+                          type="checkbox"
+                          checked={whtPph21}
+                          onChange={e => setWhtPph21(e.target.checked)}
+                          className="rounded accent-teal-600 w-3.5 h-3.5 cursor-pointer"
+                        />
+                        <span>PPh 21 (2.5%)</span>
+                      </label>
+                      <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 cursor-pointer bg-white px-2 py-1 rounded-md border border-slate-200">
+                        <input
+                          type="checkbox"
+                          checked={whtPph42}
+                          onChange={e => setWhtPph42(e.target.checked)}
+                          className="rounded accent-teal-600 w-3.5 h-3.5 cursor-pointer"
+                        />
+                        <span>PPh 4(2) (10%)</span>
+                      </label>
                     </div>
 
                     {hasWhtFlag && (
                       <div className="mt-1.5 pt-1.5 border-t border-slate-100 flex items-center justify-between">
                         <span className="text-[10px] text-slate-500">
-                          {t('editTxWhtDeduction', { rate: effectiveWhtRate })}
+                          {t('editTxWhtDeduction', { rate: effectiveWhtRate })} — {whtType}
                         </span>
                         <span className="font-mono font-bold text-rose-700 text-xs">
                           - {formatRupiah(calcWht)}

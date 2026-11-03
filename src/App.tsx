@@ -1577,15 +1577,20 @@ export default function App() {
         }
 
         // LANGSUNG AUTO-SYNC KE SPREADSHEET & LANGSUNG UPDATE DI SEMUANYA
-        try {
-          await autoSyncAllConnectedSheetData({
-            force: true,
-            sheetId: sheetIdInput.trim(),
-            token: googleToken
-          });
-        } catch (syncAllErr) {
+        // v3.17.3 (perf): fire-and-forget, tidak lagi di-await.
+        // Baris baru SUDAH tertulis di Spreadsheet oleh autoSyncTransactionToWorkspace
+        // di atas (awaited, menentukan teks toast). Re-fetch 4 domain (kas/proyek/user/
+        // transaksi) ini hanya penyegaran cache — memblokir modal print & toast di sini
+        // yang membuat loading terasa lama. Saat pull selesai, event
+        // gate_transactions_updated memperbarui state lewat listener (pola yang sama
+        // dengan call site background sync lainnya di file ini).
+        autoSyncAllConnectedSheetData({
+          force: true,
+          sheetId: sheetIdInput.trim(),
+          token: googleToken
+        }).catch(syncAllErr => {
           console.warn('Auto sync all connected sheet data notice:', syncAllErr);
-        }
+        });
 
         const fresh = getTransactions();
         setTransactions(fresh);
@@ -4001,15 +4006,119 @@ export default function App() {
               )}
 
               <form onSubmit={handleFormSubmit} className="bg-white rounded-xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-6">
-                {/* STEP 1: Proyek, Tanggal & Nominal */}
+                {/* STEP 1: Input Cepat — Vendor, Nominal & Uraian */}
                 <div className="space-y-3.5">
                   <div className="flex items-center justify-between border-b border-slate-100 pb-2">
                     <span className="text-xs font-bold text-[#00204A] flex items-center gap-2">
                       <span className="w-5 h-5 rounded-md bg-[#00204A] text-teal-300 font-mono text-[11px] flex items-center justify-center">1</span>
-                      <span>Proyek, Tanggal &amp; Nominal</span>
+                      <span>Input Cepat: Vendor, Nominal &amp; Uraian</span>
                     </span>
                     <span className="text-[11px] text-slate-400 font-mono">
                       PIC: <strong className="text-slate-700">{user.name || formPic}</strong> ({user.department || formDept})
+                    </span>
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 block mb-1">Vendor / Toko</label>
+                    <input
+                      type="text"
+                      value={formVendor}
+                      onChange={e => setFormVendor(e.target.value)}
+                      placeholder="Nama toko / penerima"
+                      required
+                      className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs text-[#00204A] outline-none focus:border-[#0F9E8E] focus:bg-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 block mb-1">Nominal Pengeluaran / DPP (IDR)</label>
+                    <div className="relative">
+                      <span className="absolute left-3.5 top-2.5 text-xs font-bold text-slate-400">Rp</span>
+                      <input
+                        type="text"
+                        value={formAmount}
+                        onChange={e => {
+                          const digits = e.target.value.replace(/\D/g, '');
+                          setFormAmount(digits ? formatNumberID(digits) : '');
+                        }}
+                        placeholder="0"
+                        required
+                        className="w-full pl-9 pr-20 py-2 bg-slate-50 border border-slate-300 rounded-lg text-base font-bold text-[#00204A] font-mono outline-none focus:border-[#0F9E8E] focus:bg-white"
+                      />
+                      {formAmount && (
+                        <button
+                          type="button"
+                          onClick={() => setFormAmount('')}
+                          className="absolute right-2.5 top-2 text-[10px] px-2 py-0.5 rounded bg-slate-200/80 text-slate-600 hover:text-rose-600 font-semibold"
+                        >
+                          Reset
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                      <span className="text-[10px] text-slate-400 mr-0.5">Nominal Cepat:</span>
+                      {[50000, 100000, 250000, 500000].map(val => (
+                        <button
+                          type="button"
+                          key={val}
+                          onClick={() => {
+                            const cur = Number(formAmount.replace(/\D/g, '')) || 0;
+                            setFormAmount(formatNumberID(cur + val));
+                          }}
+                          className="text-[11px] px-2.5 py-0.5 rounded-md bg-slate-100 hover:bg-teal-50 text-slate-700 hover:text-teal-800 font-mono font-semibold transition border border-slate-200/80"
+                        >
+                          +{val / 1000}rb
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 block mb-1">Uraian Pengeluaran</label>
+                    <input
+                      type="text"
+                      value={formDesc}
+                      onChange={e => setFormDesc(e.target.value)}
+                      placeholder="Contoh: Pembelian BBM solar genset..."
+                      required
+                      className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs text-[#00204A] outline-none focus:border-[#0F9E8E] focus:bg-white"
+                    />
+                    <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                      <span className="text-[10px] text-slate-400">Contoh:</span>
+                      {(DESC_SUGGEST_TEMPLATES[formCategory.charAt(0)] || []).slice(0, 3).map((tpl, i) => (
+                        <button
+                          type="button"
+                          key={i}
+                          onClick={() => setFormDesc(tpl)}
+                          className="text-[10px] px-2 py-0.5 rounded bg-slate-100 hover:bg-teal-50 text-slate-600 hover:text-teal-800 transition truncate max-w-[200px]"
+                        >
+                          + {tpl}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 block mb-1">No. Nota / Invoice (Opsional)</label>
+                    <input
+                      type="text"
+                      value={formInv}
+                      onChange={e => setFormInv(e.target.value)}
+                      placeholder="INV-001"
+                      className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2.5 text-xs text-[#00204A] outline-none focus:border-[#0F9E8E] focus:bg-white font-mono"
+                    />
+                  </div>
+                </div>
+
+                {/* STEP 2: Proyek, Tanggal & Kategori */}
+                <div className="space-y-3.5 pt-2 border-t border-slate-100">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                    <span className="text-xs font-bold text-[#00204A] flex items-center gap-2">
+                      <span className="w-5 h-5 rounded-md bg-[#00204A] text-teal-300 font-mono text-[11px] flex items-center justify-center">2</span>
+                      <span>Proyek, Tanggal &amp; Kategori</span>
+                    </span>
+                    <span className="text-[10px] text-slate-400 font-mono">
+                      COA: {mapCategoryToCoa(formCategory, formDesc)}
                     </span>
                   </div>
 
@@ -4039,76 +4148,6 @@ export default function App() {
                         className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs text-[#00204A] outline-none focus:border-[#0F9E8E] focus:bg-white"
                       />
                     </div>
-                  </div>
-
-                  {/* Prominent Nominal Input */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 items-start">
-                    <div className="sm:col-span-2">
-                      <label className="text-xs font-semibold text-slate-700 block mb-1">Nominal Pengeluaran / DPP (IDR)</label>
-                      <div className="relative">
-                        <span className="absolute left-3.5 top-2.5 text-xs font-bold text-slate-400">Rp</span>
-                        <input
-                          type="text"
-                          value={formAmount}
-                          onChange={e => {
-                            const digits = e.target.value.replace(/\D/g, '');
-                            setFormAmount(digits ? formatNumberID(digits) : '');
-                          }}
-                          placeholder="0"
-                          required
-                          className="w-full pl-9 pr-20 py-2 bg-slate-50 border border-slate-300 rounded-lg text-base font-bold text-[#00204A] font-mono outline-none focus:border-[#0F9E8E] focus:bg-white"
-                        />
-                        {formAmount && (
-                          <button
-                            type="button"
-                            onClick={() => setFormAmount('')}
-                            className="absolute right-2.5 top-2 text-[10px] px-2 py-0.5 rounded bg-slate-200/80 text-slate-600 hover:text-rose-600 font-semibold"
-                          >
-                            Reset
-                          </button>
-                        )}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                        <span className="text-[10px] text-slate-400 mr-0.5">Nominal Cepat:</span>
-                        {[50000, 100000, 250000, 500000].map(val => (
-                          <button
-                            type="button"
-                            key={val}
-                            onClick={() => {
-                              const cur = Number(formAmount.replace(/\D/g, '')) || 0;
-                              setFormAmount(formatNumberID(cur + val));
-                            }}
-                            className="text-[11px] px-2.5 py-0.5 rounded-md bg-slate-100 hover:bg-teal-50 text-slate-700 hover:text-teal-800 font-mono font-semibold transition border border-slate-200/80"
-                          >
-                            +{val / 1000}rb
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="text-xs font-semibold text-slate-700 block mb-1">No. Nota / Invoice (Opsional)</label>
-                      <input
-                        type="text"
-                        value={formInv}
-                        onChange={e => setFormInv(e.target.value)}
-                        placeholder="INV-001"
-                        className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2.5 text-xs text-[#00204A] outline-none focus:border-[#0F9E8E] focus:bg-white font-mono"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* STEP 2: Kategori, Vendor & Uraian */}
-                <div className="space-y-3.5 pt-2 border-t border-slate-100">
-                  <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                    <span className="text-xs font-bold text-[#00204A] flex items-center gap-2">
-                      <span className="w-5 h-5 rounded-md bg-[#00204A] text-teal-300 font-mono text-[11px] flex items-center justify-center">2</span>
-                      <span>Kategori &amp; Detail Pengeluaran</span>
-                    </span>
-                    <span className="text-[10px] text-slate-400 font-mono">
-                      COA: {mapCategoryToCoa(formCategory, formDesc)}
-                    </span>
                   </div>
 
                   {/* Clean 3x3 Category Grid */}
@@ -4141,45 +4180,6 @@ export default function App() {
                           </button>
                         );
                       })}
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-                    <div>
-                      <label className="text-xs font-semibold text-slate-700 block mb-1">Vendor / Toko</label>
-                      <input
-                        type="text"
-                        value={formVendor}
-                        onChange={e => setFormVendor(e.target.value)}
-                        placeholder="Nama toko / penerima"
-                        required
-                        className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs text-[#00204A] outline-none focus:border-[#0F9E8E] focus:bg-white"
-                      />
-                    </div>
-
-                    <div className="sm:col-span-2">
-                      <label className="text-xs font-semibold text-slate-700 block mb-1">Uraian Pengeluaran</label>
-                      <input
-                        type="text"
-                        value={formDesc}
-                        onChange={e => setFormDesc(e.target.value)}
-                        placeholder="Contoh: Pembelian BBM solar genset..."
-                        required
-                        className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs text-[#00204A] outline-none focus:border-[#0F9E8E] focus:bg-white"
-                      />
-                      <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                        <span className="text-[10px] text-slate-400">Contoh:</span>
-                        {(DESC_SUGGEST_TEMPLATES[formCategory.charAt(0)] || []).slice(0, 3).map((tpl, i) => (
-                          <button
-                            type="button"
-                            key={i}
-                            onClick={() => setFormDesc(tpl)}
-                            className="text-[10px] px-2 py-0.5 rounded bg-slate-100 hover:bg-teal-50 text-slate-600 hover:text-teal-800 transition truncate max-w-[200px]"
-                          >
-                            + {tpl}
-                          </button>
-                        ))}
-                      </div>
                     </div>
                   </div>
                 </div>
@@ -4364,14 +4364,7 @@ export default function App() {
                                 <input
                                   type="checkbox"
                                   checked={formHasPph23}
-                                  onChange={e => {
-                                    const checked = e.target.checked;
-                                    setFormHasPph23(checked);
-                                    if (checked) {
-                                      setFormHasPph21(false);
-                                      setFormHasPph42(false);
-                                    }
-                                  }}
+                                  onChange={e => setFormHasPph23(e.target.checked)}
                                   className="rounded accent-[#0F9E8E] w-3.5 h-3.5"
                                 />
                                 <span>WHT PPh 23 ({formTanpaNpwp ? formPph23Pct * 2 : formPph23Pct}%)</span>
@@ -4381,14 +4374,7 @@ export default function App() {
                                 <input
                                   type="checkbox"
                                   checked={formHasPph21}
-                                  onChange={e => {
-                                    const checked = e.target.checked;
-                                    setFormHasPph21(checked);
-                                    if (checked) {
-                                      setFormHasPph23(false);
-                                      setFormHasPph42(false);
-                                    }
-                                  }}
+                                  onChange={e => setFormHasPph21(e.target.checked)}
                                   className="rounded accent-[#0F9E8E] w-3.5 h-3.5"
                                 />
                                 <span>WHT PPh 21 ({formTanpaNpwp ? formPph21Pct * 2 : formPph21Pct}%)</span>
@@ -4398,14 +4384,7 @@ export default function App() {
                                 <input
                                   type="checkbox"
                                   checked={formHasPph42}
-                                  onChange={e => {
-                                    const checked = e.target.checked;
-                                    setFormHasPph42(checked);
-                                    if (checked) {
-                                      setFormHasPph23(false);
-                                      setFormHasPph21(false);
-                                    }
-                                  }}
+                                  onChange={e => setFormHasPph42(e.target.checked)}
                                   className="rounded accent-[#0F9E8E] w-3.5 h-3.5"
                                 />
                                 <span>WHT PPh 4(2) ({formTanpaNpwp ? formPph42Pct * 2 : formPph42Pct}%)</span>
