@@ -4,7 +4,7 @@ import { Transaction } from '../types';
 import { GEOTEKINDO_WARNA_LOGO_BASE64 } from '../constants/logoData';
 import { formatRupiah, formatVoucherDateEn } from '../utils/formatters';
 import { buildApprovalLogQrUrl, generateQrDataUrl } from '../utils/approvalLogHelper';
-import { getSettings } from '../services/transactionService';
+import { getSettings, detectWhtArticleName, resolveTaxPercentage } from '../services/transactionService';
 import { useTranslation } from '../utils/i18n';
 
 interface PettyCashVoucherCardProps {
@@ -58,18 +58,9 @@ export const PettyCashVoucherCard: React.FC<PettyCashVoucherCardProps> = ({
       (c.txId?.endsWith('_BC') && (c.voucherNo === tx.voucherNo || c.voucherNo === `${tx.voucherNo}_BC`))
   );
 
-  const effPpn = tx.ppn || (childPpn ? childPpn.paidIdr || childPpn.receivedIdr : 0);
-  const effWht = tx.wht || (childWht ? childWht.paidIdr || childWht.receivedIdr : 0);
-  const effBankCharge = tx.bankCharge || (childBc ? childBc.paidIdr || childBc.receivedIdr : 0) || 0;
-  const effWhtName =
-    tx.whtTaxName ||
-    (childWht?.simplifiedCategory?.includes('23')
-      ? 'PPh 23'
-      : childWht?.simplifiedCategory?.includes('21')
-      ? 'PPh 21'
-      : childWht?.simplifiedCategory?.includes('4')
-      ? 'PPh 4(2)'
-      : 'PPh 23');
+  const effPpn = tx.ppn || (childPpn ? childPpn.paidIdr || childPpn.receivedIdr || childPpn.ppn || 0 : 0);
+  const effWht = tx.wht || (childWht ? childWht.receivedIdr || childWht.paidIdr || childWht.wht || 0 : 0);
+  const effBankCharge = tx.bankCharge || (childBc ? childBc.paidIdr || childBc.receivedIdr || childBc.bankCharge || 0 : 0) || 0;
 
   const hasTax = Boolean((effPpn && effPpn > 0) || (effWht && effWht > 0));
 
@@ -82,22 +73,21 @@ export const PettyCashVoucherCard: React.FC<PettyCashVoucherCardProps> = ({
     ? Math.max(0, (baseAmount + (effPpn || 0) - (effWht || 0)) + effBankCharge)
     : baseAmount;
 
-  // Cleanly identify WHT tax article ("PPh 23", "PPh 21", "PPh 4(2)") and format fractional rates (e.g. 2.5%)
-  const cleanWhtArticle = (() => {
-    const raw = `${effWhtName || ''} ${childWht?.description || ''} ${tx.description || ''}`.toLowerCase();
-    if (raw.includes('21')) return 'PPh 21';
-    if (raw.includes('4')) return 'PPh 4(2)';
-    return 'PPh 23';
-  })();
+  // Strictly identify WHT tax article ("PPh 23", "PPh 21", "PPh 4(2)") without
+  // false-matching random numbers ("tgl 21", "4 galon") in tx.description.
+  const cleanWhtArticle = detectWhtArticleName({
+    whtTaxName: tx.whtTaxName,
+    childWhtTaxName: childWht?.whtTaxName,
+    childCostCode: childWht?.costCode,
+    childDescription: childWht?.description,
+    childCategory: childWht?.simplifiedCategory,
+    parentDescription: tx.description,
+    whtAmount: effWht,
+    dppAmount: baseAmount
+  });
 
-  const ppnPct =
-    effPpn > 0 && baseAmount > 0
-      ? (Math.round((effPpn / baseAmount) * 1000) / 10).toString().replace(/\.0$/, '')
-      : '11';
-  const whtPct =
-    effWht > 0 && baseAmount > 0
-      ? (Math.round((effWht / baseAmount) * 1000) / 10).toString().replace(/\.0$/, '')
-      : '2';
+  const ppnPct = resolveTaxPercentage(effPpn, baseAmount, childPpn?.description, [11, 12, 1.1, 1.2], '11');
+  const whtPct = resolveTaxPercentage(effWht, baseAmount, childWht?.description, [2, 2.5, 4, 5, 10, 20], '2');
 
   const pmName = tx.approvalPm || 'Sun Songkang';
   const smName = tx.approvalSm || 'Adhitya Mahaputera';

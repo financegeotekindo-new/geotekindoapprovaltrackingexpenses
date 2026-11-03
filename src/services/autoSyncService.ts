@@ -678,6 +678,9 @@ export async function syncApprovalStatusToWorkspace(
       if (updates.receivedIdr !== undefined) normalizedUpdates.RECEIVED_IDR = updates.receivedIdr;
       if (updates.ppn !== undefined) normalizedUpdates.PPN = updates.ppn;
       if (updates.wht !== undefined) normalizedUpdates.WHT = updates.wht;
+      if (updates.costCode !== undefined) normalizedUpdates.COST_CODE = updates.costCode;
+      if (updates.voucherNo !== undefined) normalizedUpdates.VOUCHER_NO = updates.voucherNo;
+      if (updates.flow !== undefined) normalizedUpdates.FLOW = updates.flow;
 
       const res = await fetch(webhookUrl, {
         method: 'POST',

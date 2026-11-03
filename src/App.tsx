@@ -1245,14 +1245,34 @@ export default function App() {
       }
     }
 
+    const prevChildIds = new Set(
+      transactions
+        .filter(
+          t =>
+            t.txId.startsWith(`${editingTx.txId}_`) ||
+            Boolean(
+              editingTx.voucherNo &&
+                t.voucherNo &&
+                (t.voucherNo === `${editingTx.voucherNo}_VAT` ||
+                  t.voucherNo === `${editingTx.voucherNo}_PPN` ||
+                  t.voucherNo === `${editingTx.voucherNo}_WHT` ||
+                  t.voucherNo === `${editingTx.voucherNo}_BC`)
+            )
+        )
+        .map(t => t.txId)
+    );
+
     const res = updateTransactionData(editingTx.txId, finalUpdates, user);
     if (res.success) {
       const fresh = getTransactions();
       setTransactions(fresh);
       saveTransactionsToCloud(fresh, true).catch(() => {});
-      if (selectedTx && selectedTx.txId === editingTx.txId) {
-        const updatedSel = fresh.find(t => t.txId === editingTx.txId);
-        if (updatedSel) setSelectedTx(updatedSel);
+      const updatedParent = fresh.find(t => t.txId === editingTx.txId);
+      if (selectedTx && selectedTx.txId === editingTx.txId && updatedParent) {
+        setSelectedTx(updatedParent);
+      }
+      if (voucherPreviewTx && voucherPreviewTx.txId === editingTx.txId && updatedParent) {
+        setVoucherPreviewTx(updatedParent);
       }
       showToast(
         newFiles && newFiles.length > 0
@@ -1261,8 +1281,50 @@ export default function App() {
         'ok'
       );
 
-      // Sync update to Webhook / Sheets in background
+      // Sync parent update to Webhook / Sheets in background
       syncApprovalStatusToWorkspace(editingTx.txId, finalUpdates, googleToken).catch(() => {});
+
+      // Also sync affected child rows (_PPN, _WHT, _BC) so Google Sheets never retains stale WHT/PPN rows
+      for (const suffix of ['_PPN', '_WHT', '_BC'] as const) {
+        const childId = `${editingTx.txId}${suffix}`;
+        const childRow = fresh.find(
+          t =>
+            t.txId === childId ||
+            Boolean(
+              updatedParent?.voucherNo &&
+                t.voucherNo === `${updatedParent.voucherNo}${suffix === '_PPN' ? '_VAT' : suffix}`
+            )
+        );
+        if (childRow) {
+          if (prevChildIds.has(childRow.txId)) {
+            syncApprovalStatusToWorkspace(
+              childRow.txId,
+              {
+                txDate: childRow.txDate,
+                vendor: childRow.vendor,
+                invNo: childRow.invNo,
+                pic: childRow.pic,
+                dept: childRow.dept,
+                simplifiedCategory: childRow.simplifiedCategory,
+                costCode: childRow.costCode,
+                description: childRow.description,
+                paidIdr: childRow.paidIdr,
+                receivedIdr: childRow.receivedIdr,
+                ppn: childRow.ppn,
+                wht: childRow.wht,
+                voucherNo: childRow.voucherNo,
+                status: childRow.status
+              },
+              googleToken
+            ).catch(() => {});
+          } else {
+            autoSyncTransactionToWorkspace([childRow]).catch(() => {});
+          }
+        } else if (prevChildIds.has(childId)) {
+          deleteTransactionFromWorkspace(childId).catch(() => {});
+        }
+      }
+
       setEditingTx(null);
     } else {
       showToast(res.message, 'err');
@@ -1529,12 +1591,18 @@ export default function App() {
         setTransactions(fresh);
         saveTransactionsToCloud(fresh, true).catch(() => {});
 
-        // Bersihkan input formulir
+        // Bersihkan input formulir beserta pilihan pajak agar tidak terbawa ke transaksi berikutnya
         setFormAmount('');
         setFormDesc('');
         setFormVendor('');
         setFormInv('');
         setFormBankCharge('');
+        setFormHasPpn(false);
+        setFormHasPph23(false);
+        setFormHasPph21(false);
+        setFormHasPph42(false);
+        setFormTanpaNpwp(false);
+        setFormVendorNpwp('');
         setFormFiles([]);
 
         // Tutup modal warning
@@ -4296,7 +4364,14 @@ export default function App() {
                                 <input
                                   type="checkbox"
                                   checked={formHasPph23}
-                                  onChange={e => setFormHasPph23(e.target.checked)}
+                                  onChange={e => {
+                                    const checked = e.target.checked;
+                                    setFormHasPph23(checked);
+                                    if (checked) {
+                                      setFormHasPph21(false);
+                                      setFormHasPph42(false);
+                                    }
+                                  }}
                                   className="rounded accent-[#0F9E8E] w-3.5 h-3.5"
                                 />
                                 <span>WHT PPh 23 ({formTanpaNpwp ? formPph23Pct * 2 : formPph23Pct}%)</span>
@@ -4306,7 +4381,14 @@ export default function App() {
                                 <input
                                   type="checkbox"
                                   checked={formHasPph21}
-                                  onChange={e => setFormHasPph21(e.target.checked)}
+                                  onChange={e => {
+                                    const checked = e.target.checked;
+                                    setFormHasPph21(checked);
+                                    if (checked) {
+                                      setFormHasPph23(false);
+                                      setFormHasPph42(false);
+                                    }
+                                  }}
                                   className="rounded accent-[#0F9E8E] w-3.5 h-3.5"
                                 />
                                 <span>WHT PPh 21 ({formTanpaNpwp ? formPph21Pct * 2 : formPph21Pct}%)</span>
@@ -4316,7 +4398,14 @@ export default function App() {
                                 <input
                                   type="checkbox"
                                   checked={formHasPph42}
-                                  onChange={e => setFormHasPph42(e.target.checked)}
+                                  onChange={e => {
+                                    const checked = e.target.checked;
+                                    setFormHasPph42(checked);
+                                    if (checked) {
+                                      setFormHasPph23(false);
+                                      setFormHasPph21(false);
+                                    }
+                                  }}
                                   className="rounded accent-[#0F9E8E] w-3.5 h-3.5"
                                 />
                                 <span>WHT PPh 4(2) ({formTanpaNpwp ? formPph42Pct * 2 : formPph42Pct}%)</span>

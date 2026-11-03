@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { Transaction } from '../types';
 import { CATEGORIES } from '../services/coaEngine';
+import { getTransactions, detectWhtArticleName } from '../services/transactionService';
 import { formatRupiah, parseCurrency, formatToYmd } from '../utils/formatters';
 import { ReceiptScannerModal } from './ReceiptScannerModal';
 import { useLanguage } from '../utils/i18n';
@@ -70,26 +71,51 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
   const initDpp = tx.flow === 'IN' ? (tx.receivedIdr || 0) : (tx.paidIdr || 0);
   const [amount, setAmount] = useState<string>(initDpp > 0 ? String(initDpp) : '');
 
+  // Look up child rows (_PPN, _WHT, _BC) so editing after a Sheet sync
+  // preserves the exact WHT article (PPh 21 / 23 / 4(2)), Tanpa NPWP, and Bank Charge.
+  const allStored = (() => {
+    try { return getTransactions(); } catch { return []; }
+  })();
+  const childPpn = allStored.find(
+    c => c.txId === `${tx.txId}_PPN` || (tx.voucherNo && c.voucherNo === `${tx.voucherNo}_VAT`)
+  );
+  const childWht = allStored.find(
+    c => c.txId === `${tx.txId}_WHT` || (tx.voucherNo && c.voucherNo === `${tx.voucherNo}_WHT`)
+  );
+  const childBc = allStored.find(
+    c => c.txId === `${tx.txId}_BC` || (tx.voucherNo && c.voucherNo === `${tx.voucherNo}_BC`)
+  );
+
   // Tax state
-  const hasPpn = (tx.ppn || 0) > 0;
-  const hasWht = (tx.wht || 0) > 0;
+  const initPpn = tx.ppn || (childPpn ? childPpn.paidIdr || childPpn.receivedIdr || 0 : 0);
+  const initWht = tx.wht || (childWht ? childWht.receivedIdr || childWht.paidIdr || 0 : 0);
+  const hasPpn = initPpn > 0;
+  const hasWht = initWht > 0;
   const [hasPpnFlag, setHasPpnFlag] = useState<boolean>(hasPpn);
   const [hasWhtFlag, setHasWhtFlag] = useState<boolean>(hasWht);
 
-  // Normalize initial WHT tax article
-  const normalizeWhtArticle = (raw?: string): string => {
-    const r = (raw || '').toLowerCase();
-    if (r.includes('21')) return 'PPh 21';
-    if (r.includes('4')) return 'PPh 4(2)';
-    return 'PPh 23';
-  };
+  const initialWhtArticle = detectWhtArticleName({
+    whtTaxName: tx.whtTaxName,
+    childWhtTaxName: childWht?.whtTaxName,
+    childCostCode: childWht?.costCode,
+    childDescription: childWht?.description,
+    childCategory: childWht?.simplifiedCategory,
+    parentDescription: tx.description,
+    whtAmount: initWht,
+    dppAmount: initDpp
+  });
 
-  const [whtType, setWhtType] = useState<string>(normalizeWhtArticle(tx.whtTaxName));
-  const [tanpaNpwp, setTanpaNpwp] = useState<boolean>(!!tx.tanpaNpwp);
+  const initTanpaNpwp =
+    tx.tanpaNpwp !== undefined
+      ? !!tx.tanpaNpwp
+      : Boolean(childWht?.tanpaNpwp || (childWht?.description && /no\s*npwp|tanpa\s*npwp/i.test(childWht.description)));
+
+  const [whtType, setWhtType] = useState<string>(initialWhtArticle);
+  const [tanpaNpwp, setTanpaNpwp] = useState<boolean>(initTanpaNpwp);
   const [vendorNpwp, setVendorNpwp] = useState<string>(tx.vendorNpwp || '');
 
   // Bank Charge state (bank transfer / service fee)
-  const initBankCharge = tx.bankCharge || 0;
+  const initBankCharge = tx.bankCharge || (childBc ? childBc.paidIdr || childBc.receivedIdr || 0 : 0);
   const [bankCharge, setBankCharge] = useState<string>(initBankCharge > 0 ? String(initBankCharge) : '');
 
   // Rates

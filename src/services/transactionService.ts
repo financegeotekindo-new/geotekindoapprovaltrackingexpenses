@@ -250,7 +250,7 @@ export function normalizeProjectMonthlyVouchers(transactions: Transaction[]): Tr
     });
   });
 
-  return transactions.map(t => {
+  const voucherNormalized = transactions.map(t => {
     if (t.txId?.endsWith('_PPN')) {
       const parentId = t.txId.replace(/_PPN$/, '');
       const parentVoucher = voucherMap.get(parentId) || t.voucherNo;
@@ -281,6 +281,199 @@ export function normalizeProjectMonthlyVouchers(transactions: Transaction[]): Tr
     }
     return t;
   });
+
+  // Hydrate parent transaction tax & bankCharge metadata from child rows (_PPN/_VAT, _WHT, _BC)
+  // so rows synced from Google Sheets never lose their WHT article name, bankCharge, or tax amounts.
+  return voucherNormalized.map(t => {
+    const isChild =
+      t.txId?.endsWith('_PPN') ||
+      t.txId?.endsWith('_WHT') ||
+      t.txId?.endsWith('_BC') ||
+      t.voucherNo?.endsWith('_VAT') ||
+      t.voucherNo?.endsWith('_WHT') ||
+      t.voucherNo?.endsWith('_BC');
+    if (isChild || t.flow === 'IN') return t;
+
+    const ppnChild = voucherNormalized.find(
+      c =>
+        c.txId === `${t.txId}_PPN` ||
+        (t.voucherNo && c.voucherNo === `${t.voucherNo}_VAT`) ||
+        (c.txId?.endsWith('_PPN') && t.voucherNo && (c.voucherNo === t.voucherNo || c.voucherNo === `${t.voucherNo}_VAT`))
+    );
+    const whtChild = voucherNormalized.find(
+      c =>
+        c.txId === `${t.txId}_WHT` ||
+        (t.voucherNo && c.voucherNo === `${t.voucherNo}_WHT`) ||
+        (c.txId?.endsWith('_WHT') && t.voucherNo && (c.voucherNo === t.voucherNo || c.voucherNo === `${t.voucherNo}_WHT`))
+    );
+    const bcChild = voucherNormalized.find(
+      c =>
+        c.txId === `${t.txId}_BC` ||
+        (t.voucherNo && c.voucherNo === `${t.voucherNo}_BC`) ||
+        (c.txId?.endsWith('_BC') && t.voucherNo && (c.voucherNo === t.voucherNo || c.voucherNo === `${t.voucherNo}_BC`))
+    );
+
+    const effPpn = t.ppn || (ppnChild ? ppnChild.paidIdr || ppnChild.receivedIdr || ppnChild.ppn || 0 : 0);
+    const effWht = t.wht || (whtChild ? whtChild.receivedIdr || whtChild.paidIdr || whtChild.wht || 0 : 0);
+    const effBc = t.bankCharge || (bcChild ? bcChild.paidIdr || bcChild.receivedIdr || bcChild.bankCharge || 0 : 0);
+    const effWhtName =
+      effWht > 0
+        ? detectWhtArticleName({
+            whtTaxName: t.whtTaxName,
+            childWhtTaxName: whtChild?.whtTaxName,
+            childCostCode: whtChild?.costCode,
+            childDescription: whtChild?.description,
+            childCategory: whtChild?.simplifiedCategory,
+            parentDescription: t.description,
+            whtAmount: effWht,
+            dppAmount: t.paidIdr || 0
+          })
+        : t.whtTaxName;
+    const effTanpaNpwp =
+      t.tanpaNpwp !== undefined
+        ? t.tanpaNpwp
+        : whtChild?.tanpaNpwp || (whtChild?.description ? /no\s*npwp|tanpa\s*npwp/i.test(whtChild.description) : undefined);
+
+    if (
+      effPpn !== (t.ppn || 0) ||
+      effWht !== (t.wht || 0) ||
+      effBc !== (t.bankCharge || 0) ||
+      (effWht > 0 && effWhtName !== t.whtTaxName) ||
+      (effTanpaNpwp !== undefined && effTanpaNpwp !== t.tanpaNpwp)
+    ) {
+      return {
+        ...t,
+        ...(effPpn > 0 ? { ppn: effPpn } : {}),
+        ...(effWht > 0 ? { wht: effWht, whtTaxName: effWhtName } : {}),
+        ...(effBc > 0 ? { bankCharge: effBc } : {}),
+        ...(effTanpaNpwp !== undefined ? { tanpaNpwp: effTanpaNpwp } : {})
+      };
+    }
+    return t;
+  });
+}
+
+/**
+ * Strictly identifies the WHT tax article ('PPh 21' | 'PPh 23' | 'PPh 4(2)')
+ * without false-matching random numbers like dates ("tgl 21") or quantities ("4 galon")
+ * in the main transaction description.
+ */
+export function detectWhtArticleName(input: {
+  whtTaxName?: string | null;
+  childWhtTaxName?: string | null;
+  childCostCode?: string | null;
+  childDescription?: string | null;
+  childCategory?: string | null;
+  parentDescription?: string | null;
+  whtAmount?: number;
+  dppAmount?: number;
+}): 'PPh 21' | 'PPh 23' | 'PPh 4(2)' {
+  const parseArticle = (raw?: string | null): 'PPh 21' | 'PPh 23' | 'PPh 4(2)' | null => {
+    const s = String(raw || '').trim();
+    if (!s) return null;
+    if (/21/.test(s)) return 'PPh 21';
+    if (/4\s*\(\s*2\s*\)|pph\s*4|42/i.test(s)) return 'PPh 4(2)';
+    if (/23/.test(s)) return 'PPh 23';
+    return null;
+  };
+
+  // 1. Explicit whtTaxName on parent row always takes highest priority
+  const parentExplicit = parseArticle(input.whtTaxName);
+  if (parentExplicit) return parentExplicit;
+
+  // 2. Check WHT-to-DPP percentage when both amounts are positive:
+  //    - 2.5% is uniquely PPh 21 in Indonesian WHT (never PPh 23 or PPh 4(2))
+  //    - If the child row's recorded rate mismatches the actual WHT/DPP ratio (stale child row)
+  //      AND the actual WHT/DPP ratio matches a standard rate, infer from the actual rate
+  //      so we never produce "WHT (PPh 23) 2.5%" or "WHT (PPh 23) 10%"
+  const wht = Number(input.whtAmount) || 0;
+  const dpp = Number(input.dppAmount) || 0;
+  if (wht > 0 && dpp > 0) {
+    const pct = (wht / dpp) * 100;
+    if (Math.abs(pct - 2.5) <= 0.15) return 'PPh 21';
+
+    const childDesc = String(input.childDescription || '');
+    const rateMatch = childDesc.match(/-\s*WHT\s*\([^)]*\)\s*(\d+(?:[.,]\d+)?)\s*%/i);
+    if (rateMatch && rateMatch[1]) {
+      const childPct = parseFloat(rateMatch[1].replace(',', '.'));
+      if (isFinite(childPct) && Math.abs(childPct - pct) > 0.25) {
+        if (Math.abs(pct - 2.5) <= 0.15 || Math.abs(pct - 5) <= 0.15) return 'PPh 21';
+        if (Math.abs(pct - 10) <= 0.25 || Math.abs(pct - 20) <= 0.25) return 'PPh 4(2)';
+        if (Math.abs(pct - 2) <= 0.15 || Math.abs(pct - 4) <= 0.15) return 'PPh 23';
+      }
+    }
+  }
+
+  // 3. Child explicit whtTaxName
+  const childExplicit = parseArticle(input.childWhtTaxName);
+  if (childExplicit) return childExplicit;
+
+  // 4. Child COA costCode (e.g. 210401 = PPh 21, 210402 = PPh 23, 210403 = PPh 4(2))
+  const coa = String(input.childCostCode || '').trim();
+  if (coa) {
+    if (/\b210401\b|JTW4300141|pph\s*21/i.test(coa)) return 'PPh 21';
+    if (/\b210403\b|JTW4300148|pph\s*4/i.test(coa)) return 'PPh 4(2)';
+    if (/\b210402\b|JTW4300143|pph\s*23/i.test(coa)) return 'PPh 23';
+  }
+
+  // 5. Explicit PPh / WHT marker in child description, child category, or parent description
+  for (const textCandidate of [input.childDescription, input.childCategory, input.parentDescription]) {
+    const txt = String(textCandidate || '');
+    if (!txt) continue;
+    if (/\bpph\s*(?:pasal\s*)?21\b|\bwht\s*\(\s*pph\s*21\s*\)/i.test(txt)) return 'PPh 21';
+    if (/\bpph\s*(?:pasal\s*)?4\s*(?:\(\s*2\s*\)|2)?\b|\bwht\s*\(\s*pph\s*4/i.test(txt)) return 'PPh 4(2)';
+    if (/\bpph\s*(?:pasal\s*)?23\b|\bwht\s*\(\s*pph\s*23\s*\)/i.test(txt)) return 'PPh 23';
+  }
+
+  // 6. Rate-based inference when WHT amount and DPP are known (e.g. 2.5% or 5% => PPh 21, 10%/20% => PPh 4(2))
+  if (wht > 0 && dpp > 0) {
+    const pct = (wht / dpp) * 100;
+    if (Math.abs(pct - 2.5) <= 0.15 || Math.abs(pct - 5) <= 0.15) return 'PPh 21';
+    if (Math.abs(pct - 10) <= 0.25 || Math.abs(pct - 20) <= 0.25) return 'PPh 4(2)';
+  }
+
+  return 'PPh 23';
+}
+
+/**
+ * Resolves clean tax percentage string (e.g. '11', '2', '2.5', '4', '10')
+ * by checking explicit suffix in child description first, then snapping to
+ * standard Indonesian tax rates within ±2 IDR rounding tolerance.
+ */
+export function resolveTaxPercentage(
+  taxAmount: number,
+  baseAmount: number,
+  childDescription?: string | null,
+  standardRates: number[] = [11, 12, 2, 2.5, 4, 5, 10],
+  fallback = '2'
+): string {
+  const amt = Number(taxAmount) || 0;
+  const dpp = Number(baseAmount) || 0;
+  if (amt <= 0 || dpp <= 0) return fallback;
+
+  // 1. Check if child description explicitly records the rate (e.g. "- WHT (PPh 21) 2.5%" or "- VAT 11%")
+  const desc = String(childDescription || '');
+  const m = desc.match(/-\s*(?:WHT\s*\([^)]*\)|VAT|PPN)\s*(\d+(?:[.,]\d+)?)\s*%/i);
+  if (m && m[1]) {
+    const parsedRate = parseFloat(m[1].replace(',', '.'));
+    if (isFinite(parsedRate) && parsedRate > 0) {
+      const expectedAmt = Math.round(dpp * (parsedRate / 100));
+      if (Math.abs(expectedAmt - amt) <= Math.max(5, Math.round(dpp * 0.001))) {
+        return String(parsedRate).replace(/\.0$/, '');
+      }
+    }
+  }
+
+  // 2. Snap to standard rate if the Rupiah amount matches within ±2 IDR rounding tolerance
+  for (const rate of standardRates) {
+    const expectedAmt = Math.round(dpp * (rate / 100));
+    if (Math.abs(expectedAmt - amt) <= 2) {
+      return String(rate).replace(/\.0$/, '');
+    }
+  }
+
+  // 3. Fallback to 1-decimal ratio
+  return (Math.round((amt / dpp) * 1000) / 10).toString().replace(/\.0$/, '');
 }
 
 export function getTransactions(): Transaction[] {
@@ -1063,10 +1256,56 @@ export function mergeSheetWithLocalPending(sheetTxs: Transaction[]): Transaction
     return l.syncStatus === 'pending_sync';
   });
 
-  // Combine and deduplicate strictly by txId
+  // Combine and deduplicate strictly by txId, preserving local-only tax metadata
+  // (whtTaxName, bankCharge, vendorNpwp, tanpaNpwp) that Google Sheets does not store in separate columns.
+  const localById = new Map<string, Transaction>();
+  const localByVoucher = new Map<string, Transaction>();
+  for (const l of local) {
+    if (l.txId) localById.set(l.txId, l);
+    if (l.voucherNo) localByVoucher.set(l.voucherNo, l);
+  }
+
   const map = new Map<string, Transaction>();
   for (const s of sheetTxs) {
-    if (s.txId) map.set(s.txId, s);
+    if (s.txId) {
+      const prev = localById.get(s.txId) || (s.voucherNo ? localByVoucher.get(s.voucherNo) : undefined);
+      const sheetWhtChild = sheetTxs.find(
+        c =>
+          c.txId === `${s.txId}_WHT` ||
+          (s.voucherNo && c.voucherNo === `${s.voucherNo}_WHT`)
+      );
+      // Preserve local whtTaxName when:
+      // - sheet row has no whtTaxName, OR
+      // - local row is pending_sync, OR
+      // - sheet has no _WHT child row (so s.whtTaxName was just defaulted by normalizeProjectMonthlyVouchers), OR
+      // - local and sheet WHT amounts match and local had an explicit whtTaxName
+      const preferLocalWhtName =
+        Boolean(prev?.whtTaxName) &&
+        (!s.whtTaxName ||
+          prev?.syncStatus === 'pending_sync' ||
+          !sheetWhtChild ||
+          Number(prev?.wht || 0) === Number(s.wht || 0));
+
+      const resolvedWhtTaxName = preferLocalWhtName
+        ? detectWhtArticleName({
+            whtTaxName: prev?.whtTaxName,
+            childWhtTaxName: sheetWhtChild?.whtTaxName,
+            childCostCode: sheetWhtChild?.costCode,
+            childDescription: sheetWhtChild?.description,
+            parentDescription: s.description,
+            whtAmount: Number(s.wht || prev?.wht || 0),
+            dppAmount: Number(s.paidIdr || prev?.paidIdr || 0)
+          })
+        : s.whtTaxName;
+
+      map.set(s.txId, {
+        ...s,
+        ...(resolvedWhtTaxName ? { whtTaxName: resolvedWhtTaxName } : {}),
+        ...(prev?.bankCharge && !s.bankCharge ? { bankCharge: prev.bankCharge } : {}),
+        ...(prev?.vendorNpwp && !s.vendorNpwp ? { vendorNpwp: prev.vendorNpwp } : {}),
+        ...(prev?.tanpaNpwp !== undefined && s.tanpaNpwp === undefined ? { tanpaNpwp: prev.tanpaNpwp } : {})
+      });
+    }
   }
   for (const p of pendingLocal) {
     if (p.txId && !map.has(p.txId)) {
@@ -1076,7 +1315,7 @@ export function mergeSheetWithLocalPending(sheetTxs: Transaction[]): Transaction
 
   const combined = Array.from(map.values());
   saveTransactions(combined);
-  return combined;
+  return getTransactions();
 }
 
 /**
@@ -1167,12 +1406,18 @@ export function updateTransactionData(
   const allTx = all;
 
   // ---- PPN ------------------------------------------------------------
-  const oldPpn = Number(current.ppn) || 0;
+  const ppnChildIdx = allTx.findIndex(
+    t =>
+      t.txId === `${txId}_PPN` ||
+      Boolean(current.voucherNo && (t.voucherNo === `${current.voucherNo}_VAT` || t.voucherNo === `${current.voucherNo}_PPN`))
+  );
+  const existingPpnChild = ppnChildIdx >= 0 ? allTx[ppnChildIdx] : undefined;
+  const oldPpn = Number(current.ppn) || Number(existingPpnChild?.paidIdr || existingPpnChild?.ppn || 0);
   let newPpn: number;
   if (updates.ppn !== undefined) {
     newPpn = Number(updates.ppn) || 0;
   } else if (updates.paidIdr !== undefined && updates.paidIdr !== current.paidIdr && oldPpn > 0) {
-    const pct = Math.round((oldPpn / (current.paidIdr || 1)) * 100) || 11;
+    const pct = Math.round(((oldPpn / (current.paidIdr || 1)) * 1000)) / 10 || 11;
     newPpn = Math.round(Number(updates.paidIdr) * (pct / 100));
     all[idx].ppn = newPpn;
     updated.ppn = newPpn;
@@ -1180,31 +1425,38 @@ export function updateTransactionData(
     newPpn = oldPpn;
   }
 
-  const ppnChildIdx = allTx.findIndex(t => t.txId === `${txId}_PPN`);
-  if (newPpn > 0 && oldPpn > 0 && ppnChildIdx >= 0) {
-    // Update existing _PPN child
+  // Parent paidIdr IS ALREADY the DPP (Tax Base)
+  const parentDpp = Math.max(1, Number(updates.paidIdr ?? current.paidIdr ?? 0));
+
+  if (newPpn > 0 && ppnChildIdx >= 0) {
+    // Update existing _PPN child in place
     const cur = allTx[ppnChildIdx];
-    const baseDpp = Math.max(1, (updates.paidIdr ?? current.paidIdr ?? 0) - newPpn + (updates.wht ?? current.wht ?? 0));
-    const pct = Math.round((newPpn / baseDpp) * 100) || 11;
+    const pct = resolveTaxPercentage(newPpn, parentDpp, null, [11, 12, 1.1, 1.2], '11');
     allTx[ppnChildIdx] = {
       ...cur,
+      txDate: updated.txDate,
+      vendor: updated.vendor,
+      invNo: updated.invNo,
+      pic: updated.pic,
+      dept: updated.dept,
       status: wasApproved ? ('PENDING_SM' as const) : cur.status,
       paidIdr: newPpn,
       ppn: newPpn,
       description: `${updates.description ?? current.description} - VAT ${pct}%`,
-      voucherNo: current.voucherNo ? `${current.voucherNo}_VAT` : cur.voucherNo,
+      voucherNo: updated.voucherNo ? `${updated.voucherNo}_VAT` : cur.voucherNo,
       syncStatus: 'pending_sync'
     };
-    affectedTxIds.push(cur.txId);
-  } else if (newPpn > 0 && oldPpn === 0) {
+    if (!affectedTxIds.includes(cur.txId)) affectedTxIds.push(cur.txId);
+  } else if (newPpn > 0 && ppnChildIdx === -1) {
     // Create new _PPN child
     const lastUrut = Math.max(0, ...allTx.filter(t => t.projectCode === current.projectCode).map(t => t.noUrut || 0));
+    const pct = resolveTaxPercentage(newPpn, parentDpp, null, [11, 12, 1.1, 1.2], '11');
     allTx.push({
       ...updated,
       txId: `${txId}_PPN`,
-      voucherNo: current.voucherNo ? `${current.voucherNo}_VAT` : '',
+      voucherNo: updated.voucherNo ? `${updated.voucherNo}_VAT` : '',
       costCode: settings.COA_PPN_IN,
-      description: `${updates.description ?? current.description} - VAT`,
+      description: `${updates.description ?? current.description} - VAT ${pct}%`,
       flow: 'OUT',
       paidIdr: newPpn,
       receivedIdr: 0,
@@ -1215,20 +1467,26 @@ export function updateTransactionData(
       status: wasApproved ? ('PENDING_SM' as const) : (current.status || 'PENDING_SM'),
       syncStatus: 'pending_sync'
     });
-    affectedTxIds.push(`${txId}_PPN`);
-  } else if (newPpn === 0 && oldPpn > 0 && ppnChildIdx >= 0) {
+    if (!affectedTxIds.includes(`${txId}_PPN`)) affectedTxIds.push(`${txId}_PPN`);
+  } else if (newPpn === 0 && ppnChildIdx >= 0) {
     // Delete _PPN child
-    affectedTxIds.push(allTx[ppnChildIdx].txId);
+    if (!affectedTxIds.includes(allTx[ppnChildIdx].txId)) affectedTxIds.push(allTx[ppnChildIdx].txId);
     allTx.splice(ppnChildIdx, 1);
   }
 
   // ---- WHT ------------------------------------------------------------
-  const oldWht = Number(current.wht) || 0;
+  const whtChildIdx = allTx.findIndex(
+    t =>
+      t.txId === `${txId}_WHT` ||
+      Boolean(current.voucherNo && t.voucherNo === `${current.voucherNo}_WHT`)
+  );
+  const existingWhtChild = whtChildIdx >= 0 ? allTx[whtChildIdx] : undefined;
+  const oldWht = Number(current.wht) || Number(existingWhtChild?.receivedIdr || existingWhtChild?.wht || 0);
   let newWht: number;
   if (updates.wht !== undefined) {
     newWht = Number(updates.wht) || 0;
   } else if (updates.paidIdr !== undefined && updates.paidIdr !== current.paidIdr && oldWht > 0) {
-    const pct = Math.round((oldWht / (current.paidIdr || 1)) * 100) || 2;
+    const pct = Math.round(((oldWht / (current.paidIdr || 1)) * 1000)) / 10 || 2;
     newWht = Math.round(Number(updates.paidIdr) * (pct / 100));
     all[idx].wht = newWht;
     updated.wht = newWht;
@@ -1236,9 +1494,32 @@ export function updateTransactionData(
     newWht = oldWht;
   }
 
-  const newWhtTaxName = updates.whtTaxName !== undefined ? String(updates.whtTaxName || '') : (current.whtTaxName || '');
+  const newWhtTaxName =
+    newWht > 0
+      ? updates.whtTaxName !== undefined && String(updates.whtTaxName || '').trim() !== ''
+        ? detectWhtArticleName({
+            whtTaxName: updates.whtTaxName,
+            whtAmount: newWht,
+            dppAmount: parentDpp
+          })
+        : detectWhtArticleName({
+            whtTaxName: current.whtTaxName,
+            childWhtTaxName: existingWhtChild?.whtTaxName,
+            childCostCode: existingWhtChild?.costCode,
+            childDescription: existingWhtChild?.description,
+            childCategory: existingWhtChild?.simplifiedCategory,
+            parentDescription: updates.description ?? current.description,
+            whtAmount: newWht,
+            dppAmount: parentDpp
+          })
+      : '';
   const newTanpaNpwp = updates.tanpaNpwp !== undefined ? !!updates.tanpaNpwp : !!current.tanpaNpwp;
-  const whtChildIdx = allTx.findIndex(t => t.txId === `${txId}_WHT`);
+
+  // Ensure parent row always stores the resolved whtTaxName & tanpaNpwp
+  all[idx].whtTaxName = newWhtTaxName;
+  updated.whtTaxName = newWhtTaxName;
+  all[idx].tanpaNpwp = newTanpaNpwp;
+  updated.tanpaNpwp = newTanpaNpwp;
 
   const whtCoaForName = (n: string): string => {
     if (n === 'PPh 21') return settings.COA_PPH21;
@@ -1247,69 +1528,67 @@ export function updateTransactionData(
   };
   const tanpaNpwpNote = newTanpaNpwp ? ' - No NPWP' : '';
   const whtDescription = (n: string, amt: number, dpp: number) => {
-    const pct = dpp > 0 ? Math.round((amt / dpp) * 100) : 0;
+    const pct = resolveTaxPercentage(amt, dpp, null, [2, 2.5, 4, 5, 10, 20], '2');
     return `${updates.description ?? current.description} - WHT (${n}) ${pct}%${tanpaNpwpNote}`;
   };
 
-  if (newWht > 0 && oldWht > 0 && whtChildIdx >= 0) {
-    // Update existing _WHT child
+  if (newWht > 0 && whtChildIdx >= 0) {
+    // Always update existing _WHT child in place (even if parent oldWht was 0 or only tax article changed)
     const cur = allTx[whtChildIdx];
-    const baseDpp = Math.max(1, (updates.paidIdr ?? current.paidIdr ?? 0) - (newPpn) + newWht);
     allTx[whtChildIdx] = {
       ...cur,
+      txDate: updated.txDate,
+      vendor: updated.vendor,
+      invNo: updated.invNo,
+      pic: updated.pic,
+      dept: updated.dept,
       status: wasApproved ? ('PENDING_SM' as const) : cur.status,
       receivedIdr: newWht,
+      paidIdr: 0,
       wht: newWht,
       whtTaxName: newWhtTaxName,
+      tanpaNpwp: newTanpaNpwp,
       costCode: whtCoaForName(newWhtTaxName),
-      description: whtDescription(newWhtTaxName, newWht, baseDpp),
-      voucherNo: current.voucherNo ? `${current.voucherNo}_WHT` : cur.voucherNo,
+      description: whtDescription(newWhtTaxName, newWht, parentDpp),
+      voucherNo: updated.voucherNo ? `${updated.voucherNo}_WHT` : cur.voucherNo,
       syncStatus: 'pending_sync'
     };
-    affectedTxIds.push(cur.txId);
-  } else if (newWht > 0 && oldWht === 0) {
-    // Create new _WHT child
+    if (!affectedTxIds.includes(cur.txId)) affectedTxIds.push(cur.txId);
+  } else if (newWht > 0 && whtChildIdx === -1) {
+    // Create new _WHT child when none existed yet
     const lastUrut = Math.max(0, ...allTx.filter(t => t.projectCode === current.projectCode).map(t => t.noUrut || 0));
-    const baseDpp = Math.max(1, (updates.paidIdr ?? current.paidIdr ?? 0) - newPpn + newWht);
     allTx.push({
       ...updated,
       txId: `${txId}_WHT`,
-      voucherNo: current.voucherNo ? `${current.voucherNo}_WHT` : '',
+      voucherNo: updated.voucherNo ? `${updated.voucherNo}_WHT` : '',
       costCode: whtCoaForName(newWhtTaxName),
-      description: whtDescription(newWhtTaxName, newWht, baseDpp),
+      description: whtDescription(newWhtTaxName, newWht, parentDpp),
       flow: 'IN',
       receivedIdr: newWht,
       paidIdr: 0,
       wht: newWht,
       whtTaxName: newWhtTaxName,
+      tanpaNpwp: newTanpaNpwp,
       ppn: 0,
       noUrut: lastUrut + 1,
       status: wasApproved ? ('PENDING_SM' as const) : (current.status || 'PENDING_SM'),
       syncStatus: 'pending_sync'
     });
-    affectedTxIds.push(`${txId}_WHT`);
-  } else if (newWht === 0 && oldWht > 0 && whtChildIdx >= 0) {
+    if (!affectedTxIds.includes(`${txId}_WHT`)) affectedTxIds.push(`${txId}_WHT`);
+  } else if (newWht === 0 && whtChildIdx >= 0) {
     // Delete _WHT child
-    affectedTxIds.push(allTx[whtChildIdx].txId);
+    if (!affectedTxIds.includes(allTx[whtChildIdx].txId)) affectedTxIds.push(allTx[whtChildIdx].txId);
     allTx.splice(whtChildIdx, 1);
-  } else if (newWht > 0 && (newWhtTaxName !== current.whtTaxName || newTanpaNpwp !== !!current.tanpaNpwp)) {
-    // Same WHT amount but tax-name or Tanpa-NPWP changed → update description & costCode
-    const cur = allTx[whtChildIdx];
-    if (whtChildIdx >= 0) {
-      const baseDpp = Math.max(1, (updates.paidIdr ?? current.paidIdr ?? 0) - newPpn + newWht);
-      allTx[whtChildIdx] = {
-        ...cur,
-        whtTaxName: newWhtTaxName,
-        costCode: whtCoaForName(newWhtTaxName),
-        description: whtDescription(newWhtTaxName, newWht, baseDpp),
-        syncStatus: 'pending_sync'
-      };
-      affectedTxIds.push(cur.txId);
-    }
   }
 
   // ---- Bank Charge ----------------------------------------------------
-  const oldBc = Number(current.bankCharge) || 0;
+  const bcChildIdx = allTx.findIndex(
+    t =>
+      t.txId === `${txId}_BC` ||
+      Boolean(current.voucherNo && t.voucherNo === `${current.voucherNo}_BC`)
+  );
+  const existingBcChild = bcChildIdx >= 0 ? allTx[bcChildIdx] : undefined;
+  const oldBc = Number(current.bankCharge) || Number(existingBcChild?.paidIdr || existingBcChild?.bankCharge || 0);
   let newBc: number;
   if (updates.bankCharge !== undefined) {
     newBc = Number(updates.bankCharge) || 0;
@@ -1317,27 +1596,31 @@ export function updateTransactionData(
     newBc = oldBc;
   }
 
-  const bcChildIdx = allTx.findIndex(t => t.txId === `${txId}_BC`);
-  if (newBc > 0 && oldBc > 0 && bcChildIdx >= 0) {
+  if (newBc > 0 && bcChildIdx >= 0) {
     // Update existing _BC child
     const cur = allTx[bcChildIdx];
     allTx[bcChildIdx] = {
       ...cur,
+      txDate: updated.txDate,
+      vendor: updated.vendor,
+      invNo: updated.invNo,
+      pic: updated.pic,
+      dept: updated.dept,
       status: wasApproved ? ('PENDING_SM' as const) : cur.status,
       paidIdr: newBc,
       bankCharge: newBc,
       description: `${updates.description ?? current.description} - Bank Charge`,
-      voucherNo: current.voucherNo ? `${current.voucherNo}_BC` : cur.voucherNo,
+      voucherNo: updated.voucherNo ? `${updated.voucherNo}_BC` : cur.voucherNo,
       syncStatus: 'pending_sync'
     };
-    affectedTxIds.push(cur.txId);
-  } else if (newBc > 0 && oldBc === 0) {
+    if (!affectedTxIds.includes(cur.txId)) affectedTxIds.push(cur.txId);
+  } else if (newBc > 0 && bcChildIdx === -1) {
     // Create new _BC child
     const lastUrut = Math.max(0, ...allTx.filter(t => t.projectCode === current.projectCode).map(t => t.noUrut || 0));
     allTx.push({
       ...updated,
       txId: `${txId}_BC`,
-      voucherNo: current.voucherNo ? `${current.voucherNo}_BC` : '',
+      voucherNo: updated.voucherNo ? `${updated.voucherNo}_BC` : '',
       costCode: '660303 Financial Expenses-Bank Service Charge/Rounding',
       description: `${updates.description ?? current.description} - Bank Charge`,
       flow: 'OUT',
@@ -1352,10 +1635,10 @@ export function updateTransactionData(
       status: wasApproved ? ('PENDING_SM' as const) : (current.status || 'PENDING_SM'),
       syncStatus: 'pending_sync'
     });
-    affectedTxIds.push(`${txId}_BC`);
-  } else if (newBc === 0 && oldBc > 0 && bcChildIdx >= 0) {
+    if (!affectedTxIds.includes(`${txId}_BC`)) affectedTxIds.push(`${txId}_BC`);
+  } else if (newBc === 0 && bcChildIdx >= 0) {
     // Delete _BC child
-    affectedTxIds.push(allTx[bcChildIdx].txId);
+    if (!affectedTxIds.includes(allTx[bcChildIdx].txId)) affectedTxIds.push(allTx[bcChildIdx].txId);
     allTx.splice(bcChildIdx, 1);
   }
 

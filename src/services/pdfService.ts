@@ -4,7 +4,7 @@ import { Transaction } from '../types';
 import { GEOTEKINDO_WARNA_LOGO_BASE64 } from '../constants/logoData';
 import { formatRupiah, formatVoucherDateEn } from '../utils/formatters';
 import { buildApprovalLogQrUrl } from '../utils/approvalLogHelper';
-import { getSettings } from './transactionService';
+import { getSettings, detectWhtArticleName, resolveTaxPercentage } from './transactionService';
 
 /**
  * Draws a sharp vector QR code directly onto a jsPDF document.
@@ -125,26 +125,26 @@ export function renderVoucherPage(doc: jsPDF, tx: Transaction, preparedByName = 
   // v3.12.6: tax now rolls up into the Amount line above for OUT transactions.
   let effectivePpn = tx.ppn || 0;
   let effectiveWht = tx.wht || 0;
-  let effectiveWhtName = tx.whtTaxName || 'PPh';
+  let effectiveWhtName = tx.whtTaxName || '';
   let effectiveBc = tx.bankCharge || 0;
+  let ppnChild: any = null;
   let whtChild: any = null;
 
-  // v3.16.5: also enter the child lookup when the WHT article name is unknown
-  // (tx.whtTaxName does not survive the Sheets round-trip), not only when
-  // amounts are missing.
+  // v3.16.5+: also enter the child lookup when the WHT article name or PPN
+  // child description is needed, not only when amounts are missing.
   if (!effectivePpn || !effectiveWht || !effectiveBc || !tx.whtTaxName) {
     try {
       const stored = localStorage.getItem('gate_petty_cash_transactions_v40_clean');
       if (stored) {
         const list = JSON.parse(stored);
         if (Array.isArray(list)) {
-          const ppnChild = list.find((c: any) =>
+          ppnChild = list.find((c: any) =>
             c.txId === `${tx.txId}_PPN` ||
             c.voucherNo === `${tx.voucherNo}_VAT` ||
             (c.txId?.endsWith('_PPN') && (c.voucherNo === tx.voucherNo || c.voucherNo === `${tx.voucherNo}_VAT`))
           );
           if (ppnChild && !effectivePpn) {
-            effectivePpn = ppnChild.paidIdr || ppnChild.receivedIdr || 0;
+            effectivePpn = ppnChild.paidIdr || ppnChild.receivedIdr || ppnChild.ppn || 0;
           }
           whtChild = list.find((c: any) =>
             c.txId === `${tx.txId}_WHT` ||
@@ -153,19 +153,10 @@ export function renderVoucherPage(doc: jsPDF, tx: Transaction, preparedByName = 
           );
           if (whtChild) {
             if (!effectiveWht) {
-              effectiveWht = whtChild.paidIdr || whtChild.receivedIdr || 0;
+              effectiveWht = whtChild.paidIdr || whtChild.receivedIdr || whtChild.wht || 0;
             }
-            if (!tx.whtTaxName) {
-              // v3.16.5: the _WHT child keeps the correct whtTaxName written at
-              // creation time — prefer it; guess from the category only as fallback.
-              effectiveWhtName = whtChild.whtTaxName
-                || (whtChild.simplifiedCategory?.includes('23')
-                  ? 'PPh 23'
-                  : whtChild.simplifiedCategory?.includes('21')
-                  ? 'PPh 21'
-                  : whtChild.simplifiedCategory?.includes('4')
-                  ? 'PPh 4(2)'
-                  : effectiveWhtName);
+            if (!tx.whtTaxName && whtChild.whtTaxName) {
+              effectiveWhtName = whtChild.whtTaxName;
             }
           }
           const bcChild = list.find((c: any) =>
@@ -174,7 +165,7 @@ export function renderVoucherPage(doc: jsPDF, tx: Transaction, preparedByName = 
             (c.txId?.endsWith('_BC') && (c.voucherNo === tx.voucherNo || c.voucherNo === `${tx.voucherNo}_BC`))
           );
           if (bcChild && !effectiveBc) {
-            effectiveBc = bcChild.paidIdr || bcChild.receivedIdr || 0;
+            effectiveBc = bcChild.paidIdr || bcChild.receivedIdr || bcChild.bankCharge || 0;
           }
         }
       }
@@ -192,26 +183,21 @@ export function renderVoucherPage(doc: jsPDF, tx: Transaction, preparedByName = 
 
   const hasTaxOrCost = Boolean((effectivePpn && effectivePpn > 0) || (effectiveWht && effectiveWht > 0) || (effectiveBc && effectiveBc > 0));
   if (hasTaxOrCost) {
-    // v3.13.2: Each component on its own line (Tax Base / VAT / WHT / Bank Charge) in
+    // v3.13.2+: Each component on its own line (Tax Base / VAT / WHT / Bank Charge) in
     // italic, with a non-italic "(amount on voucher is net)" note for OUT.
-    const cleanWhtArticlePdf = (() => {
-      // v3.16.5: also scan the _WHT child's description (it carries
-      // "... - WHT (PPh 21) 2.5%"), the same source PettyCashVoucherCard uses,
-      // so the printed voucher and the card stay in agreement.
-      const raw = `${effectiveWhtName || ''} ${whtChild?.description || ''} ${tx.description || ''}`.toLowerCase();
-      if (raw.includes('21')) return 'PPh 21';
-      if (raw.includes('4')) return 'PPh 4(2)';
-      return 'PPh 23';
-    })();
+    const cleanWhtArticlePdf = detectWhtArticleName({
+      whtTaxName: effectiveWhtName,
+      childWhtTaxName: whtChild?.whtTaxName,
+      childCostCode: whtChild?.costCode,
+      childDescription: whtChild?.description,
+      childCategory: whtChild?.simplifiedCategory,
+      parentDescription: tx.description,
+      whtAmount: effectiveWht,
+      dppAmount: baseAmount
+    });
 
-    const ppnPctPdf =
-      effectivePpn > 0 && baseAmount > 0
-        ? (Math.round((effectivePpn / baseAmount) * 1000) / 10).toString().replace(/\.0$/, '')
-        : '11';
-    const whtPctPdf =
-      effectiveWht > 0 && baseAmount > 0
-        ? (Math.round((effectiveWht / baseAmount) * 1000) / 10).toString().replace(/\.0$/, '')
-        : '2';
+    const ppnPctPdf = resolveTaxPercentage(effectivePpn, baseAmount, ppnChild?.description, [11, 12, 1.1, 1.2], '11');
+    const whtPctPdf = resolveTaxPercentage(effectiveWht, baseAmount, whtChild?.description, [2, 2.5, 4, 5, 10, 20], '2');
 
     doc.setFont('helvetica', 'italic');
     doc.setFontSize(8);

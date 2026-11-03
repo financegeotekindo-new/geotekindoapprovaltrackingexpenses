@@ -1,262 +1,178 @@
-/**
- * v3.16.5 verification — WHT article label on the printed voucher PDF.
- *
- * Bug (task 7702725746413816827): tx 22IN06/1026/068 (AC maintenance, PPh 21
- * 2.5%, WHT Rp 2.125) printed as "WHT (PPh 23) 2.5%" because tx.whtTaxName
- * does not survive the Sheets round-trip and pdfService fell through to the
- * 'PPh 23' default, while PettyCashVoucherCard (which also scans the _WHT
- * child's description) showed PPh 21 correctly.
- *
- * Fix under test (src/services/pdfService.ts, renderVoucherPage):
- *   (1) child lookup also runs when the WHT name is unknown (not only when
- *       amounts are missing);
- *   (2) effectiveWhtName prefers whtChild.whtTaxName before the
- *       simplifiedCategory guess;
- *   (3) cleanWhtArticlePdf also scans whtChild.description (parity with
- *       PettyCashVoucherCard).
- *
- * Renders the REAL renderVoucherPage against a recording doc mock and asserts
- * the printed lines. Amount math (DPP + PPN - WHT + Bank Charge) is asserted
- * unchanged. No backend/webhook logic is involved in this script at all.
- *
- * Run: npx tsx scripts/verify-wht-pdf-fix.ts   (or: bun run scripts/verify-wht-pdf-fix.ts)
- */
-
-// Stub browser globals before importing any module that may touch them.
-const store = new Map<string, string>();
-(globalThis as any).localStorage = {
-  getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
-  setItem: (k: string, v: string) => void store.set(k, v),
-  removeItem: (k: string) => void store.delete(k),
-  clear: () => store.clear()
-};
-(globalThis as any).window = (globalThis as any).window || globalThis;
-
-import { renderVoucherPage } from '../src/services/pdfService';
+import {
+  detectWhtArticleName,
+  resolveTaxPercentage,
+  normalizeProjectMonthlyVouchers
+} from '../src/services/transactionService';
 import { Transaction } from '../src/types';
 
-const STORAGE_KEY = 'gate_petty_cash_transactions_v40_clean';
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-let passed = 0;
-let failed = 0;
-function assert(cond: boolean, label: string): void {
-  if (cond) {
-    passed++;
-    console.log(`  PASS  ${label}`);
-  } else {
-    failed++;
-    console.log(`  FAIL  ${label}`);
+function assertEqual<T>(actual: T, expected: T, message: string) {
+  if (actual !== expected) {
+    throw new Error(`FAIL: ${message}\n  Expected: ${JSON.stringify(expected)}\n  Actual:   ${JSON.stringify(actual)}`);
   }
+  console.log(`PASS: ${message} -> ${JSON.stringify(actual)}`);
 }
 
-function makeMockDoc(): { texts: string[] } {
-  const texts: string[] = [];
-  const noop = () => {};
-  return Object.assign(
-    {
-      texts,
-      text: (s: string) => {
-        texts.push(String(s));
-      }
-    },
-    {
-      addImage: noop,
-      setDrawColor: noop,
-      setLineWidth: noop,
-      rect: noop,
-      line: noop,
-      setFont: noop,
-      setFontSize: noop,
-      setTextColor: noop,
-      addPage: noop
-    }
-  );
-}
-
-function seedStorage(rows: Transaction[]): void {
-  store.set(STORAGE_KEY, JSON.stringify(rows));
-}
-
-function baseTx(): Transaction {
-  return {
-    txId: 'T1',
-    voucherNo: '22IN06/1026/068',
-    txDate: '2026-10-26',
-    vendor: 'Berkah Teknik',
-    costCode: '710101 Site Office & Utilities',
-    description: 'AC Maintenance Berkah Teknik',
-    receivedIdr: 0,
-    paidIdr: 85000,
-    balance: 0,
-    invNo: '',
-    pic: 'SOMEONE',
-    dept: 'PROYEK',
-    type: 'PETTY_CASH',
-    source: 'spreadsheet',
-    noUrut: 68,
-    approvalSm: '',
-    approvalPm: '',
-    status: 'PENDING_SM',
-    simplifiedCategory: '7. Site Office & Utilities',
-    createdBy: 'maker@site',
-    projectCode: '22IN06',
-    flow: 'OUT',
-    ppn: 0,
-    wht: 0,
-    whtTaxName: undefined,
-    bankCharge: 0
-  };
-}
-
-/**
- * Main-row shape after the Sheets round-trip: amounts present, whtTaxName
- * gone (webhook read_transactions does not carry it) — the bug's precondition.
- */
-function mainTx(over: Partial<Transaction>): Transaction {
-  return Object.assign(baseTx(), over);
-}
-
-function whtChild(over: Partial<Transaction>): Transaction {
-  return Object.assign(
-    baseTx(),
-    {
-      txId: 'T1_WHT',
-      voucherNo: '22IN06/1026/068_WHT',
-      flow: 'IN' as const,
-      paidIdr: 0,
-      receivedIdr: 0
-    },
-    over
-  );
-}
-
-function renderAndGetLines(tx: Transaction): string[] {
-  const doc: any = makeMockDoc();
-  renderVoucherPage(doc, tx, 'DJOLLY.P');
-  return doc.texts;
-}
-
-function hasLine(lines: string[], needle: string): boolean {
-  return lines.some((l) => l === needle);
-}
-
-// ---------------------------------------------------------------------------
-// [1] Reported bug — PPh 21 2.5% after Sheets round-trip (child has whtTaxName)
-// ---------------------------------------------------------------------------
-console.log('[1] PPh 21 2.5% round-trip (reported tx 22IN06/1026/068)');
+// 1. Test false-positive numbers in transaction description ("tgl 21", "4 galon", "2024")
 {
-  seedStorage([
-    mainTx({ wht: 2125, bankCharge: 2500 }),
-    whtChild({
-      receivedIdr: 2125,
-      whtTaxName: 'PPh 21',
-      description: 'AC Maintenance Berkah Teknik - WHT (PPh 21) 2.5%'
+  assertEqual(
+    detectWhtArticleName({
+      parentDescription: 'Sewa alat tanggal 21 April 2024 sebanyak 4 unit',
+      childCostCode: '22211601 + JTW4300143 PPh 23',
+      childDescription: 'Sewa alat tanggal 21 April 2024 sebanyak 4 unit - WHT (PPh 23) 2%',
+      whtAmount: 20000,
+      dppAmount: 1000000
     }),
-    mainTx({ txId: 'T1_BC', voucherNo: '22IN06/1026/068_BC', paidIdr: 2500 })
-  ]);
-  const lines = renderAndGetLines(mainTx({ wht: 2125, bankCharge: 2500 }));
-  assert(hasLine(lines, 'WHT (PPh 21) 2.5% : Rp 2.125'), 'prints "WHT (PPh 21) 2.5% : Rp 2.125"');
-  assert(!lines.some((l) => l.includes('PPh 23')), 'no PPh 23 label anywhere');
-  // Amount = DPP + PPN - WHT + Bank Charge = 85.000 + 0 - 2.125 + 2.500 = 85.375
-  assert(hasLine(lines, 'Rp 85.375'), 'Amount unchanged: Rp 85.375 (85.000 + 0 − 2.125 + 2.500)');
-  assert(hasLine(lines, 'Tax Base (DPP) : Rp 85.000'), 'DPP line unchanged: Rp 85.000');
-  assert(hasLine(lines, 'Bank Charge : Rp 2.500'), 'Bank Charge line unchanged: Rp 2.500');
-}
-
-// ---------------------------------------------------------------------------
-// [2] PPh 23 2% round-trip — must stay PPh 23
-// ---------------------------------------------------------------------------
-console.log('[2] PPh 23 2% round-trip');
-{
-  seedStorage([
-    mainTx({ txId: 'T2', voucherNo: '22IN06/1026/069', wht: 1700 }),
-    whtChild({
-      txId: 'T2_WHT',
-      voucherNo: '22IN06/1026/069_WHT',
-      receivedIdr: 1700,
-      whtTaxName: 'PPh 23',
-      description: 'Sewa Alat - WHT (PPh 23) 2%'
-    })
-  ]);
-  const lines = renderAndGetLines(
-    mainTx({ txId: 'T2', voucherNo: '22IN06/1026/069', wht: 1700 })
+    'PPh 23',
+    'Description with "21", "2024", and "4" should NOT override PPh 23 to PPh 21 or PPh 4(2)'
   );
-  assert(hasLine(lines, 'WHT (PPh 23) 2% : Rp 1.700'), 'prints "WHT (PPh 23) 2% : Rp 1.700"');
-  assert(!lines.some((l) => l.includes('PPh 21')), 'no PPh 21 label anywhere');
-  // Amount = 85.000 + 0 - 1.700 + 0 = 83.300
-  assert(hasLine(lines, 'Rp 83.300'), 'Amount unchanged: Rp 83.300');
-}
 
-// ---------------------------------------------------------------------------
-// [3] PPh 4(2) 10% round-trip — must show PPh 4(2)
-// ---------------------------------------------------------------------------
-console.log('[3] PPh 4(2) 10% round-trip');
-{
-  seedStorage([
-    mainTx({ txId: 'T3', voucherNo: '22IN06/1026/070', wht: 8500 }),
-    whtChild({
-      txId: 'T3_WHT',
-      voucherNo: '22IN06/1026/070_WHT',
-      receivedIdr: 8500,
-      whtTaxName: 'PPh 4(2)',
-      description: 'Jasa Konstruksi - WHT (PPh 4(2)) 10%'
-    })
-  ]);
-  const lines = renderAndGetLines(
-    mainTx({ txId: 'T3', voucherNo: '22IN06/1026/070', wht: 8500 })
+  // Even without child row or whtTaxName, 2% with numbers "21" and "4" in description must remain PPh 23
+  assertEqual(
+    detectWhtArticleName({
+      parentDescription: 'Sewa alat tanggal 21 April 2024 sebanyak 4 unit',
+      whtAmount: 20000,
+      dppAmount: 1000000
+    }),
+    'PPh 23',
+    'Parent row alone with 2% rate and "21"/"4" in description remains PPh 23'
   );
-  assert(hasLine(lines, 'WHT (PPh 4(2)) 10% : Rp 8.500'), 'prints "WHT (PPh 4(2)) 10% : Rp 8.500"');
 }
 
-// ---------------------------------------------------------------------------
-// [4] Legacy child — no whtTaxName anywhere, only the child description
-//     carries the article (created before whtTaxName existed)
-// ---------------------------------------------------------------------------
-console.log('[4] Legacy child without whtTaxName (description-only signal)');
+// 2. Test PPh 21 2.5% detection & percentage resolution
 {
-  seedStorage([
-    mainTx({ txId: 'T4', voucherNo: '22IN06/1026/071', wht: 2125 }),
-    whtChild({
-      txId: 'T4_WHT',
-      voucherNo: '22IN06/1026/071_WHT',
-      receivedIdr: 2125,
-      // no whtTaxName on purpose
-      description: 'AC Maintenance Berkah Teknik - WHT (PPh 21) 2.5%'
-    })
-  ]);
-  const lines = renderAndGetLines(
-    mainTx({ txId: 'T4', voucherNo: '22IN06/1026/071', wht: 2125 })
+  const childDesc = 'Jasa Tenaga Ahli tgl 23 Maret - WHT (PPh 21) 2.5%';
+  const pct = resolveTaxPercentage(25000, 1000000, childDesc);
+  assertEqual(pct, '2.5', 'Fractional WHT rate 2.5% is preserved accurately');
+  assertEqual(
+    detectWhtArticleName({
+      parentDescription: 'Jasa Tenaga Ahli tgl 23 Maret',
+      childCostCode: '22211601 + JTW4300141 PPh 21',
+      childDescription: childDesc,
+      whtAmount: 25000,
+      dppAmount: 1000000
+    }),
+    'PPh 21',
+    'PPh 21 detected accurately even when description has "tgl 23"'
   );
-  assert(hasLine(lines, 'WHT (PPh 21) 2.5% : Rp 2.125'), 'description-only path still yields PPh 21');
 }
 
-// ---------------------------------------------------------------------------
-// [5] Direct path — main row HAS whtTaxName, no children in storage
-// ---------------------------------------------------------------------------
-console.log('[5] Direct tx.whtTaxName path (no children in storage)');
+// 3. Test IDR rounding tolerance on odd DPP amounts (e.g. DPP = 333,333 with 11% VAT = 36,667)
 {
-  seedStorage([mainTx({ txId: 'T5', voucherNo: '22IN06/1026/072', wht: 2125, whtTaxName: 'PPh 21' })]);
-  const lines = renderAndGetLines(
-    mainTx({ txId: 'T5', voucherNo: '22IN06/1026/072', wht: 2125, whtTaxName: 'PPh 21' })
+  const vatPct = resolveTaxPercentage(36667, 333333, 'Pembelian Material - VAT 11%');
+  assertEqual(vatPct, '11', 'Explicit child description VAT 11% is used cleanly');
+
+  const vatPctFromMath = resolveTaxPercentage(36667, 333333, 'Pembelian Material');
+  assertEqual(vatPctFromMath, '11', '11% VAT snaps cleanly within ±2 IDR tolerance on odd DPP');
+}
+
+// 4. Test normalizeProjectMonthlyVouchers hydration of parent fields from child rows after Sheet sync
+{
+  const baseRow: Omit<Transaction, 'txId' | 'voucherNo' | 'costCode' | 'description' | 'receivedIdr' | 'paidIdr' | 'balance'> = {
+    txDate: '2026-03-15',
+    vendor: 'CV Karya Mandiri',
+    invNo: 'INV-001',
+    pic: 'Budi',
+    dept: 'Engineering',
+    type: 'EXPENSE',
+    noUrut: 1,
+    approvalSm: 'APPROVED',
+    approvalPm: 'PENDING',
+    status: 'PENDING_PM',
+    simplifiedCategory: 'Service',
+    createdBy: 'budi@geotekindo.com',
+    projectCode: '26IN04',
+    flow: 'OUT',
+    source: 'spreadsheet'
+  };
+
+  const sheetRows: Transaction[] = [
+    {
+      ...baseRow,
+      txId: 'TX3',
+      voucherNo: '26IN04/0326/001',
+      costCode: '510101',
+      description: 'Upah harian borongan 4 orang tgl 23',
+      receivedIdr: 0,
+      paidIdr: 2000000,
+      balance: 8000000
+      // Note: wht, whtTaxName, bankCharge are missing on raw Sheet parent row!
+    },
+    {
+      ...baseRow,
+      txId: 'TX3_WHT',
+      voucherNo: '26IN04/0326/001_WHT',
+      costCode: '22211601 + JTW4300141 PPh 21',
+      description: 'Upah harian borongan 4 orang tgl 23 - WHT (PPh 21) 2.5% (No NPWP)',
+      receivedIdr: 60000,
+      paidIdr: 0,
+      balance: 8060000
+    },
+    {
+      ...baseRow,
+      txId: 'TX3_BC',
+      voucherNo: '26IN04/0326/001_BC',
+      costCode: '621501',
+      description: 'Upah harian borongan 4 orang tgl 23 - Bank Charge',
+      receivedIdr: 0,
+      paidIdr: 6500,
+      balance: 8053500
+    }
+  ];
+
+  const normalized = normalizeProjectMonthlyVouchers(sheetRows);
+  const hydratedParent = normalized.find(r => r.txId === 'TX3')!;
+
+  assertEqual(hydratedParent.wht, 60000, 'Parent wht hydrated from _WHT child');
+  assertEqual(hydratedParent.whtTaxName, 'PPh 21', 'Parent whtTaxName hydrated as PPh 21 from _WHT child');
+  assertEqual(hydratedParent.tanpaNpwp, true, 'Parent tanpaNpwp hydrated from (No NPWP) tag');
+  assertEqual(hydratedParent.bankCharge, 6500, 'Parent bankCharge hydrated from _BC child');
+}
+
+// 5. Test exact user scenario: PPh 21 (2.5%) clicked in modal, even if a stale _WHT child row had PPh 23
+{
+  // Case A: Parent has explicit whtTaxName = 'PPh 21' and 2.5% WHT, stale child has PPh 23
+  assertEqual(
+    detectWhtArticleName({
+      whtTaxName: 'PPh 21',
+      childWhtTaxName: 'PPh 23',
+      childCostCode: '22211601 + JTW4300143 PPh 23',
+      childDescription: 'Jasa Konsultan - WHT (PPh 23) 2%',
+      parentDescription: 'Jasa Konsultan',
+      whtAmount: 25000,
+      dppAmount: 1000000
+    }),
+    'PPh 21',
+    'Explicit parent whtTaxName = PPh 21 overrides stale PPh 23 child row'
   );
-  assert(hasLine(lines, 'WHT (PPh 21) 2.5% : Rp 2.125'), 'main-row whtTaxName honored without children');
+
+  // Case B: Sheet sync stripped parent whtTaxName (undefined), parent WHT is 2.5% (25,000 of 1,000,000),
+  // and stale child row in Sheet still says PPh 23 -> 2.5% rate must still resolve to PPh 21!
+  assertEqual(
+    detectWhtArticleName({
+      whtTaxName: undefined,
+      childCostCode: '22211601 + JTW4300143 PPh 23',
+      childDescription: 'Jasa Konsultan - WHT (PPh 23) 2%',
+      parentDescription: 'Jasa Konsultan',
+      whtAmount: 25000,
+      dppAmount: 1000000
+    }),
+    'PPh 21',
+    '2.5% WHT rate unambiguously resolves to PPh 21 even when stale child row says PPh 23'
+  );
+
+  // Case C: Parent WHT edited to PPh 4(2) 10% (100,000 of 1,000,000), stale child says PPh 23 2%
+  assertEqual(
+    detectWhtArticleName({
+      whtTaxName: undefined,
+      childCostCode: '22211601 + JTW4300143 PPh 23',
+      childDescription: 'Sewa Gedung - WHT (PPh 23) 2%',
+      parentDescription: 'Sewa Gedung',
+      whtAmount: 100000,
+      dppAmount: 1000000
+    }),
+    'PPh 4(2)',
+    '10% WHT rate overrides stale 2% PPh 23 child row'
+  );
 }
 
-// ---------------------------------------------------------------------------
-// [6] Regression control — no tax at all: no tax block, plain Amount
-// ---------------------------------------------------------------------------
-console.log('[6] No-tax control (no tax block printed)');
-{
-  seedStorage([mainTx({ txId: 'T6', voucherNo: '22IN06/1026/073' })]);
-  const lines = renderAndGetLines(mainTx({ txId: 'T6', voucherNo: '22IN06/1026/073' }));
-  assert(!lines.some((l) => l.startsWith('*Additional Tax & Fee Information')), 'no tax block for plain tx');
-  assert(hasLine(lines, 'Rp 85.000'), 'Amount = gross Rp 85.000');
-}
-
-// ---------------------------------------------------------------------------
-console.log(`\nRESULT: ${passed} passed, ${failed} failed`);
-if (failed > 0) process.exit(1);
+console.log('\nAll WHT & Tax note verification checks passed!');
