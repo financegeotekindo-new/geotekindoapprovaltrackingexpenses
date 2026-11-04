@@ -20,7 +20,32 @@ export function extractYmFromTxDate(txDate: string): string {
   if (txDate && txDate.includes('-') && txDate.length >= 7) {
     return txDate.slice(5, 7) + txDate.slice(2, 4);
   }
-  return '1026';
+  const now = new Date();
+  return `${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getFullYear()).slice(-2)}`;
+}
+
+/**
+ * Parses an existing official voucher number (e.g. "22IN06/1026/005" or "22IN06/IN/1026/005")
+ * into its projectCode, 4-digit MMYY period, numeric sequence, and inflow flag.
+ * Returns null if empty or still a placeholder.
+ */
+export function parseVoucherMeta(voucherNo?: string | null): {
+  projectCode: string;
+  ym: string;
+  seq: number;
+  isInflow: boolean;
+} | null {
+  if (!voucherNo || typeof voucherNo !== 'string') return null;
+  if (isUnnumberedVoucherPlaceholder(voucherNo)) return null;
+  const clean = voucherNo.trim().replace(/_(VAT|WHT|BC|PPN)$/i, '');
+  const m = clean.match(/^([A-Z0-9_-]+)\/(?:(IN)\/)?(\d{4})\/(\d+)$/i);
+  if (!m) return null;
+  return {
+    projectCode: m[1].toUpperCase(),
+    isInflow: Boolean(m[2]),
+    ym: m[3],
+    seq: parseInt(m[4], 10) || 0
+  };
 }
 
 export const DEFAULT_SETTINGS: SystemSettings = {
@@ -29,7 +54,7 @@ export const DEFAULT_SETTINGS: SystemSettings = {
   PRINT_FORM_NO: 'Form No. FI-FIN-0213-04-RO',
   TAX_PPN_PCT: '11',
   TAX_PPH23_PCT: '2',
-  TAX_PPH21_PCT: '5',
+  TAX_PPH21_PCT: '2.5',
   TAX_PPH42_PCT: '10',
   COA_PPN_IN: '2221010101 Tax Payable-VAT-General -Input VAT',
   COA_PPH23: '22211601 + JTW4300143 PPh 23',
@@ -89,22 +114,47 @@ export function getNextProjectMonthlySeq(
   const pCode = (projectCode || '').trim().toUpperCase();
   const ym = extractYmFromTxDate(txDate);
 
-  let count = 0;
+  let maxSeq = 0;
+  let filledCount = 0;
 
   transactions.forEach(t => {
     if (t.status === 'DELETED') return;
     // Abaikan baris anak pajak (PPN/PPh) dan Bank Charge agar tidak memajukan nomor sequence
-    if (t.txId?.endsWith('_PPN') || t.txId?.endsWith('_WHT') || t.txId?.endsWith('_BC')) return;
+    if (
+      t.txId?.endsWith('_PPN') ||
+      t.txId?.endsWith('_WHT') ||
+      t.txId?.endsWith('_BC') ||
+      t.voucherNo?.endsWith('_VAT') ||
+      t.voucherNo?.endsWith('_WHT') ||
+      t.voucherNo?.endsWith('_BC')
+    ) {
+      return;
+    }
 
     const tProject = (t.projectCode || '').trim().toUpperCase();
     const tYm = extractYmFromTxDate(t.txDate);
+    const meta = parseVoucherMeta(t.voucherNo);
 
-    if (tProject === pCode && tYm === ym) {
-      count++;
+    if (meta && meta.projectCode === pCode && meta.ym === ym) {
+      filledCount++;
+      if (meta.seq > maxSeq) maxSeq = meta.seq;
+      return;
+    }
+
+    if (tProject === pCode && tYm === ym && !isUnnumberedVoucherPlaceholder(t.voucherNo)) {
+      filledCount++;
+      const cleanV = String(t.voucherNo || '').trim().replace(/_(VAT|WHT|BC|PPN)$/i, '');
+      const tailMatch = cleanV.match(/\/(\d+)$/);
+      if (tailMatch) {
+        const seqNum = parseInt(tailMatch[1], 10);
+        if (!isNaN(seqNum) && seqNum > maxSeq) {
+          maxSeq = seqNum;
+        }
+      }
     }
   });
 
-  return count + 1;
+  return Math.max(maxSeq, filledCount) + 1;
 }
 
 /**
@@ -206,6 +256,70 @@ export function assignUnnumberedVouchers(transactions: Transaction[]): Transacti
 }
 
 /**
+ * Finds the exact tax or bank-charge child row (_PPN, _WHT, _BC) belonging to a parent transaction.
+ * Priority:
+ * 1. Exact txId match (`${parentTx.txId}_${kind}`) across the entire transaction list.
+ *    This prevents `.find()` from accidentally matching an earlier row in the array
+ *    that happens to have a colliding or placeholder voucherNo.
+ * 2. Fallback to voucherNo suffix match (`${cleanParentVoucher}_VAT` / `_WHT` / `_BC`) ONLY when
+ *    parentTx has a real (non-placeholder) voucherNo AND the candidate child row does not
+ *    explicitly belong to a different parent's txId.
+ */
+export function findTaxChildRow(
+  allTransactions: Transaction[],
+  parentTx: Pick<Transaction, 'txId' | 'voucherNo' | 'projectCode' | 'txDate' | 'noUrut'>,
+  kind: 'PPN' | 'WHT' | 'BC'
+): Transaction | undefined {
+  if (!Array.isArray(allTransactions) || allTransactions.length === 0 || !parentTx) {
+    return undefined;
+  }
+
+  const parentId = String(parentTx.txId || '').trim();
+  const txIdSuffix = `_${kind}`;
+
+  // Pass 1: Strict txId match (${parentId}_PPN / _WHT / _BC)
+  if (parentId) {
+    const exactById = allTransactions.find(c => c && c.txId === `${parentId}${txIdSuffix}`);
+    if (exactById) return exactById;
+  }
+
+  // Pass 2: Voucher-based fallback (only for real, non-placeholder voucher numbers)
+  const rawParentVoucher = String(parentTx.voucherNo || '').trim();
+  if (!rawParentVoucher || isUnnumberedVoucherPlaceholder(rawParentVoucher)) {
+    return undefined;
+  }
+
+  const cleanParentVoucher = rawParentVoucher.replace(/_(VAT|WHT|BC|PPN)$/i, '');
+  const expectedVoucherSuffixes =
+    kind === 'PPN' ? [`${cleanParentVoucher}_VAT`, `${cleanParentVoucher}_PPN`] : [`${cleanParentVoucher}_${kind}`];
+
+  return allTransactions.find(c => {
+    if (!c) return false;
+    const cTxId = String(c.txId || '').trim();
+    const cVoucher = String(c.voucherNo || '').trim();
+
+    // If the candidate child has an explicit non-migrated parent txId that differs from parentTx.txId,
+    // reject it immediately so a duplicate/colliding voucherNo can never cross-contaminate PPh types.
+    if (parentId && !parentId.startsWith('MIG_') && cTxId.endsWith(txIdSuffix)) {
+      const candidateParentId = cTxId.slice(0, -txIdSuffix.length);
+      if (candidateParentId && !candidateParentId.startsWith('MIG_') && candidateParentId !== parentId) {
+        return false;
+      }
+    }
+
+    if (expectedVoucherSuffixes.includes(cVoucher)) {
+      return true;
+    }
+
+    if (cTxId.endsWith(txIdSuffix) && (cVoucher === cleanParentVoucher || expectedVoucherSuffixes.includes(cVoucher))) {
+      return true;
+    }
+
+    return false;
+  });
+}
+
+/**
  * Normalizes all transactions so voucher numbers follow [projectCode]/[MMYY]/[nomortransaksi]
  * grouped by projectCode and MMYY, ordered chronologically.
  */
@@ -214,7 +328,17 @@ export function normalizeProjectMonthlyVouchers(transactions: Transaction[]): Tr
 
   transactions.forEach(t => {
     if (t.status === 'DELETED') return;
-    if (t.txId?.endsWith('_PPN') || t.txId?.endsWith('_WHT') || t.txId?.endsWith('_BC')) return;
+    if (
+      t.txId?.endsWith('_PPN') ||
+      t.txId?.endsWith('_WHT') ||
+      t.txId?.endsWith('_BC') ||
+      t.voucherNo?.endsWith('_VAT') ||
+      t.voucherNo?.endsWith('_PPN') ||
+      t.voucherNo?.endsWith('_WHT') ||
+      t.voucherNo?.endsWith('_BC')
+    ) {
+      return;
+    }
 
     const pCode = (t.projectCode || 'PROJ').trim().toUpperCase();
     const ym = extractYmFromTxDate(t.txDate);
@@ -240,13 +364,39 @@ export function normalizeProjectMonthlyVouchers(transactions: Transaction[]): Tr
       return (a.createdAt || '').localeCompare(b.createdAt || '');
     });
 
-    txList.forEach((t, idx) => {
-      const seqStr = String(idx + 1).padStart(3, '0');
-      const isInflow = t.flow === 'IN' || t.type === 'TOPUP';
-      const targetVoucher = (t.voucherNo && t.voucherNo.trim())
-        ? t.voucherNo.trim()
-        : (isInflow ? `${pCode}/IN/${ym}/${seqStr}` : `${pCode}/${ym}/${seqStr}`);
-      voucherMap.set(t.txId, targetVoucher);
+    // 1. Jangan pernah mengganti VOUCHER_NO yang sudah terisi; catat nomor urut tertinggi yang sudah ada
+    let maxExistingSeq = 0;
+    let filledCount = 0;
+    txList.forEach(t => {
+      const rawV = (t.voucherNo || '').trim();
+      if (rawV && !isUnnumberedVoucherPlaceholder(rawV)) {
+        filledCount++;
+        const meta = parseVoucherMeta(rawV);
+        if (meta && meta.seq > maxExistingSeq) {
+          maxExistingSeq = meta.seq;
+        } else {
+          const cleanV = rawV.replace(/_(VAT|WHT|BC|PPN)$/i, '');
+          const tail = cleanV.match(/\/(\d+)$/);
+          if (tail) {
+            const s = parseInt(tail[1], 10);
+            if (!isNaN(s) && s > maxExistingSeq) maxExistingSeq = s;
+          }
+        }
+      }
+    });
+
+    // 2. Untuk baris yang masih kosong atau placeholder (___), lanjutkan nomor dari urutan tertinggi berdasarkan urutan DATE
+    let runningSeq = Math.max(maxExistingSeq, filledCount);
+    txList.forEach(t => {
+      if (t.voucherNo && t.voucherNo.trim() && !isUnnumberedVoucherPlaceholder(t.voucherNo)) {
+        voucherMap.set(t.txId, t.voucherNo.trim());
+      } else {
+        runningSeq++;
+        const seqStr = String(runningSeq).padStart(3, '0');
+        const isInflow = t.flow === 'IN' || t.type === 'TOPUP';
+        const targetVoucher = isInflow ? `${pCode}/IN/${ym}/${seqStr}` : `${pCode}/${ym}/${seqStr}`;
+        voucherMap.set(t.txId, targetVoucher);
+      }
     });
   });
 
@@ -255,7 +405,7 @@ export function normalizeProjectMonthlyVouchers(transactions: Transaction[]): Tr
       const parentId = t.txId.replace(/_PPN$/, '');
       const parentVoucher = voucherMap.get(parentId) || t.voucherNo;
       if (parentVoucher) {
-        const cleanParent = parentVoucher.replace(/_(VAT|WHT|BC)$/, '');
+        const cleanParent = parentVoucher.replace(/_(VAT|WHT|BC|PPN)$/i, '');
         return { ...t, voucherNo: `${cleanParent}_VAT` };
       }
     }
@@ -263,7 +413,7 @@ export function normalizeProjectMonthlyVouchers(transactions: Transaction[]): Tr
       const parentId = t.txId.replace(/_WHT$/, '');
       const parentVoucher = voucherMap.get(parentId) || t.voucherNo;
       if (parentVoucher) {
-        const cleanParent = parentVoucher.replace(/_(VAT|WHT|BC)$/, '');
+        const cleanParent = parentVoucher.replace(/_(VAT|WHT|BC|PPN)$/i, '');
         return { ...t, voucherNo: `${cleanParent}_WHT` };
       }
     }
@@ -271,7 +421,7 @@ export function normalizeProjectMonthlyVouchers(transactions: Transaction[]): Tr
       const parentId = t.txId.replace(/_BC$/, '');
       const parentVoucher = voucherMap.get(parentId) || t.voucherNo;
       if (parentVoucher) {
-        const cleanParent = parentVoucher.replace(/_(VAT|WHT|BC)$/, '');
+        const cleanParent = parentVoucher.replace(/_(VAT|WHT|BC|PPN)$/i, '');
         return { ...t, voucherNo: `${cleanParent}_BC` };
       }
     }
@@ -290,32 +440,19 @@ export function normalizeProjectMonthlyVouchers(transactions: Transaction[]): Tr
       t.txId?.endsWith('_WHT') ||
       t.txId?.endsWith('_BC') ||
       t.voucherNo?.endsWith('_VAT') ||
+      t.voucherNo?.endsWith('_PPN') ||
       t.voucherNo?.endsWith('_WHT') ||
       t.voucherNo?.endsWith('_BC');
     if (isChild || t.flow === 'IN') return t;
 
-    const ppnChild = voucherNormalized.find(
-      c =>
-        c.txId === `${t.txId}_PPN` ||
-        (t.voucherNo && c.voucherNo === `${t.voucherNo}_VAT`) ||
-        (c.txId?.endsWith('_PPN') && t.voucherNo && (c.voucherNo === t.voucherNo || c.voucherNo === `${t.voucherNo}_VAT`))
-    );
-    const whtChild = voucherNormalized.find(
-      c =>
-        c.txId === `${t.txId}_WHT` ||
-        (t.voucherNo && c.voucherNo === `${t.voucherNo}_WHT`) ||
-        (c.txId?.endsWith('_WHT') && t.voucherNo && (c.voucherNo === t.voucherNo || c.voucherNo === `${t.voucherNo}_WHT`))
-    );
-    const bcChild = voucherNormalized.find(
-      c =>
-        c.txId === `${t.txId}_BC` ||
-        (t.voucherNo && c.voucherNo === `${t.voucherNo}_BC`) ||
-        (c.txId?.endsWith('_BC') && t.voucherNo && (c.voucherNo === t.voucherNo || c.voucherNo === `${t.voucherNo}_BC`))
-    );
+    const ppnChild = findTaxChildRow(voucherNormalized, t, 'PPN');
+    const whtChild = findTaxChildRow(voucherNormalized, t, 'WHT');
+    const bcChild = findTaxChildRow(voucherNormalized, t, 'BC');
 
     const effPpn = t.ppn || (ppnChild ? ppnChild.paidIdr || ppnChild.receivedIdr || ppnChild.ppn || 0 : 0);
     const effWht = t.wht || (whtChild ? whtChild.receivedIdr || whtChild.paidIdr || whtChild.wht || 0 : 0);
     const effBc = t.bankCharge || (bcChild ? bcChild.paidIdr || bcChild.receivedIdr || bcChild.bankCharge || 0 : 0);
+    const dppAmt = t.paidIdr || 0;
     const effWhtName =
       effWht > 0
         ? detectWhtArticleName({
@@ -326,13 +463,28 @@ export function normalizeProjectMonthlyVouchers(transactions: Transaction[]): Tr
             childCategory: whtChild?.simplifiedCategory,
             parentDescription: t.description,
             whtAmount: effWht,
-            dppAmount: t.paidIdr || 0
+            dppAmount: dppAmt
           })
         : t.whtTaxName;
+
+    let inferred2xNpwp: boolean | undefined = undefined;
+    if (effWht > 0 && dppAmt > 0) {
+      const pct = (effWht / dppAmt) * 100;
+      if (
+        (effWhtName === 'PPh 23' && Math.abs(pct - 4) <= 0.15) ||
+        (effWhtName === 'PPh 21' && Math.abs(pct - 5) <= 0.15) ||
+        (effWhtName === 'PPh 4(2)' && Math.abs(pct - 20) <= 0.25)
+      ) {
+        inferred2xNpwp = true;
+      }
+    }
+
     const effTanpaNpwp =
       t.tanpaNpwp !== undefined
         ? t.tanpaNpwp
-        : whtChild?.tanpaNpwp || (whtChild?.description ? /no\s*npwp|tanpa\s*npwp/i.test(whtChild.description) : undefined);
+        : whtChild?.tanpaNpwp ||
+          (whtChild?.description ? /no\s*npwp|tanpa\s*npwp/i.test(whtChild.description) : undefined) ||
+          inferred2xNpwp;
 
     if (
       effPpn !== (t.ppn || 0) ||
@@ -372,65 +524,101 @@ export function detectWhtArticleName(input: {
     const s = String(raw || '').trim();
     if (!s) return null;
     if (/21/.test(s)) return 'PPh 21';
-    if (/4\s*\(\s*2\s*\)|pph\s*4|42/i.test(s)) return 'PPh 4(2)';
+    if (/4\s*\(\s*2\s*\)|pph\s*(?:pasal\s*)?4\s*(?:\(\s*2\s*\)|2)\b|42/i.test(s)) return 'PPh 4(2)';
     if (/23/.test(s)) return 'PPh 23';
     return null;
   };
 
-  // 1. Explicit whtTaxName on parent row always takes highest priority
+  const wht = Number(input.whtAmount) || 0;
+  const dpp = Number(input.dppAmount) || 0;
+  const pct = wht > 0 && dpp > 0 ? (wht / dpp) * 100 : 0;
+
+  // Standard rate classification in GATE:
+  // - PPh 21: 2.5% (normal) or 5% (Tanpa NPWP 2x / legacy 5%)
+  // - PPh 23: 2% (normal) or 4% (Tanpa NPWP 2x)
+  // - PPh 4(2): 10% (normal) or 20% (Tanpa NPWP 2x)
+  const rateImpliedArticle: 'PPh 21' | 'PPh 23' | 'PPh 4(2)' | null =
+    pct > 0
+      ? Math.abs(pct - 2.5) <= 0.15 || Math.abs(pct - 5) <= 0.15
+        ? 'PPh 21'
+        : Math.abs(pct - 2) <= 0.15 || Math.abs(pct - 4) <= 0.15
+          ? 'PPh 23'
+          : Math.abs(pct - 10) <= 0.25 || Math.abs(pct - 20) <= 0.25
+            ? 'PPh 4(2)'
+            : null
+      : null;
+
+  // Helper to check if a given article is consistent with the actual WHT-to-DPP percentage
+  const isConsistentWithRate = (article: 'PPh 21' | 'PPh 23' | 'PPh 4(2)'): boolean => {
+    if (!rateImpliedArticle) return true; // non-standard custom rate: trust explicit metadata
+    return article === rateImpliedArticle;
+  };
+
+  // 1. Explicit whtTaxName on parent row takes highest priority WHEN consistent with the WHT/DPP rate.
+  //    If parentExplicit was polluted by a stale/colliding child row (e.g. "PPh 4(2)" on a 2.5% PPh 21
+  //    or 2% PPh 23 transaction), rateImpliedArticle prevents "WHT (PPh 4(2)) 2.5%" mismatches.
   const parentExplicit = parseArticle(input.whtTaxName);
-  if (parentExplicit) return parentExplicit;
+  if (parentExplicit && isConsistentWithRate(parentExplicit)) {
+    return parentExplicit;
+  }
 
   // 2. Check WHT-to-DPP percentage when both amounts are positive:
   //    - 2.5% is uniquely PPh 21 in Indonesian WHT (never PPh 23 or PPh 4(2))
-  //    - If the child row's recorded rate mismatches the actual WHT/DPP ratio (stale child row)
-  //      AND the actual WHT/DPP ratio matches a standard rate, infer from the actual rate
-  //      so we never produce "WHT (PPh 23) 2.5%" or "WHT (PPh 23) 10%"
-  const wht = Number(input.whtAmount) || 0;
-  const dpp = Number(input.dppAmount) || 0;
-  if (wht > 0 && dpp > 0) {
-    const pct = (wht / dpp) * 100;
+  //    - If the child row's recorded rate or article mismatches the actual WHT/DPP ratio,
+  //      infer from the actual rate so we never produce "WHT (PPh 4(2)) 2.5%" or "WHT (PPh 23) 10%"
+  if (pct > 0) {
     if (Math.abs(pct - 2.5) <= 0.15) return 'PPh 21';
 
     const childDesc = String(input.childDescription || '');
     const rateMatch = childDesc.match(/-\s*WHT\s*\([^)]*\)\s*(\d+(?:[.,]\d+)?)\s*%/i);
     if (rateMatch && rateMatch[1]) {
       const childPct = parseFloat(rateMatch[1].replace(',', '.'));
-      if (isFinite(childPct) && Math.abs(childPct - pct) > 0.25) {
-        if (Math.abs(pct - 2.5) <= 0.15 || Math.abs(pct - 5) <= 0.15) return 'PPh 21';
-        if (Math.abs(pct - 10) <= 0.25 || Math.abs(pct - 20) <= 0.25) return 'PPh 4(2)';
-        if (Math.abs(pct - 2) <= 0.15 || Math.abs(pct - 4) <= 0.15) return 'PPh 23';
+      if (isFinite(childPct) && Math.abs(childPct - pct) > 0.25 && rateImpliedArticle) {
+        return rateImpliedArticle;
       }
     }
   }
 
-  // 3. Child explicit whtTaxName
+  // 3. Child explicit whtTaxName (verified against rate consistency)
   const childExplicit = parseArticle(input.childWhtTaxName);
-  if (childExplicit) return childExplicit;
+  if (childExplicit && isConsistentWithRate(childExplicit)) {
+    return childExplicit;
+  }
 
-  // 4. Child COA costCode (e.g. 210401 = PPh 21, 210402 = PPh 23, 210403 = PPh 4(2))
+  // 4. Child COA costCode (e.g. 210401 / JTW4300141 = PPh 21, 210402 / JTW4300143 = PPh 23, 210403 / JTW4300148 = PPh 4(2))
   const coa = String(input.childCostCode || '').trim();
   if (coa) {
-    if (/\b210401\b|JTW4300141|pph\s*21/i.test(coa)) return 'PPh 21';
-    if (/\b210403\b|JTW4300148|pph\s*4/i.test(coa)) return 'PPh 4(2)';
-    if (/\b210402\b|JTW4300143|pph\s*23/i.test(coa)) return 'PPh 23';
+    if (/\b210401\b|JTW4300141|pph\s*21/i.test(coa) && isConsistentWithRate('PPh 21')) return 'PPh 21';
+    if (/\b210403\b|JTW4300148|pph\s*4\s*(?:\(\s*2\s*\)|2)/i.test(coa) && isConsistentWithRate('PPh 4(2)')) return 'PPh 4(2)';
+    if (/\b210402\b|JTW4300143|pph\s*23/i.test(coa) && isConsistentWithRate('PPh 23')) return 'PPh 23';
   }
 
   // 5. Explicit PPh / WHT marker in child description, child category, or parent description
   for (const textCandidate of [input.childDescription, input.childCategory, input.parentDescription]) {
     const txt = String(textCandidate || '');
     if (!txt) continue;
-    if (/\bpph\s*(?:pasal\s*)?21\b|\bwht\s*\(\s*pph\s*21\s*\)/i.test(txt)) return 'PPh 21';
-    if (/\bpph\s*(?:pasal\s*)?4\s*(?:\(\s*2\s*\)|2)?\b|\bwht\s*\(\s*pph\s*4/i.test(txt)) return 'PPh 4(2)';
-    if (/\bpph\s*(?:pasal\s*)?23\b|\bwht\s*\(\s*pph\s*23\s*\)/i.test(txt)) return 'PPh 23';
+    if (/\bpph\s*(?:pasal\s*)?21\b|\bwht\s*\(\s*pph\s*21\s*\)/i.test(txt) && isConsistentWithRate('PPh 21')) {
+      return 'PPh 21';
+    }
+    if (
+      /\bpph\s*(?:pasal\s*)?4\s*(?:\(\s*2\s*\)|2)\b|\bwht\s*\(\s*pph\s*4\s*(?:\(\s*2\s*\)|2)/i.test(txt) &&
+      isConsistentWithRate('PPh 4(2)')
+    ) {
+      return 'PPh 4(2)';
+    }
+    if (/\bpph\s*(?:pasal\s*)?23\b|\bwht\s*\(\s*pph\s*23\s*\)/i.test(txt) && isConsistentWithRate('PPh 23')) {
+      return 'PPh 23';
+    }
   }
 
-  // 6. Rate-based inference when WHT amount and DPP are known (e.g. 2.5% or 5% => PPh 21, 10%/20% => PPh 4(2))
-  if (wht > 0 && dpp > 0) {
-    const pct = (wht / dpp) * 100;
-    if (Math.abs(pct - 2.5) <= 0.15 || Math.abs(pct - 5) <= 0.15) return 'PPh 21';
-    if (Math.abs(pct - 10) <= 0.25 || Math.abs(pct - 20) <= 0.25) return 'PPh 4(2)';
+  // 6. Rate-based inference when WHT amount and DPP are known (2.5%/5% => PPh 21, 10%/20% => PPh 4(2), 2%/4% => PPh 23)
+  if (rateImpliedArticle) {
+    return rateImpliedArticle;
   }
+
+  // 7. Fallback to any explicit marker even if custom non-standard rate was used
+  if (parentExplicit) return parentExplicit;
+  if (childExplicit) return childExplicit;
 
   return 'PPh 23';
 }
@@ -731,7 +919,7 @@ export function submitTransaction(
     coaWht = settings.COA_PPH23;
   } else if (payload.HAS_PPH21 || (hasGenericPph && pphType === 'PPH21')) {
     whtTaxName = 'PPh 21';
-    whtPct = payload.PPH21_PCT || (payload as any).PPH_PCT || 5;
+    whtPct = payload.PPH21_PCT || (payload as any).PPH_PCT || 2.5;
     whtAmt = Math.round(cleanAmount * (whtPct / 100));
     coaWht = settings.COA_PPH21;
   } else if (payload.HAS_PPH42 || (hasGenericPph && (pphType === 'PPH42' || pphType === 'PPH4(2)'))) {
@@ -1342,6 +1530,37 @@ export function updateTransactionData(
   }
 
   const current = all[idx];
+
+  // Auto-adjust VOUCHER_NO when DATE (MMYY period) or PROJECT_SITE_ID (projectCode) is edited
+  const oldProjectCode = String(current.projectCode || '26IN04').trim().toUpperCase();
+  const nextProjectCode = String(updates.projectCode ?? current.projectCode ?? '26IN04').trim().toUpperCase();
+  if (updates.projectCode !== undefined) {
+    updates.projectCode = nextProjectCode;
+  }
+  const oldYm = extractYmFromTxDate(current.txDate);
+  const nextTxDate = String(updates.txDate ?? current.txDate ?? '').trim();
+  const nextYm = extractYmFromTxDate(nextTxDate);
+  const currentVoucherMeta = parseVoucherMeta(current.voucherNo);
+
+  const shouldRegenerateVoucher =
+    !updates.voucherNo &&
+    ((updates.projectCode !== undefined && nextProjectCode !== oldProjectCode) ||
+      (updates.txDate !== undefined && nextYm !== oldYm) ||
+      ((updates.projectCode !== undefined || updates.txDate !== undefined) &&
+        (!currentVoucherMeta ||
+          currentVoucherMeta.projectCode !== nextProjectCode ||
+          currentVoucherMeta.ym !== nextYm)));
+
+  if (shouldRegenerateVoucher) {
+    const isInflow = (updates.flow ?? current.flow) === 'IN' || (updates.type ?? current.type) === 'TOPUP';
+    updates.voucherNo = generateProjectVoucherNo(
+      all.filter(t => t.txId !== txId),
+      nextProjectCode,
+      nextTxDate,
+      isInflow
+    );
+  }
+
   const financialChanged =
     (updates.paidIdr !== undefined && Number(updates.paidIdr) !== Number(current.paidIdr || 0)) ||
     (updates.receivedIdr !== undefined && Number(updates.receivedIdr) !== Number(current.receivedIdr || 0)) ||
@@ -1364,14 +1583,21 @@ export function updateTransactionData(
 
   const affectedTxIds = [txId];
 
-  // Propagate attachmentUrls / attachmentIds changes to linked child rows (_PPN, _WHT, _BC)
-  if (updates.attachmentUrls !== undefined || updates.attachmentIds !== undefined) {
+  // Propagate attachmentUrls / attachmentIds / projectCode / txDate changes to linked child rows (_PPN, _WHT, _BC)
+  if (
+    updates.attachmentUrls !== undefined ||
+    updates.attachmentIds !== undefined ||
+    updates.projectCode !== undefined ||
+    updates.txDate !== undefined
+  ) {
     all.forEach((t, i) => {
       if (t.txId.startsWith(`${txId}_`)) {
         all[i] = {
           ...t,
           ...(updates.attachmentUrls !== undefined ? { attachmentUrls: updates.attachmentUrls } : {}),
           ...(updates.attachmentIds !== undefined ? { attachmentIds: updates.attachmentIds } : {}),
+          ...(updates.projectCode !== undefined ? { projectCode: updated.projectCode } : {}),
+          ...(updates.txDate !== undefined ? { txDate: updated.txDate } : {}),
           syncStatus: 'pending_sync'
         };
         if (!affectedTxIds.includes(t.txId)) affectedTxIds.push(t.txId);
@@ -1379,20 +1605,20 @@ export function updateTransactionData(
     });
   }
 
-  // If voucherNo changed on parent transaction, update linked PPN/WHT child voucher numbers
+  // If voucherNo changed on parent transaction, update linked PPN/WHT/BC child voucher numbers
   if (updates.voucherNo && updates.voucherNo !== current.voucherNo) {
     all.forEach((t, i) => {
       if (t.txId === `${txId}_PPN`) {
-        all[i] = { ...t, voucherNo: `${updates.voucherNo}_VAT`, syncStatus: 'pending_sync' };
-        affectedTxIds.push(t.txId);
+        all[i] = { ...t, voucherNo: `${updates.voucherNo}_VAT`, projectCode: updated.projectCode, txDate: updated.txDate, syncStatus: 'pending_sync' };
+        if (!affectedTxIds.includes(t.txId)) affectedTxIds.push(t.txId);
       }
       if (t.txId === `${txId}_WHT`) {
-        all[i] = { ...t, voucherNo: `${updates.voucherNo}_WHT`, syncStatus: 'pending_sync' };
-        affectedTxIds.push(t.txId);
+        all[i] = { ...t, voucherNo: `${updates.voucherNo}_WHT`, projectCode: updated.projectCode, txDate: updated.txDate, syncStatus: 'pending_sync' };
+        if (!affectedTxIds.includes(t.txId)) affectedTxIds.push(t.txId);
       }
       if (t.txId === `${txId}_BC`) {
-        all[i] = { ...t, voucherNo: `${updates.voucherNo}_BC`, syncStatus: 'pending_sync' };
-        affectedTxIds.push(t.txId);
+        all[i] = { ...t, voucherNo: `${updates.voucherNo}_BC`, projectCode: updated.projectCode, txDate: updated.txDate, syncStatus: 'pending_sync' };
+        if (!affectedTxIds.includes(t.txId)) affectedTxIds.push(t.txId);
       }
     });
   }
@@ -1435,6 +1661,7 @@ export function updateTransactionData(
     allTx[ppnChildIdx] = {
       ...cur,
       txDate: updated.txDate,
+      projectCode: updated.projectCode,
       vendor: updated.vendor,
       invNo: updated.invNo,
       pic: updated.pic,
@@ -1538,6 +1765,7 @@ export function updateTransactionData(
     allTx[whtChildIdx] = {
       ...cur,
       txDate: updated.txDate,
+      projectCode: updated.projectCode,
       vendor: updated.vendor,
       invNo: updated.invNo,
       pic: updated.pic,
@@ -1602,6 +1830,7 @@ export function updateTransactionData(
     allTx[bcChildIdx] = {
       ...cur,
       txDate: updated.txDate,
+      projectCode: updated.projectCode,
       vendor: updated.vendor,
       invNo: updated.invNo,
       pic: updated.pic,

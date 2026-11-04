@@ -4,7 +4,7 @@ import { Transaction } from '../types';
 import { GEOTEKINDO_WARNA_LOGO_BASE64 } from '../constants/logoData';
 import { formatRupiah, formatVoucherDateEn } from '../utils/formatters';
 import { buildApprovalLogQrUrl } from '../utils/approvalLogHelper';
-import { getSettings, detectWhtArticleName, resolveTaxPercentage } from './transactionService';
+import { getSettings, detectWhtArticleName, resolveTaxPercentage, findTaxChildRow } from './transactionService';
 
 /**
  * Draws a sharp vector QR code directly onto a jsPDF document.
@@ -129,48 +129,34 @@ export function renderVoucherPage(doc: jsPDF, tx: Transaction, preparedByName = 
   let effectiveBc = tx.bankCharge || 0;
   let ppnChild: any = null;
   let whtChild: any = null;
+  let bcChild: any = null;
 
-  // v3.16.5+: also enter the child lookup when the WHT article name or PPN
-  // child description is needed, not only when amounts are missing.
-  if (!effectivePpn || !effectiveWht || !effectiveBc || !tx.whtTaxName) {
-    try {
-      const stored = localStorage.getItem('gate_petty_cash_transactions_v40_clean');
-      if (stored) {
-        const list = JSON.parse(stored);
-        if (Array.isArray(list)) {
-          ppnChild = list.find((c: any) =>
-            c.txId === `${tx.txId}_PPN` ||
-            c.voucherNo === `${tx.voucherNo}_VAT` ||
-            (c.txId?.endsWith('_PPN') && (c.voucherNo === tx.voucherNo || c.voucherNo === `${tx.voucherNo}_VAT`))
-          );
-          if (ppnChild && !effectivePpn) {
-            effectivePpn = ppnChild.paidIdr || ppnChild.receivedIdr || ppnChild.ppn || 0;
-          }
-          whtChild = list.find((c: any) =>
-            c.txId === `${tx.txId}_WHT` ||
-            c.voucherNo === `${tx.voucherNo}_WHT` ||
-            (c.txId?.endsWith('_WHT') && (c.voucherNo === tx.voucherNo || c.voucherNo === `${tx.voucherNo}_WHT`))
-          );
-          if (whtChild) {
-            if (!effectiveWht) {
-              effectiveWht = whtChild.paidIdr || whtChild.receivedIdr || whtChild.wht || 0;
-            }
-            if (!tx.whtTaxName && whtChild.whtTaxName) {
-              effectiveWhtName = whtChild.whtTaxName;
-            }
-          }
-          const bcChild = list.find((c: any) =>
-            c.txId === `${tx.txId}_BC` ||
-            c.voucherNo === `${tx.voucherNo}_BC` ||
-            (c.txId?.endsWith('_BC') && (c.voucherNo === tx.voucherNo || c.voucherNo === `${tx.voucherNo}_BC`))
-          );
-          if (bcChild && !effectiveBc) {
-            effectiveBc = bcChild.paidIdr || bcChild.receivedIdr || bcChild.bankCharge || 0;
-          }
+  // Always resolve exact tax/BC child rows via findTaxChildRow (matching PettyCashVoucherCard.tsx)
+  // so PDF download/print and Modal Preview use identical child row metadata and never collide on voucherNo.
+  try {
+    const stored = localStorage.getItem('gate_petty_cash_transactions_v40_clean');
+    if (stored) {
+      const list = JSON.parse(stored);
+      if (Array.isArray(list)) {
+        const storedParent = list.find((c: any) => c && c.txId === tx.txId);
+        if (!effectiveWhtName && storedParent?.whtTaxName) {
+          effectiveWhtName = storedParent.whtTaxName;
+        }
+        ppnChild = findTaxChildRow(list, tx, 'PPN') || null;
+        if (ppnChild && !effectivePpn) {
+          effectivePpn = ppnChild.paidIdr || ppnChild.receivedIdr || ppnChild.ppn || 0;
+        }
+        whtChild = findTaxChildRow(list, tx, 'WHT') || null;
+        if (whtChild && !effectiveWht) {
+          effectiveWht = whtChild.receivedIdr || whtChild.paidIdr || whtChild.wht || 0;
+        }
+        bcChild = findTaxChildRow(list, tx, 'BC') || null;
+        if (bcChild && !effectiveBc) {
+          effectiveBc = bcChild.paidIdr || bcChild.receivedIdr || bcChild.bankCharge || 0;
         }
       }
-    } catch {}
-  }
+    }
+  } catch {}
 
   // v3.12.15: Total cash impact for OUT = (DPP + PPN - PPh) + Bank Charge. IN vouchers are unchanged.
   const totalAmount = isOutflow

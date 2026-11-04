@@ -1268,6 +1268,10 @@ export default function App() {
       setTransactions(fresh);
       saveTransactionsToCloud(fresh, true).catch(() => {});
       const updatedParent = fresh.find(t => t.txId === editingTx.txId);
+      if (updatedParent) {
+        if (updatedParent.voucherNo) finalUpdates.voucherNo = updatedParent.voucherNo;
+        if (updatedParent.projectCode) finalUpdates.projectCode = updatedParent.projectCode;
+      }
       if (selectedTx && selectedTx.txId === editingTx.txId && updatedParent) {
         setSelectedTx(updatedParent);
       }
@@ -1301,6 +1305,7 @@ export default function App() {
               childRow.txId,
               {
                 txDate: childRow.txDate,
+                projectCode: childRow.projectCode,
                 vendor: childRow.vendor,
                 invNo: childRow.invNo,
                 pic: childRow.pic,
@@ -4364,7 +4369,14 @@ export default function App() {
                                 <input
                                   type="checkbox"
                                   checked={formHasPph23}
-                                  onChange={e => setFormHasPph23(e.target.checked)}
+                                  onChange={e => {
+                                    const checked = e.target.checked;
+                                    setFormHasPph23(checked);
+                                    if (checked) {
+                                      setFormHasPph21(false);
+                                      setFormHasPph42(false);
+                                    }
+                                  }}
                                   className="rounded accent-[#0F9E8E] w-3.5 h-3.5"
                                 />
                                 <span>WHT PPh 23 ({formTanpaNpwp ? formPph23Pct * 2 : formPph23Pct}%)</span>
@@ -4374,7 +4386,14 @@ export default function App() {
                                 <input
                                   type="checkbox"
                                   checked={formHasPph21}
-                                  onChange={e => setFormHasPph21(e.target.checked)}
+                                  onChange={e => {
+                                    const checked = e.target.checked;
+                                    setFormHasPph21(checked);
+                                    if (checked) {
+                                      setFormHasPph23(false);
+                                      setFormHasPph42(false);
+                                    }
+                                  }}
                                   className="rounded accent-[#0F9E8E] w-3.5 h-3.5"
                                 />
                                 <span>WHT PPh 21 ({formTanpaNpwp ? formPph21Pct * 2 : formPph21Pct}%)</span>
@@ -4384,7 +4403,14 @@ export default function App() {
                                 <input
                                   type="checkbox"
                                   checked={formHasPph42}
-                                  onChange={e => setFormHasPph42(e.target.checked)}
+                                  onChange={e => {
+                                    const checked = e.target.checked;
+                                    setFormHasPph42(checked);
+                                    if (checked) {
+                                      setFormHasPph23(false);
+                                      setFormHasPph21(false);
+                                    }
+                                  }}
                                   className="rounded accent-[#0F9E8E] w-3.5 h-3.5"
                                 />
                                 <span>WHT PPh 4(2) ({formTanpaNpwp ? formPph42Pct * 2 : formPph42Pct}%)</span>
@@ -7113,11 +7139,59 @@ export default function App() {
                 <span className="font-bold font-mono text-[#00204A] bg-white px-2 py-0.5 rounded border border-slate-200">{formProject}</span>
               </div>
               <div className="flex justify-between items-center py-1 border-b border-slate-200">
-                <span className="text-slate-500">Nominal:</span>
+                <span className="text-slate-500">{hasActiveTaxOrFee ? 'Nominal Dasar (DPP):' : 'Nominal:'}</span>
                 <span className="font-bold font-mono text-base text-[#0F9E8E]">
                   {formatRupiah(Number(formAmount.replace(/\D/g, '')) || 0)}
                 </span>
               </div>
+              {hasActiveTaxOrFee && (() => {
+                const dpp = Number(formAmount.replace(/\D/g, '')) || 0;
+                const ppnAmt = formHasPpn ? Math.round(dpp * (formPpnPct / 100)) : 0;
+                const rawBc = parseCurrency(formBankCharge) || 0;
+                let whtAmt = 0;
+                let whtArticle = '';
+                let effWhtPct = 0;
+                if (formHasPph23) {
+                  effWhtPct = formTanpaNpwp ? formPph23Pct * 2 : formPph23Pct;
+                  whtAmt = Math.round(dpp * (effWhtPct / 100));
+                  whtArticle = 'PPh 23';
+                } else if (formHasPph21) {
+                  effWhtPct = formTanpaNpwp ? formPph21Pct * 2 : formPph21Pct;
+                  whtAmt = Math.round(dpp * (effWhtPct / 100));
+                  whtArticle = 'PPh 21';
+                } else if (formHasPph42) {
+                  effWhtPct = formTanpaNpwp ? formPph42Pct * 2 : formPph42Pct;
+                  whtAmt = Math.round(dpp * (effWhtPct / 100));
+                  whtArticle = 'PPh 4(2)';
+                }
+                const netVoucher = Math.max(0, (dpp + ppnAmt - whtAmt) + rawBc);
+                return (
+                  <div className="bg-white rounded-lg border border-teal-200 p-2.5 space-y-1 text-[11px]">
+                    {formHasPpn && (
+                      <div className="flex justify-between items-center text-emerald-700">
+                        <span>+ PPN ({formPpnPct}%):</span>
+                        <span className="font-mono font-bold">+ {formatRupiah(ppnAmt)}</span>
+                      </div>
+                    )}
+                    {whtArticle && (
+                      <div className="flex justify-between items-center text-rose-700">
+                        <span>- WHT ({whtArticle}) {effWhtPct}%{formTanpaNpwp ? ' (Tanpa NPWP)' : ''}:</span>
+                        <span className="font-mono font-bold">- {formatRupiah(whtAmt)}</span>
+                      </div>
+                    )}
+                    {rawBc > 0 && (
+                      <div className="flex justify-between items-center text-amber-800">
+                        <span>+ Bank Charge:</span>
+                        <span className="font-mono font-bold">+ {formatRupiah(rawBc)}</span>
+                      </div>
+                    )}
+                    <div className="flex justify-between items-center pt-1 border-t border-slate-200 font-bold text-[#00204A]">
+                      <span>Net Kas Keluar (Amount di Voucher):</span>
+                      <span className="font-mono text-sm text-[#0F9E8E]">{formatRupiah(netVoucher)}</span>
+                    </div>
+                  </div>
+                );
+              })()}
               <div className="flex justify-between items-center py-1 border-b border-slate-200">
                 <span className="text-slate-500">Tanggal Transaksi:</span>
                 <span className="font-semibold text-slate-800">{formDate}</span>

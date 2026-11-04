@@ -23,7 +23,16 @@ import {
 } from 'lucide-react';
 import { Transaction } from '../types';
 import { CATEGORIES } from '../services/coaEngine';
-import { getTransactions, detectWhtArticleName } from '../services/transactionService';
+import {
+  getTransactions,
+  getSettings,
+  detectWhtArticleName,
+  findTaxChildRow,
+  extractYmFromTxDate,
+  generateProjectVoucherNo,
+  parseVoucherMeta
+} from '../services/transactionService';
+import { getSavedProjects } from '../services/projectService';
 import { formatRupiah, parseCurrency, formatToYmd } from '../utils/formatters';
 import { ReceiptScannerModal } from './ReceiptScannerModal';
 import { useLanguage } from '../utils/i18n';
@@ -48,6 +57,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
 }) => {
   const { t } = useLanguage();
   const [date, setDate] = useState(formatToYmd(tx.txDate) || tx.txDate || '');
+  const [projectCode, setProjectCode] = useState((tx.projectCode || '26IN04').trim().toUpperCase());
   const [vendor, setVendor] = useState(tx.vendor || '');
   const [description, setDescription] = useState(tx.description || '');
   const [invNo, setInvNo] = useState(tx.invNo || '');
@@ -76,15 +86,38 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
   const allStored = (() => {
     try { return getTransactions(); } catch { return []; }
   })();
-  const childPpn = allStored.find(
-    c => c.txId === `${tx.txId}_PPN` || (tx.voucherNo && c.voucherNo === `${tx.voucherNo}_VAT`)
+  const projectOptions = Array.from(
+    new Set([
+      (tx.projectCode || '26IN04').trim().toUpperCase(),
+      ...getSavedProjects().map(p => (p.code || '').trim().toUpperCase()).filter(Boolean),
+      ...(getSettings().ACTIVE_PROJECTS || '').split(',').map(p => p.trim().toUpperCase()).filter(Boolean),
+      ...allStored.map(item => (item.projectCode || '').trim().toUpperCase()).filter(Boolean)
+    ])
   );
-  const childWht = allStored.find(
-    c => c.txId === `${tx.txId}_WHT` || (tx.voucherNo && c.voucherNo === `${tx.voucherNo}_WHT`)
-  );
-  const childBc = allStored.find(
-    c => c.txId === `${tx.txId}_BC` || (tx.voucherNo && c.voucherNo === `${tx.voucherNo}_BC`)
-  );
+
+  const oldProj = (tx.projectCode || '26IN04').trim().toUpperCase();
+  const nextProj = (projectCode || oldProj).trim().toUpperCase();
+  const oldYm = extractYmFromTxDate(tx.txDate);
+  const nextYm = extractYmFromTxDate(date || tx.txDate);
+  const currentVoucherMeta = parseVoucherMeta(tx.voucherNo);
+  const willUpdateVoucher =
+    nextProj !== oldProj ||
+    nextYm !== oldYm ||
+    !currentVoucherMeta ||
+    currentVoucherMeta.projectCode !== nextProj ||
+    currentVoucherMeta.ym !== nextYm;
+  const previewVoucherNo = willUpdateVoucher
+    ? generateProjectVoucherNo(
+        allStored.filter(c => c.txId !== tx.txId),
+        nextProj,
+        date || tx.txDate,
+        tx.flow === 'IN' || tx.type === 'TOPUP'
+      )
+    : (tx.voucherNo || tx.txId);
+
+  const childPpn = findTaxChildRow(allStored, tx, 'PPN');
+  const childWht = findTaxChildRow(allStored, tx, 'WHT');
+  const childBc = findTaxChildRow(allStored, tx, 'BC');
 
   // Tax state
   const initPpn = tx.ppn || (childPpn ? childPpn.paidIdr || childPpn.receivedIdr || 0 : 0);
@@ -104,21 +137,26 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
     dppAmount: initDpp
   });
 
+  const initPct = initWht > 0 && initDpp > 0 ? (initWht / initDpp) * 100 : 0;
+  const inferred2xRate =
+    (initialWhtArticle === 'PPh 23' && Math.abs(initPct - 4) <= 0.15) ||
+    (initialWhtArticle === 'PPh 21' && Math.abs(initPct - 5) <= 0.15) ||
+    (initialWhtArticle === 'PPh 4(2)' && Math.abs(initPct - 20) <= 0.25);
+
   const initTanpaNpwp =
     tx.tanpaNpwp !== undefined
       ? !!tx.tanpaNpwp
-      : Boolean(childWht?.tanpaNpwp || (childWht?.description && /no\s*npwp|tanpa\s*npwp/i.test(childWht.description)));
+      : Boolean(
+          childWht?.tanpaNpwp ||
+            (childWht?.description && /no\s*npwp|tanpa\s*npwp/i.test(childWht.description)) ||
+            inferred2xRate
+        );
 
-  // v3.17.3: WHT multi-select — tiga checkbox independen (PPh 23 / 21 / 4(2)),
-  // konsisten dengan form input. Lapisan persistensi menyimpan SATU pasal per
-  // transaksi; jika lebih dari satu dicentang, prioritas 23 > 21 > 4(2) menentukan
-  // pasal yang tersimpan — sama persis dengan rantai else-if submitTransaction
-  // di transactionService.ts, sehingga perilaku simpan tidak berubah.
   const [whtPph23, setWhtPph23] = useState<boolean>(hasWht && initialWhtArticle === 'PPh 23');
   const [whtPph21, setWhtPph21] = useState<boolean>(hasWht && initialWhtArticle === 'PPh 21');
   const [whtPph42, setWhtPph42] = useState<boolean>(hasWht && initialWhtArticle === 'PPh 4(2)');
   const hasWhtFlag = whtPph23 || whtPph21 || whtPph42;
-  const whtType = whtPph23 ? 'PPh 23' : whtPph21 ? 'PPh 21' : 'PPh 4(2)';
+  const whtType = whtPph23 ? 'PPh 23' : whtPph21 ? 'PPh 21' : whtPph42 ? 'PPh 4(2)' : initialWhtArticle;
   const [tanpaNpwp, setTanpaNpwp] = useState<boolean>(initTanpaNpwp);
   const [vendorNpwp, setVendorNpwp] = useState<string>(tx.vendorNpwp || '');
 
@@ -187,6 +225,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
 
     const updates: Partial<Transaction> = {
       txDate: date,
+      projectCode: nextProj,
       vendor: vendor.trim(),
       description: description.trim(),
       invNo: invNo.trim(),
@@ -239,7 +278,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
               <div className="min-w-0">
                 <h3 id="etm-title" className="text-sm font-bold truncate">{t.editTxTitle}</h3>
                 <p className="text-[11px] text-teal-200/80 font-mono truncate">
-                  {tx.voucherNo || tx.txId} · {tx.projectCode} · {tx.status}
+                  {previewVoucherNo} · {nextProj} · {tx.status}
                 </p>
               </div>
             </div>
@@ -428,7 +467,26 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
             </div>
 
             {/* Core Transaction Fields */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <div>
+                <label htmlFor="etm-project" className="font-semibold text-slate-700 block mb-1 flex items-center gap-1">
+                  <Hash className="w-3.5 h-3.5 text-slate-400" />
+                  <span>{t.projectCode} (PROJECT_SITE_ID)</span>
+                </label>
+                <select
+                  id="etm-project"
+                  value={projectCode}
+                  onChange={e => setProjectCode(e.target.value.toUpperCase())}
+                  className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-slate-800 outline-none focus:border-teal-600 focus:bg-white font-mono font-bold text-xs"
+                >
+                  {projectOptions.map(code => (
+                    <option key={code} value={code}>
+                      {code}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               <div>
                 <label htmlFor="etm-date" className="font-semibold text-slate-700 block mb-1 flex items-center gap-1">
                   <Calendar className="w-3.5 h-3.5 text-slate-400" />
@@ -468,7 +526,16 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                 {errors.amount && <p role="alert" className="text-rose-600 text-[11px] mt-1">{errors.amount}</p>}
               </div>
 
-              <div className="sm:col-span-2">
+              {willUpdateVoucher && previewVoucherNo !== tx.voucherNo && (
+                <div className="sm:col-span-3 px-3 py-2 rounded-lg bg-teal-50 border border-teal-200 flex items-center justify-between gap-2 text-[11px] text-teal-900">
+                  <span className="font-semibold">VOUCHER_NO otomatis disesuaikan dengan Proyek & Tanggal:</span>
+                  <span className="font-mono font-bold text-[#00204A]">
+                    {tx.voucherNo || '—'} → {previewVoucherNo}
+                  </span>
+                </div>
+              )}
+
+              <div className="sm:col-span-3">
                 <label htmlFor="etm-vendor" className="font-semibold text-slate-700 block mb-1 flex items-center gap-1">
                   <Building className="w-3.5 h-3.5 text-slate-400" />
                   <span>{t.editTxVendorLabel}</span>
@@ -486,7 +553,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                 {errors.vendor && <p role="alert" className="text-rose-600 text-[11px] mt-1">{errors.vendor}</p>}
               </div>
 
-              <div className="sm:col-span-2">
+              <div className="sm:col-span-3">
                 <label htmlFor="etm-desc" className="font-semibold text-slate-700 block mb-1 flex items-center gap-1">
                   <FileText className="w-3.5 h-3.5 text-slate-400" />
                   <span>{t.editTxDescLabel}</span>
@@ -597,7 +664,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                     </label>
                   </div>
 
-                  {/* WHT Checkboxes — v3.17.3: multi-select independen PPh 23 / 21 / 4(2) */}
+                  {/* WHT Checkboxes — memilih satu pasal PPh langsung mengaktifkan pasal & tarif tersebut */}
                   <div className={`p-2.5 rounded-lg border transition ${hasWhtFlag ? 'bg-white border-teal-400 shadow-2xs' : 'bg-white/70 border-slate-200'}`}>
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="font-semibold text-slate-800 text-[11px] mr-0.5">{t.editTxWhtLabel}:</span>
@@ -605,28 +672,49 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                         <input
                           type="checkbox"
                           checked={whtPph23}
-                          onChange={e => setWhtPph23(e.target.checked)}
+                          onChange={e => {
+                            const checked = e.target.checked;
+                            setWhtPph23(checked);
+                            if (checked) {
+                              setWhtPph21(false);
+                              setWhtPph42(false);
+                            }
+                          }}
                           className="rounded accent-teal-600 w-3.5 h-3.5 cursor-pointer"
                         />
-                        <span>PPh 23 (2%)</span>
+                        <span>PPh 23 ({tanpaNpwp ? '4%' : '2%'})</span>
                       </label>
                       <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 cursor-pointer bg-white px-2 py-1 rounded-md border border-slate-200">
                         <input
                           type="checkbox"
                           checked={whtPph21}
-                          onChange={e => setWhtPph21(e.target.checked)}
+                          onChange={e => {
+                            const checked = e.target.checked;
+                            setWhtPph21(checked);
+                            if (checked) {
+                              setWhtPph23(false);
+                              setWhtPph42(false);
+                            }
+                          }}
                           className="rounded accent-teal-600 w-3.5 h-3.5 cursor-pointer"
                         />
-                        <span>PPh 21 (2.5%)</span>
+                        <span>PPh 21 ({tanpaNpwp ? '5%' : '2.5%'})</span>
                       </label>
                       <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 cursor-pointer bg-white px-2 py-1 rounded-md border border-slate-200">
                         <input
                           type="checkbox"
                           checked={whtPph42}
-                          onChange={e => setWhtPph42(e.target.checked)}
+                          onChange={e => {
+                            const checked = e.target.checked;
+                            setWhtPph42(checked);
+                            if (checked) {
+                              setWhtPph23(false);
+                              setWhtPph21(false);
+                            }
+                          }}
                           className="rounded accent-teal-600 w-3.5 h-3.5 cursor-pointer"
                         />
-                        <span>PPh 4(2) (10%)</span>
+                        <span>PPh 4(2) ({tanpaNpwp ? '20%' : '10%'})</span>
                       </label>
                     </div>
 
@@ -735,10 +823,10 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
         }}
         transactionContext={{
           vendor,
-          projectCode: tx.projectCode,
+          projectCode: nextProj,
           date,
-          voucherNo: tx.voucherNo || tx.txId,
-          pettyCashNo: tx.voucherNo || tx.txId,
+          voucherNo: previewVoucherNo,
+          pettyCashNo: previewVoucherNo,
           description,
           amount: currentDpp
         }}

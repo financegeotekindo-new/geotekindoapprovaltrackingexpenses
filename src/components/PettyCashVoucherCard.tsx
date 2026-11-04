@@ -4,7 +4,7 @@ import { Transaction } from '../types';
 import { GEOTEKINDO_WARNA_LOGO_BASE64 } from '../constants/logoData';
 import { formatRupiah, formatVoucherDateEn } from '../utils/formatters';
 import { buildApprovalLogQrUrl, generateQrDataUrl } from '../utils/approvalLogHelper';
-import { getSettings, detectWhtArticleName, resolveTaxPercentage } from '../services/transactionService';
+import { getSettings, detectWhtArticleName, resolveTaxPercentage, findTaxChildRow } from '../services/transactionService';
 import { useTranslation } from '../utils/i18n';
 
 interface PettyCashVoucherCardProps {
@@ -38,25 +38,10 @@ export const PettyCashVoucherCard: React.FC<PettyCashVoucherCardProps> = ({
     };
   }, [tx.voucherNo, tx.txId, tx.status]);
 
-  // Tax calculations
-  const childPpn = allTransactions.find(
-    c =>
-      c.txId === `${tx.txId}_PPN` ||
-      c.voucherNo === `${tx.voucherNo}_VAT` ||
-      (c.txId?.endsWith('_PPN') && (c.voucherNo === tx.voucherNo || c.voucherNo === `${tx.voucherNo}_VAT`))
-  );
-  const childWht = allTransactions.find(
-    c =>
-      c.txId === `${tx.txId}_WHT` ||
-      c.voucherNo === `${tx.voucherNo}_WHT` ||
-      (c.txId?.endsWith('_WHT') && (c.voucherNo === tx.voucherNo || c.voucherNo === `${tx.voucherNo}_WHT`))
-  );
-  const childBc = allTransactions.find(
-    c =>
-      c.txId === `${tx.txId}_BC` ||
-      c.voucherNo === `${tx.voucherNo}_BC` ||
-      (c.txId?.endsWith('_BC') && (c.voucherNo === tx.voucherNo || c.voucherNo === `${tx.voucherNo}_BC`))
-  );
+  // Tax calculations — use findTaxChildRow so modal preview and PDF print always match
+  const childPpn = findTaxChildRow(allTransactions, tx, 'PPN');
+  const childWht = findTaxChildRow(allTransactions, tx, 'WHT');
+  const childBc = findTaxChildRow(allTransactions, tx, 'BC');
 
   const effPpn = tx.ppn || (childPpn ? childPpn.paidIdr || childPpn.receivedIdr || childPpn.ppn || 0 : 0);
   const effWht = tx.wht || (childWht ? childWht.receivedIdr || childWht.paidIdr || childWht.wht || 0 : 0);

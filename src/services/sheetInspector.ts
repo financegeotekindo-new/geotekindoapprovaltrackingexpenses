@@ -798,24 +798,41 @@ export async function inspectLiveGoogleSheet(
       if (rawTxId.startsWith('MIG')) migratedRows++;
     }
 
-    const effectiveTxId = rawTxId || `MIG_${rawProj}_${r}_${Date.now()}`;
-    const parsedDate = parseSheetDate(rawDate);
-    const ym = parsedDate
-      ? String(parsedDate.getMonth() + 1).padStart(2, '0') + String(parsedDate.getFullYear()).slice(-2)
-      : (rawDate.length >= 10 && rawDate.includes('-') ? rawDate.slice(5, 7) + rawDate.slice(2, 4) : '1026');
+    let effectiveTxId = rawTxId;
+    if (!effectiveTxId) {
+      const childKind: 'PPN' | 'WHT' | 'BC' | null =
+        /_(VAT|PPN)$/i.test(rawVoucher) || /-\s*VAT\s*\d/i.test(rawDesc)
+          ? 'PPN'
+          : /_WHT$/i.test(rawVoucher) || /-\s*WHT\s*\(/i.test(rawDesc)
+            ? 'WHT'
+            : /_BC$/i.test(rawVoucher) || /-\s*Bank\s*Charge\b/i.test(rawDesc)
+              ? 'BC'
+              : null;
 
-    // Track sequential number per project per month: e.g. 22IN06_1026
-    const pmKey = `${rawProj}_${ym}`;
-    projectMonthlyCounts[pmKey] = (projectMonthlyCounts[pmKey] || 0) + 1;
-    const monthlySeq = projectMonthlyCounts[pmKey];
-    const seqStr = String(monthlySeq).padStart(3, '0');
+      if (childKind) {
+        // Walk backwards in sampleTransactions to find the preceding parent row for this project
+        for (let i = sampleTransactions.length - 1; i >= 0; i--) {
+          const prev = sampleTransactions[i];
+          const prevIsChild =
+            prev.txId.endsWith('_PPN') ||
+            prev.txId.endsWith('_WHT') ||
+            prev.txId.endsWith('_BC') ||
+            /_(VAT|PPN|WHT|BC)$/i.test(prev.voucherNo || '');
+          if (!prevIsChild && (!rawProj || prev.projectCode === rawProj)) {
+            effectiveTxId = `${prev.txId}_${childKind}`;
+            break;
+          }
+        }
+      }
+      if (!effectiveTxId) {
+        effectiveTxId = `MIG_${rawProj}_${r}_${Date.now()}`;
+      }
+    }
 
-    // Format voucher resmi: kodeproyek/MMYY/nomortransaksi (reset bulanan per proyek)
-    // PENTING: Jika di Sheet tertulis placeholder seperti "26IN04/__26/___" atau "____",
-    // jangan ditimpa diam-diam di memori agar UI menampilkan kondisi asli Sheet sampai benar-benar diperbaiki ke Sheet.
-    const effectiveVoucher = rawVoucher
-      ? rawVoucher
-      : (flow === 'IN' ? `${rawProj}/IN/${ym}/${seqStr}` : `${rawProj}/${ym}/${seqStr}`);
+    // Biarkan rawVoucher apa adanya (kosong tetap '') pada tahap pembacaan baris mentah,
+    // agar normalizeProjectMonthlyVouchers() di bawah mengurutkan berdasarkan DATE & PROJECT_SITE_ID
+    // terlebih dahulu dan melanjutkan nomor dari urutan tertinggi tanpa menimpa yang sudah terisi.
+    const effectiveVoucher = rawVoucher;
 
     const rawSm = approvalSmIdx >= 0 ? String(row[approvalSmIdx] || '').trim() : '';
     const rawPm = approvalPmIdx >= 0 ? String(row[approvalPmIdx] || '').trim() : '';

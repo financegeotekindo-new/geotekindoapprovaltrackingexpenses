@@ -1,7 +1,8 @@
 import {
   detectWhtArticleName,
   resolveTaxPercentage,
-  normalizeProjectMonthlyVouchers
+  normalizeProjectMonthlyVouchers,
+  findTaxChildRow
 } from '../src/services/transactionService';
 import { Transaction } from '../src/types';
 
@@ -103,9 +104,9 @@ function assertEqual<T>(actual: T, expected: T, message: string) {
       voucherNo: '26IN04/0326/001_WHT',
       costCode: '22211601 + JTW4300141 PPh 21',
       description: 'Upah harian borongan 4 orang tgl 23 - WHT (PPh 21) 2.5% (No NPWP)',
-      receivedIdr: 60000,
+      receivedIdr: 50000,
       paidIdr: 0,
-      balance: 8060000
+      balance: 8050000
     },
     {
       ...baseRow,
@@ -115,20 +116,20 @@ function assertEqual<T>(actual: T, expected: T, message: string) {
       description: 'Upah harian borongan 4 orang tgl 23 - Bank Charge',
       receivedIdr: 0,
       paidIdr: 6500,
-      balance: 8053500
+      balance: 8043500
     }
   ];
 
   const normalized = normalizeProjectMonthlyVouchers(sheetRows);
   const hydratedParent = normalized.find(r => r.txId === 'TX3')!;
 
-  assertEqual(hydratedParent.wht, 60000, 'Parent wht hydrated from _WHT child');
+  assertEqual(hydratedParent.wht, 50000, 'Parent wht hydrated from _WHT child');
   assertEqual(hydratedParent.whtTaxName, 'PPh 21', 'Parent whtTaxName hydrated as PPh 21 from _WHT child');
   assertEqual(hydratedParent.tanpaNpwp, true, 'Parent tanpaNpwp hydrated from (No NPWP) tag');
   assertEqual(hydratedParent.bankCharge, 6500, 'Parent bankCharge hydrated from _BC child');
 }
 
-// 5. Test exact user scenario: PPh 21 (2.5%) clicked in modal, even if a stale _WHT child row had PPh 23
+// 5. Test exact user scenario: PPh 21 (2.5%) clicked in modal, even if a stale _WHT child row had PPh 23 or PPh 4(2)
 {
   // Case A: Parent has explicit whtTaxName = 'PPh 21' and 2.5% WHT, stale child has PPh 23
   assertEqual(
@@ -172,6 +173,117 @@ function assertEqual<T>(actual: T, expected: T, message: string) {
     }),
     'PPh 4(2)',
     '10% WHT rate overrides stale 2% PPh 23 child row'
+  );
+}
+
+// 6. Test exact PDF vs Modal Preview bug: PPh 21 transaction with colliding voucherNo or polluted whtTaxName = 'PPh 4(2)'
+{
+  const dummyBase: Omit<Transaction, 'txId' | 'voucherNo' | 'costCode' | 'description' | 'receivedIdr' | 'paidIdr' | 'balance'> = {
+    txDate: '2026-10-05',
+    vendor: 'Bapak Ahmad',
+    invNo: 'INV-21',
+    pic: 'Djolly',
+    dept: 'Operation',
+    type: 'EXPENSE',
+    noUrut: 10,
+    approvalSm: 'APPROVED',
+    approvalPm: 'APPROVED',
+    status: 'APPROVED',
+    simplifiedCategory: 'Service',
+    createdBy: 'admin@geotekindo.com',
+    projectCode: '26IN04',
+    flow: 'OUT',
+    source: 'spreadsheet'
+  };
+
+  // Earlier row in localStorage is a PPh 4(2) child row that happened to share voucherNo '26IN04/1026/005_WHT'
+  // while our target parent transaction TX_PPH21 also has voucherNo '26IN04/1026/005' and its own TX_PPH21_WHT child row!
+  const listInStorage: Transaction[] = [
+    {
+      ...dummyBase,
+      txId: 'TX_OLD_SEWA_WHT',
+      voucherNo: '26IN04/1026/005_WHT',
+      costCode: '22211601 + JTW4300148 PPh 4(2)',
+      description: 'Sewa Gudang - WHT (PPh 4(2)) 10%',
+      whtTaxName: 'PPh 4(2)',
+      receivedIdr: 500000,
+      paidIdr: 0,
+      balance: 0
+    },
+    {
+      ...dummyBase,
+      txId: 'TX_PPH21',
+      voucherNo: '26IN04/1026/005',
+      costCode: '510101',
+      description: 'Upah Konsultan PPh 21',
+      receivedIdr: 0,
+      paidIdr: 1000000,
+      wht: 25000,
+      balance: 0
+    },
+    {
+      ...dummyBase,
+      txId: 'TX_PPH21_WHT',
+      voucherNo: '26IN04/1026/005_WHT',
+      costCode: '22211601 + JTW4300141 PPh 21',
+      description: 'Upah Konsultan PPh 21 - WHT (PPh 21) 2.5%',
+      whtTaxName: 'PPh 21',
+      receivedIdr: 25000,
+      paidIdr: 0,
+      balance: 0
+    }
+  ];
+
+  const parentTx = listInStorage[1];
+  const matchedWhtChild = findTaxChildRow(listInStorage, parentTx, 'WHT');
+  assertEqual(
+    matchedWhtChild?.txId,
+    'TX_PPH21_WHT',
+    'findTaxChildRow prioritizes exact txId match (TX_PPH21_WHT) over earlier colliding voucherNo (TX_OLD_SEWA_WHT)'
+  );
+
+  // Even if parent whtTaxName or childWhtTaxName was polluted with 'PPh 4(2)' on a 2.5% (or 5%) PPh 21 transaction,
+  // detectWhtArticleName must return 'PPh 21' (never 'PPh 4(2)')
+  assertEqual(
+    detectWhtArticleName({
+      whtTaxName: 'PPh 4(2)',
+      childWhtTaxName: 'PPh 4(2)',
+      childCostCode: '22211601 + JTW4300148 PPh 4(2)',
+      childDescription: 'Sewa Gudang - WHT (PPh 4(2)) 10%',
+      parentDescription: 'Upah Tenaga Ahli',
+      whtAmount: 25000,
+      dppAmount: 1000000
+    }),
+    'PPh 21',
+    'Even when whtTaxName is polluted with PPh 4(2), 2.5% WHT/DPP ratio resolves to PPh 21'
+  );
+
+  assertEqual(
+    detectWhtArticleName({
+      whtTaxName: 'PPh 4(2)',
+      childWhtTaxName: 'PPh 21',
+      childCostCode: '22211601 + JTW4300141 PPh 21',
+      childDescription: 'Upah Tenaga Ahli - WHT (PPh 21) 5% - No NPWP',
+      parentDescription: 'Upah Tenaga Ahli',
+      whtAmount: 50000,
+      dppAmount: 1000000
+    }),
+    'PPh 21',
+    '5% PPh 21 Tanpa NPWP resolves to PPh 21 even if parent whtTaxName had stale PPh 4(2)'
+  );
+
+  // And 4% PPh 23 Tanpa NPWP with "PPh 4%" in description must resolve to PPh 23, NEVER PPh 4(2)
+  assertEqual(
+    detectWhtArticleName({
+      whtTaxName: undefined,
+      childCostCode: '22211601 + JTW4300143 PPh 23',
+      childDescription: 'Jasa Perbaikan Alat - WHT (PPh 23) 4% - No NPWP',
+      parentDescription: 'Jasa Perbaikan Alat potongan PPh 4%',
+      whtAmount: 40000,
+      dppAmount: 1000000
+    }),
+    'PPh 23',
+    '4% PPh 23 Tanpa NPWP with "PPh 4%" text resolves to PPh 23, not PPh 4(2)'
   );
 }
 
