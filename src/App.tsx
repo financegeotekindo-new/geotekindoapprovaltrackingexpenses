@@ -218,6 +218,7 @@ import {
   getDocsViewerFallbackUrl,
   formatVoucherDateEn,
   formatToDmy,
+  formatToYmd,
   parseSheetDate
 } from './utils/formatters';
 import { GateLogoIcon } from './components/BrandLogos';
@@ -534,6 +535,9 @@ export default function App() {
   // Selected for Bulk Operations
   const [selectedVoucherIds, setSelectedVoucherIds] = useState<string[]>([]);
   const [printTabFilter, setPrintTabFilter] = useState<'ALL' | 'PENDING' | 'APPROVED'>('ALL');
+  const [printProjectFilter, setPrintProjectFilter] = useState<string>('ALL');
+  const [printStartDate, setPrintStartDate] = useState<string>('');
+  const [printEndDate, setPrintEndDate] = useState<string>('');
   const [selectedApprovalIds, setSelectedApprovalIds] = useState<string[]>([]);
   const [selectedTxTableIds, setSelectedTxTableIds] = useState<string[]>([]);
   const [showBulkRejectModal, setShowBulkRejectModal] = useState(false);
@@ -5566,17 +5570,40 @@ export default function App() {
               !t.voucherNo?.endsWith('_VAT') &&
               !t.voucherNo?.endsWith('_WHT') &&
               !t.voucherNo?.endsWith('_BC');
-            const allPrintableCount = mainTx.filter(t => isParentVoucher(t) && t.status !== 'REJECT_SM' && t.status !== 'REJECT_PM').length;
-            const pendingPrintableCount = mainTx.filter(t => isParentVoucher(t) && (t.status === 'PENDING_SM' || t.status === 'PENDING_PM')).length;
-            const approvedPrintableCount = mainTx.filter(t => isParentVoucher(t) && (t.status === 'APPROVED' || t.status === 'REIMBURSED')).length;
 
-            const printableTxs = mainTx.filter(t => {
-              if (!isParentVoucher(t)) return false;
-              if (t.status === 'REJECT_SM' || t.status === 'REJECT_PM') return false;
+            const matchesPrintProjectAndDate = (t: Transaction) => {
+              if (printProjectFilter !== 'ALL' && (t.projectCode || '').trim().toUpperCase() !== printProjectFilter) {
+                return false;
+              }
+              if (printStartDate || printEndDate) {
+                const txYmd = formatToYmd(t.txDate) || t.txDate || '';
+                if (printStartDate && (!txYmd || txYmd < printStartDate)) return false;
+                if (printEndDate && (!txYmd || txYmd > printEndDate)) return false;
+              }
+              return true;
+            };
+
+            const basePrintableTxs = mainTx.filter(
+              t => isParentVoucher(t) && t.status !== 'REJECT_SM' && t.status !== 'REJECT_PM'
+            );
+            const scopedPrintableTxs = basePrintableTxs.filter(matchesPrintProjectAndDate);
+
+            const allPrintableCount = scopedPrintableTxs.length;
+            const pendingPrintableCount = scopedPrintableTxs.filter(
+              t => t.status === 'PENDING_SM' || t.status === 'PENDING_PM'
+            ).length;
+            const approvedPrintableCount = scopedPrintableTxs.filter(
+              t => t.status === 'APPROVED' || t.status === 'REIMBURSED'
+            ).length;
+
+            const printableTxs = scopedPrintableTxs.filter(t => {
               if (printTabFilter === 'PENDING') return t.status === 'PENDING_SM' || t.status === 'PENDING_PM';
               if (printTabFilter === 'APPROVED') return t.status === 'APPROVED' || t.status === 'REIMBURSED';
               return true;
             });
+
+            const isPrintFiltered =
+              printProjectFilter !== 'ALL' || Boolean(printStartDate) || Boolean(printEndDate);
 
             return (
               <div className="w-full space-y-4">
@@ -5595,6 +5622,74 @@ export default function App() {
                     <Printer className="w-3.5 h-3.5" />
                     <span>{t.printBatchBtn} ({selectedVoucherIds.length})</span>
                   </button>
+                </div>
+
+                {/* Project & Date Range Filter Bar */}
+                <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-2xs space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-semibold text-slate-600 block">
+                        Filter Proyek:
+                      </label>
+                      <select
+                        value={printProjectFilter}
+                        onChange={e => setPrintProjectFilter(e.target.value)}
+                        className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[#00204A] outline-none focus:border-[#0F9E8E] focus:bg-white transition"
+                      >
+                        <option value="ALL">{t.allProjectsFilter} ({basePrintableTxs.length})</option>
+                        {activeProjectCodesList.map(code => {
+                          const count = basePrintableTxs.filter(
+                            item => (item.projectCode || '').trim().toUpperCase() === code
+                          ).length;
+                          return (
+                            <option key={code} value={code}>
+                              {code} ({count})
+                            </option>
+                          );
+                        })}
+                      </select>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-semibold text-slate-600 block">
+                        Dari Tanggal:
+                      </label>
+                      <input
+                        type="date"
+                        value={printStartDate}
+                        onChange={e => setPrintStartDate(e.target.value)}
+                        className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-mono text-[#00204A] outline-none focus:border-[#0F9E8E] focus:bg-white transition"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between">
+                        <label className="text-[11px] font-semibold text-slate-600 block">
+                          Sampai Tanggal:
+                        </label>
+                        {isPrintFiltered && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPrintProjectFilter('ALL');
+                              setPrintStartDate('');
+                              setPrintEndDate('');
+                            }}
+                            className="text-[11px] font-semibold text-rose-600 hover:text-rose-700 transition flex items-center gap-1"
+                          >
+                            <X className="w-3 h-3" />
+                            <span>Reset Filter</span>
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        type="date"
+                        value={printEndDate}
+                        onChange={e => setPrintEndDate(e.target.value)}
+                        className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-mono text-[#00204A] outline-none focus:border-[#0F9E8E] focus:bg-white transition"
+                      />
+                    </div>
+                  </div>
                 </div>
 
                 {/* Filter Tabs & Select All */}
@@ -7138,13 +7233,13 @@ export default function App() {
                 <span className="text-slate-500">Kode Proyek:</span>
                 <span className="font-bold font-mono text-[#00204A] bg-white px-2 py-0.5 rounded border border-slate-200">{formProject}</span>
               </div>
-              <div className="flex justify-between items-center py-1 border-b border-slate-200">
-                <span className="text-slate-500">{hasActiveTaxOrFee ? 'Nominal Dasar (DPP):' : 'Nominal:'}</span>
-                <span className="font-bold font-mono text-base text-[#0F9E8E]">
-                  {formatRupiah(Number(formAmount.replace(/\D/g, '')) || 0)}
-                </span>
-              </div>
-              {hasActiveTaxOrFee && (() => {
+              {(() => {
+                const hasActiveTaxOrFee =
+                  formHasPpn ||
+                  formHasPph23 ||
+                  formHasPph21 ||
+                  formHasPph42 ||
+                  Boolean(formBankCharge && parseCurrency(formBankCharge) > 0);
                 const dpp = Number(formAmount.replace(/\D/g, '')) || 0;
                 const ppnAmt = formHasPpn ? Math.round(dpp * (formPpnPct / 100)) : 0;
                 const rawBc = parseCurrency(formBankCharge) || 0;
@@ -7166,30 +7261,40 @@ export default function App() {
                 }
                 const netVoucher = Math.max(0, (dpp + ppnAmt - whtAmt) + rawBc);
                 return (
-                  <div className="bg-white rounded-lg border border-teal-200 p-2.5 space-y-1 text-[11px]">
-                    {formHasPpn && (
-                      <div className="flex justify-between items-center text-emerald-700">
-                        <span>+ PPN ({formPpnPct}%):</span>
-                        <span className="font-mono font-bold">+ {formatRupiah(ppnAmt)}</span>
-                      </div>
-                    )}
-                    {whtArticle && (
-                      <div className="flex justify-between items-center text-rose-700">
-                        <span>- WHT ({whtArticle}) {effWhtPct}%{formTanpaNpwp ? ' (Tanpa NPWP)' : ''}:</span>
-                        <span className="font-mono font-bold">- {formatRupiah(whtAmt)}</span>
-                      </div>
-                    )}
-                    {rawBc > 0 && (
-                      <div className="flex justify-between items-center text-amber-800">
-                        <span>+ Bank Charge:</span>
-                        <span className="font-mono font-bold">+ {formatRupiah(rawBc)}</span>
-                      </div>
-                    )}
-                    <div className="flex justify-between items-center pt-1 border-t border-slate-200 font-bold text-[#00204A]">
-                      <span>Net Kas Keluar (Amount di Voucher):</span>
-                      <span className="font-mono text-sm text-[#0F9E8E]">{formatRupiah(netVoucher)}</span>
+                  <>
+                    <div className="flex justify-between items-center py-1 border-b border-slate-200">
+                      <span className="text-slate-500">{hasActiveTaxOrFee ? 'Nominal Dasar (DPP):' : 'Nominal:'}</span>
+                      <span className="font-bold font-mono text-base text-[#0F9E8E]">
+                        {formatRupiah(dpp)}
+                      </span>
                     </div>
-                  </div>
+                    {hasActiveTaxOrFee && (
+                      <div className="bg-white rounded-lg border border-teal-200 p-2.5 space-y-1 text-[11px]">
+                        {formHasPpn && (
+                          <div className="flex justify-between items-center text-emerald-700">
+                            <span>+ PPN ({formPpnPct}%):</span>
+                            <span className="font-mono font-bold">+ {formatRupiah(ppnAmt)}</span>
+                          </div>
+                        )}
+                        {whtArticle && (
+                          <div className="flex justify-between items-center text-rose-700">
+                            <span>- WHT ({whtArticle}) {effWhtPct}%{formTanpaNpwp ? ' (Tanpa NPWP)' : ''}:</span>
+                            <span className="font-mono font-bold">- {formatRupiah(whtAmt)}</span>
+                          </div>
+                        )}
+                        {rawBc > 0 && (
+                          <div className="flex justify-between items-center text-amber-800">
+                            <span>+ Bank Charge:</span>
+                            <span className="font-mono font-bold">+ {formatRupiah(rawBc)}</span>
+                          </div>
+                        )}
+                        <div className="flex justify-between items-center pt-1 border-t border-slate-200 font-bold text-[#00204A]">
+                          <span>Net Kas Keluar (Amount di Voucher):</span>
+                          <span className="font-mono text-sm text-[#0F9E8E]">{formatRupiah(netVoucher)}</span>
+                        </div>
+                      </div>
+                    )}
+                  </>
                 );
               })()}
               <div className="flex justify-between items-center py-1 border-b border-slate-200">
