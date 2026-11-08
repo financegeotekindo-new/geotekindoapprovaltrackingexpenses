@@ -1,6 +1,12 @@
 # Changelog
 All notable changes to this project will be documented in this file.
 
+## [v3.17.4] - 2026-11-08
+### Bump label versi — membersihkan "version trap" pasca ronde dokumentasi/audit (tanpa perubahan perilaku kode)
+- **Satu-satunya perubahan kode**: `src/config/version.ts` `VERSION` 'v3.17.3' → 'v3.17.4'. Tujuan: HEAD sudah memuat perubahan pasca-v3.17.3 (lihat entri "Pasca-v3.17.3 · dokumentasi" di bawah — audit commit `2b3039b8` & `d6b7ec3a` + commit dokumentasi `142d3283`) tetapi klien masih menampilkan v3.17.3; setelah deploy berikutnya klien dapat mengenali bundle baru lewat mekanisme auto-reload versi.
+- **Tidak ada perubahan perilaku**: tidak ada file sumber/komponen/layanan lain yang diubah; `webhook.gs` tidak disentuh; tidak ada dependensi baru.
+- **Verifikasi**: `tsc --noEmit` 0 error; `git diff` hanya memuat `src/config/version.ts` + `CHANGELOG.md`.
+
 ## [Pasca-v3.17.3 · dokumentasi] - 2026-11-08
 ### Audit commit `2b3039b8` & `d6b7ec3a` + koreksi arah WHT — eksklusivitas pasal PPh adalah perilaku yang BENAR menurut hukum pajak Indonesia
 - **Koreksi arah (penting)**: menurut aturan withholding tax Indonesia, satu pembayaran hanya dikenakan SATU pasal PPh — PPh 21 (jasa/tenaga kerja kepada orang pribadi), PPh 23 (jasa/sewa kepada badan), PPh 4(2) (objek pajak final: konstruksi, sewa tanah/bangunan). Dengan demikian perilaku eksklusif (mencentang satu pasal menghapus dua lainnya) BUKAN regresi, melainkan baseline yang benar. Riwayat arah: eksklusivitas pertama kali muncul di `53b5b209`, sempat dihapus oleh v3.17.3 (`5ab0bc9`, "multi-select dipulihkan"), lalu dipulihkan oleh `2b3039b8`. Multi-select v3.17.3 adalah arah yang keliru; karena sudah terlanjur di-deploy, tidak perlu rollback darurat (lapisan persistensi tetap menyimpan SATU pasal per transaksi); build berikutnya mempertahankan eksklusivitas. Entri v3.17.3 di bawah ini dibaca dengan koreksi ini.
@@ -8,7 +14,7 @@ All notable changes to this project will be documented in this file.
 - **`d6b7ec3a` — feat(ui): add filters for voucher printing**: tab print voucher mendapat filter Proyek + rentang tanggal (parse via `formatToYmd`/`parseSheetDate`) + tombol Reset Filter; default (Semua Proyek + tanggal kosong) identik dengan baseline tanpa filter; penghitung tab mengikuti filter aktif; modal konfirmasi kini selalu menampilkan rincian DPP/PPN/WHT/BC.
 - **Hasil audit (tanpa perubahan kode)**: audit statis baris-per-baris atas HEAD `d6b7ec3a` pada area `findTaxChildRow`, propagasi `PROJECT_CODE` autoSync, `extractYmFromTxDate`, `maxSeq`, dan filter print voucher — **tidak ditemukan bug nyata**; semua area berperilaku sesuai intent. Logika eksklusivitas PPh (App.tsx + EditTransactionModal.tsx) TIDAK disentuh.
 - **Catatan observasi (pra-existing, tidak diubah di audit ini)**: konvensi app-wide "Tanpa NPWP = tarif ×2" benar untuk PPh 23 (PMK-141/2015: tarif 100% lebih tinggi), tetapi untuk PPh 21 seharusnya +20% (UU PPh Pasal 21 ayat (5a): tarif 20% lebih tinggi → efektif 3%, bukan 5%); PENG-6/PJ.09/2024 mengecualikan tarif lebih tinggi bila NIK tervalidasi DJP. Konvensi ini mendahului kedua commit yang diaudit — kandidat kajian pajak terpisah, keputusan di tangan Pak Djolly.
-- **Versi**: tetap **v3.17.3** (`version.ts` tidak diubah — ronde ini hanya dokumentasi + audit). Catatan "version trap": HEAD `d6b7ec3a` menampilkan v3.17.3 meski memuat perubahan baru pasca-v3.17.3 — disarankan bump v3.17.4 saat deploy berikutnya.
+- **Versi**: pada ronde ini `version.ts` tidak diubah (hanya dokumentasi + audit); label versi kemudian dinaikkan ke **v3.17.4** (lihat entri di atas) untuk membersihkan "version trap" — HEAD memuat perubahan pasca-v3.17.3 tetapi masih menampilkan v3.17.3.
 - **Verifikasi**: audit statis baris-per-baris pada HEAD `d6b7ec3a`; build tidak dijalankan ulang (nol perubahan kode).
 
 ## [v3.17.3] - 2026-11-03
