@@ -650,22 +650,26 @@ export async function inspectLiveGoogleSheet(
     const rawReceived = receivedIdx >= 0 ? parseCurrency(row[receivedIdx]) : 0;
     const rawPaid = paidIdx >= 0 ? parseCurrency(row[paidIdx]) : 0;
 
-    const descUpper = rawDesc.toUpperCase();
-    const vendorUpper = rawVendor.toUpperCase();
-    const isDroppingInflow =
-      descUpper.includes('DROPPING') ||
-      descUpper.includes('TOP UP') ||
-      descUpper.includes('TOPUP') ||
-      descUpper.includes('PENGISIAN KAS') ||
-      descUpper.includes('KAS MASUK') ||
-      descUpper.includes('DANA MASUK') ||
-      vendorUpper.includes('HO FINANCE');
-
-    // Parse Flow (IN or OUT) - Preserves Cash Inflows accurately
-    // Priority: if RECEIVED_IDR has a positive value and PAID_IDR is 0 (or isDroppingInflow with PAID_IDR === 0), it is ALWAYS an IN (Uang Masuk) row!
+    // Spreadsheet columns RECEIVED and PAID are the strict Single Source of Truth:
+    // - Value in PAID column (rawPaid > 0, rawReceived === 0) is ALWAYS money out (flow = 'OUT', finalPaid = rawPaid).
+    //   Never let description keywords like "Top Up Electricity" / "Top Up Token" flip a PAID expense into an IN inflow!
+    // - Value in RECEIVED column (rawReceived > 0, rawPaid === 0) is ALWAYS money in (flow = 'IN', finalReceived = rawReceived).
     let flow: 'IN' | 'OUT' = 'OUT';
-    if ((rawReceived > 0 && rawPaid === 0) || (isDroppingInflow && rawPaid === 0 && rawReceived > 0)) {
+    let finalReceived = 0;
+    let finalPaid = 0;
+
+    if (rawPaid > 0 && rawReceived === 0) {
+      flow = 'OUT';
+      finalPaid = rawPaid;
+      finalReceived = 0;
+    } else if (rawReceived > 0 && rawPaid === 0) {
       flow = 'IN';
+      finalReceived = rawReceived;
+      finalPaid = 0;
+    } else if (rawPaid > 0 && rawReceived > 0) {
+      flow = rawPaid >= rawReceived ? 'OUT' : 'IN';
+      finalPaid = rawPaid;
+      finalReceived = rawReceived;
     } else if (flowIdx >= 0 && row[flowIdx]) {
       const fVal = String(row[flowIdx]).trim().toUpperCase();
       if (
@@ -673,35 +677,15 @@ export async function inspectLiveGoogleSheet(
         fVal === 'MASUK' ||
         fVal === 'UANG MASUK' ||
         fVal === 'KAS MASUK' ||
-        fVal === 'TOPUP' ||
-        fVal === 'TOP UP' ||
-        fVal === 'DROPPING' ||
         fVal === 'DEBET' ||
         fVal === 'DEBIT' ||
         fVal === 'PENERIMAAN' ||
         fVal === 'TERIMA'
       ) {
         flow = 'IN';
-      } else if (fVal === 'OUT' || fVal === 'KELUAR' || fVal === 'PENGELUARAN' || fVal === 'KREDIT') {
-        flow = 'OUT';
       } else {
-        flow = rawPaid > 0 ? 'OUT' : (rawReceived > 0 ? 'IN' : 'OUT');
+        flow = 'OUT';
       }
-    } else if (isDroppingInflow) {
-      flow = 'IN';
-    } else {
-      flow = rawPaid > 0 ? 'OUT' : (rawReceived > 0 ? 'IN' : 'OUT');
-    }
-
-    // Determine final receivedIdr & paidIdr without wiping or forcing received into paid
-    let finalReceived = 0;
-    let finalPaid = 0;
-    if (flow === 'IN') {
-      finalReceived = rawReceived > 0 ? rawReceived : (rawPaid > 0 ? rawPaid : 0);
-      finalPaid = 0;
-    } else {
-      finalReceived = 0;
-      finalPaid = rawPaid > 0 ? rawPaid : (rawReceived > 0 ? rawReceived : 0);
     }
 
     totalAmountPaid += finalPaid;

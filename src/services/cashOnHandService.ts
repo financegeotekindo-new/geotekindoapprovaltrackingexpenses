@@ -193,16 +193,23 @@ export function calculateDepartmentOverview(
     const deptSheetTransfer = deptEntries.reduce((sum, e) => sum + (parseCurrency(e.transfer) || 0), 0);
     const deptDirectExpense = deptEntries.reduce((sum, e) => sum + (parseCurrency(e.expense) || 0), 0);
 
-    // 1b. Also check direct 'IN' inflows in sheet 'db' for this department (excluding WHT child rows)
+    // 1b. Also check direct 'IN' inflows in sheet 'db' for this department (excluding WHT child rows and any row with PAID > 0)
     const deptInflowTxs = transactions.filter(t => {
       if (t.status === 'DELETED') return false;
       if (String(t.txId || '').endsWith('_WHT')) return false;
-      if (t.flow !== 'IN' && !(parseCurrency(t.receivedIdr) > 0 && parseCurrency(t.paidIdr) === 0)) return false;
+      const rec = parseCurrency(t.receivedIdr);
+      const paid = parseCurrency(t.paidIdr);
+      // Strict PAID rule: if paid > 0, it is money out (expense), NEVER an inflow
+      if (paid > 0) return false;
+      if (rec <= 0) return false;
+      // Exclude rows categorized under standard 1-9 expense categories unless explicitly a TOPUP/cash drop
+      const isExpenseCat = /^[1-9]\s*[\.\-\)]/.test(String(t.simplifiedCategory || '').trim());
+      if (isExpenseCat && t.type !== 'TOPUP' && !String(t.txId || '').startsWith('TOPUP_')) return false;
       const norm = normalizeDepartmentName(String((t.dept || (t as any).department || (t as any).DEPT) || ''));
       return norm === dept;
     });
     const deptDbInflow = deptInflowTxs.reduce(
-      (sum, t) => sum + (parseCurrency(t.receivedIdr) || parseCurrency(t.paidIdr) || 0),
+      (sum, t) => sum + (parseCurrency(t.receivedIdr) || 0),
       0
     );
 
@@ -213,11 +220,12 @@ export function calculateDepartmentOverview(
     // App.tsx totalIncome, which already sums coh + db inflows.
     const deptTransfer = deptSheetTransfer + deptDbInflow;
 
-    // 2. Petty cash expenses in sheet 'db' for this department (strict match)
+    // 2. Petty cash expenses in sheet 'db' for this department (strict match: PAID > 0)
     const deptTxs = transactions.filter(t => {
       if (t.status === 'DELETED') return false;
-      if (t.flow === 'IN' || (parseCurrency(t.receivedIdr) > 0 && parseCurrency(t.paidIdr) === 0)) return false;
-      if (t.flow !== 'OUT' && !(parseCurrency(t.paidIdr) > 0)) return false;
+      const paid = parseCurrency(t.paidIdr);
+      const rec = parseCurrency(t.receivedIdr);
+      if (paid <= 0 && !(t.flow === 'OUT' && rec === 0)) return false;
       const norm = normalizeDepartmentName(String((t.dept || (t as any).department || (t as any).DEPT) || ''));
       return norm === dept;
     });

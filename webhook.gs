@@ -3349,7 +3349,11 @@ function recomputeBalance(sheet, projectCode) {
       var received = recIdx >= 0 ? parseIdrNumber(rowData[recIdx]) : 0;
       var paid = paidIdx >= 0 ? parseIdrNumber(rowData[paidIdx]) : 0;
 
-      if (rowFlow === 'IN' || rowType === 'TOPUP' || rowType === 'DROPPING') {
+      if (paid > 0 && received === 0) {
+        balance -= paid;
+      } else if (received > 0 && paid === 0) {
+        balance += received;
+      } else if (rowFlow === 'IN' || rowType === 'TOPUP' || rowType === 'DROPPING') {
         balance += received > 0 ? received : paid;
       } else {
         balance -= paid > 0 ? paid : received;
@@ -3916,16 +3920,16 @@ function handlePayload(data) {
 
       var rawFlow = flowIdx >= 0 ? String(row[flowIdx] || '').trim().toUpperCase() : '';
       var flow = 'OUT';
-      if (rawFlow === 'IN' || rawFlow === 'MASUK' || rawFlow === 'TOPUP' || rawFlow === 'DROPPING' || rawFlow === 'DEBET' || rawFlow === 'DEBIT') {
-        flow = 'IN';
+      if (rawPaid > 0 && rawRec === 0) {
+        flow = 'OUT';
       } else if (rawRec > 0 && rawPaid === 0) {
         flow = 'IN';
-      } else if (rawPaid > 0 && rawRec === 0) {
-        flow = 'OUT';
+      } else if (rawFlow === 'IN' || rawFlow === 'MASUK' || rawFlow === 'TOPUP' || rawFlow === 'DROPPING' || rawFlow === 'DEBET' || rawFlow === 'DEBIT') {
+        flow = 'IN';
       }
 
-      var finalRec = flow === 'IN' ? (rawRec > 0 ? rawRec : rawPaid) : 0;
-      var finalPaid = flow === 'OUT' ? (rawPaid > 0 ? rawPaid : rawRec) : 0;
+      var finalRec = flow === 'IN' ? rawRec : 0;
+      var finalPaid = flow === 'OUT' ? rawPaid : 0;
 
       // PERBAIKAN 8: PENDING_PM dicek sebelum PENDING umum agar antrean tahap tidak bentrok
       var rawStatus = statusIdx >= 0 ? String(row[statusIdx] || '').trim().toUpperCase() : '';

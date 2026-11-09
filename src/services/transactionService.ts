@@ -674,25 +674,36 @@ export function getTransactions(): Transaction[] {
     const repaired = parsed.map(t => {
       const rec = parseCurrency(t.receivedIdr);
       const paid = parseCurrency(t.paidIdr);
-      const catUpper = `${(t as any).category || ''} ${t.simplifiedCategory || ''} ${t.description || ''}`.toUpperCase();
-      const isTopUpHint =
-        t.type === 'TOPUP' ||
-        String(t.voucherNo || '').toUpperCase().includes('/IN/') ||
-        catUpper.includes('KAS MASUK') ||
-        catUpper.includes('DROPPING') ||
-        catUpper.includes('TOP UP') ||
-        catUpper.includes('TOP-UP') ||
-        catUpper.includes('PENGISIAN KAS');
 
+      // Strict PAID vs RECEIVED authority:
+      // 1. If paidIdr > 0 and receivedIdr === 0, it is ALWAYS an OUT (expense) transaction.
+      if (paid > 0 && rec === 0) {
+        const cleanVoucher =
+          t.voucherNo && String(t.voucherNo).includes('/IN/') && !String(t.txId || '').startsWith('TOPUP_')
+            ? String(t.voucherNo).replace('/IN/', '/')
+            : t.voucherNo;
+        return { ...t, flow: 'OUT' as const, paidIdr: paid, receivedIdr: 0, voucherNo: cleanVoucher };
+      }
+
+      // 2. Self-heal any cached expense row in localStorage that was previously flipped from PAID to RECEIVED
+      //    because its description contained "Top Up" (e.g. "Top Up Electricity", "Top Up E-Toll", "Top Up Token"):
+      const isStandardExpenseCategory = /^[1-9]\s*[\.\-\)]/.test(String(t.simplifiedCategory || '').trim());
+      const isExplicitCashDrop =
+        String(t.txId || '').startsWith('TOPUP_') ||
+        String(t.txId || '').endsWith('_WHT') ||
+        t.type === 'TOPUP' ||
+        /kas\s*masuk|dropping\s*kas|pengisian\s*kas/i.test(String(t.simplifiedCategory || ''));
+
+      if (rec > 0 && paid === 0 && isStandardExpenseCategory && !isExplicitCashDrop) {
+        const cleanVoucher = t.voucherNo ? String(t.voucherNo).replace('/IN/', '/') : t.voucherNo;
+        return { ...t, flow: 'OUT' as const, paidIdr: rec, receivedIdr: 0, voucherNo: cleanVoucher };
+      }
+
+      // 3. Genuine RECEIVED > 0 and PAID === 0 is IN
       if (rec > 0 && paid === 0 && t.flow !== 'IN') {
         return { ...t, flow: 'IN' as const, receivedIdr: rec, paidIdr: 0 };
       }
-      if (isTopUpHint && !String(t.txId || '').endsWith('_PPN') && !String(t.txId || '').endsWith('_BC')) {
-        const finalRec = rec > 0 ? rec : paid;
-        if (finalRec > 0) {
-          return { ...t, flow: 'IN' as const, receivedIdr: finalRec, paidIdr: 0 };
-        }
-      }
+
       return { ...t, receivedIdr: rec, paidIdr: paid };
     });
     return normalizeProjectMonthlyVouchers(repaired);
