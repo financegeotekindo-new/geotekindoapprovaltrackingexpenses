@@ -3654,6 +3654,11 @@ function handlePayload(data) {
   var ss = getSpreadsheet(data.spreadsheetId);
   var sheet = getDbSheet(ss, data.sheetName);
 
+  // FEISHU Phase 2 Step 1: pastikan tab Feishu_Mappings + Notification_Log
+  // ada (dibuat sekali di request pertama setelah deploy; murah karena hanya
+  // getSheetByName; error tertelan agar tidak pernah mengganggu aksi inti).
+  try { ensureFeishuSheets_(ss); } catch (feInitErr) {}
+
   // =========================================================================
   // RBAC (nomor 3): validasi role SERVER-SIDE dari sheet Users (otoritatif).
   // Client hanya kirim `actorEmail`; role di payload TIDAK dipercaya.
@@ -4397,6 +4402,15 @@ function handlePayload(data) {
         }
       } catch (balErr) {}
 
+      // FEISHU Phase 2 Step 1: notifikasi SITE_MANAGER untuk tiap baris BARU
+      // (fire-and-forget; upsert idempotent tidak dinotifikasi; error
+      // tertelan di dalam helper sehingga tidak pernah menggagalkan append).
+      try {
+        if (rowsToAppend.length > 0) {
+          feNotifyNewSubmissions_(ss, headerRow, rowsToAppend);
+        }
+      } catch (feErr) {}
+
       return jsonResponse({
         success: true,
         idempotent: true,
@@ -4536,6 +4550,13 @@ function handlePayload(data) {
           : '';
         if (affectedProject) recomputeBalance(sheet, affectedProject);
       } catch (balErr) {}
+
+      // FEISHU Phase 2 Step 1: notifikasi alur approval — SM setuju ->
+      // PROJECT_MANAGER; PM setuju -> MAKER + AKUNTAN; ditolak -> MAKER.
+      // Fire-and-forget; error tertelan di dalam helper.
+      try {
+        feNotifyApprovalEvent_(ss, sheet, headerRow, matchingRows[0], currentStatusRaw, newStatus, data);
+      } catch (feErr) {}
 
       return jsonResponse({
         success: true,
@@ -5162,5 +5183,714 @@ function handlePayload(data) {
     try {
       lock.releaseLock();
     } catch (e) {}
+  }
+}
+
+
+// =========================================================================
+// FEISHU BOT NOTIFICATION — Phase 2 Step 1 MVP (OUTBOUND PUSH ONLY)
+// =========================================================================
+// Dipasang pada dua titik di handlePayload (fire-and-forget, dibungkus
+// try-catch, TIDAK PERNAH memblokir / menggagalkan operasi inti):
+//   1. append_transaction / batch_append sukses  -> baris BARU saja
+//      (rowsToAppend) -> notifikasi SITE_MANAGER proyek tsb.
+//   2. update_transaction sukses (perubahan status) ->
+//        PENDING_SM -> PENDING_PM  : SM setuju -> notifikasi PROJECT_MANAGER
+//        PENDING_PM -> APPROVED    : PM setuju -> notifikasi MAKER + AKUNTAN
+//        * -> REJECT_SM/REJECT_PM  : ditolak    -> notifikasi MAKER
+//
+// Rantai pencarian penerima (lookup chain):
+//   role + project -> sheet Users (scan batch, kolom Email/Role/Project)
+//   -> email -> sheet Feishu_Mappings (kolom GATE_Email)
+//   -> Feishu_Open_ID, hanya kirim jika Mapping_Status=ACTIVE dan
+//      Notify_Enabled=TRUE; selain itu skip + catat di Notification_Log.
+//
+// Konfigurasi (tidak ada hard-code bisnis yang tidak bisa dioverride):
+//   Script Properties : FEISHU_APP_ID, FEISHU_APP_SECRET (wajib;
+//                       kosong -> semua notifikasi skip + warn, aman untuk
+//                       lingkungan tanpa kredensial)
+//   System_Config     : FEISHU_NOTIFY_ENABLED (default 'ON'),
+//                       FEISHU_ACCOUNTANT_EMAIL (default
+//                       'finance.geotekindo@gmail.com'),
+//                       GATE_APP_URL (URL aplikasi GATE untuk link pesan;
+//                       kosong -> link diganti teks "buka aplikasi GATE")
+//
+// Idempotency (anti-kirim-ganda):
+//   key = feishu_notify:{voucherNo}:{status}:{recipientEmail}
+//   sebelum kirim: cek Notification_Log — key sudah ada dengan success=TRUE
+//   -> skip. Setiap upaya (kirim / skip) selalu dicatat ke Notification_Log.
+//   voucherNo kosong -> fallback ke TX_ID sebagai penanda.
+//
+// Token: tenant_access_token di-cache di CacheService (110 menit < masa
+// berlaku 2 jam). Kegagalan apapun -> catat log, skip, TIDAK melempar error.
+//
+// Catatan desain (diputuskan dev, perlu konfirmasi PM/QA):
+//   - Label pesan ditulis dalam Bahasa Indonesia (penerima = staf lapang
+//     Indonesia); struktur field + emoji sama persis dengan template spec.
+//   - rejectReason TIDAK pernah dikirim frontend ke webhook -> template
+//     menampilkan placeholder "(tidak dicatat - cek detail di GATE)".
+//   - batch_update_transactions belum di-wire (tidak masuk scope spec Step 1).
+// =========================================================================
+
+var FEISHU_TOKEN_URL = 'https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal';
+var FEISHU_SEND_MSG_URL = 'https://open.feishu.cn/open-apis/im/v1/messages?receive_id_type=open_id';
+var FEISHU_TOKEN_CACHE_KEY = 'GATE_FEISHU_TENANT_TOKEN';
+var FEISHU_MAPPINGS_TAB_NAME = 'Feishu_Mappings';
+var FEISHU_MAPPINGS_HEADER = ['GATE_Email', 'Feishu_Open_ID', 'Feishu_User_ID', 'Feishu_Name', 'Feishu_Email', 'Mapping_Status', 'Notify_Enabled', 'Last_Synced_At', 'Created_At', 'Created_By'];
+var FEISHU_LOG_TAB_NAME = 'Notification_Log';
+var FEISHU_LOG_HEADER = ['idempotency_key', 'voucher_no', 'status', 'recipient_email', 'sent_at', 'feishu_message_id', 'success', 'error'];
+
+// --- Konfigurasi (System_Config, semua bisa dioverride tanpa ubah kode) ---
+
+function feNotifyEnabled_(ss) {
+  try {
+    var v = getSystemConfigValue_(ss, 'FEISHU_NOTIFY_ENABLED', 'ON');
+    return String(v).trim().toUpperCase() !== 'OFF';
+  } catch (e) { return true; }
+}
+
+function feGetGateAppUrl_(ss) {
+  try { return String(getSystemConfigValue_(ss, 'GATE_APP_URL', '')).trim(); } catch (e) { return ''; }
+}
+
+function feGetAccountantEmail_(ss) {
+  try {
+    return String(getSystemConfigValue_(ss, 'FEISHU_ACCOUNTANT_EMAIL', 'finance.geotekindo@gmail.com')).trim().toLowerCase();
+  } catch (e) { return 'finance.geotekindo@gmail.com'; }
+}
+
+// --- Kredensial + token + kirim pesan ---
+
+function feGetAppCredentials_() {
+  try {
+    var props = PropertiesService.getScriptProperties();
+    var appId = String(props.getProperty('FEISHU_APP_ID') || '').trim();
+    var appSecret = String(props.getProperty('FEISHU_APP_SECRET') || '').trim();
+    return { appId: appId, appSecret: appSecret, ok: !!(appId && appSecret) };
+  } catch (e) { return { appId: '', appSecret: '', ok: false }; }
+}
+
+/**
+ * Ambil tenant_access_token (cache CacheService 110 menit; masa berlaku
+ * server 2 jam). Return '' jika gagal / kredensial belum diisi.
+ */
+function feGetTenantToken_() {
+  try {
+    var cache = CacheService.getScriptCache();
+    var cached = cache.get(FEISHU_TOKEN_CACHE_KEY);
+    if (cached) return cached;
+    var cred = feGetAppCredentials_();
+    if (!cred.ok) return '';
+    var resp = UrlFetchApp.fetch(FEISHU_TOKEN_URL, {
+      method: 'post',
+      contentType: 'application/json; charset=utf-8',
+      payload: JSON.stringify({ app_id: cred.appId, app_secret: cred.appSecret }),
+      muteHttpExceptions: true
+    });
+    var body = null;
+    try { body = JSON.parse(resp.getContentText()); } catch (e2) { body = null; }
+    if (resp.getResponseCode() !== 200 || !body || body.code !== 0 || !body.tenant_access_token) {
+      Logger.log('FEISHU notify: gagal ambil token (HTTP ' + resp.getResponseCode() + ')');
+      return '';
+    }
+    cache.put(FEISHU_TOKEN_CACHE_KEY, body.tenant_access_token, 6600);
+    return body.tenant_access_token;
+  } catch (e) {
+    Logger.log('FEISHU notify: error token: ' + e);
+    return '';
+  }
+}
+
+/**
+ * Kirim pesan text ke satu open_id. Return {ok:true, messageId} atau
+ * {ok:false, error}.
+ */
+function feSendTextMessage_(openId, text) {
+  var token = feGetTenantToken_();
+  if (!token) return { ok: false, error: 'no tenant_access_token (kredensial kosong atau fetch gagal)' };
+  try {
+    var payload = {
+      receive_id: String(openId || '').trim(),
+      msg_type: 'text',
+      content: JSON.stringify({ text: String(text || '') })
+    };
+    var resp = UrlFetchApp.fetch(FEISHU_SEND_MSG_URL, {
+      method: 'post',
+      headers: { Authorization: 'Bearer ' + token },
+      contentType: 'application/json; charset=utf-8',
+      payload: JSON.stringify(payload),
+      muteHttpExceptions: true
+    });
+    var body = null;
+    try { body = JSON.parse(resp.getContentText()); } catch (e2) { body = null; }
+    if (resp.getResponseCode() === 200 && body && body.code === 0 && body.data && body.data.message_id) {
+      return { ok: true, messageId: body.data.message_id };
+    }
+    return { ok: false, error: 'HTTP ' + resp.getResponseCode() + ' ' + (body ? (body.code + ' ' + body.msg) : 'invalid JSON response') };
+  } catch (e) {
+    return { ok: false, error: String(e) };
+  }
+}
+
+// --- Inisialisasi sheet (pola ensureProjectsSheet_) ---
+
+function getFeishuMappingsSheet_(ss) {
+  try { return ss.getSheetByName(FEISHU_MAPPINGS_TAB_NAME); } catch (e) { return null; }
+}
+
+function getFeishuLogSheet_(ss) {
+  try { return ss.getSheetByName(FEISHU_LOG_TAB_NAME); } catch (e) { return null; }
+}
+
+/**
+ * Buat tab Feishu_Mappings + Notification_Log beserta headernya bila belum
+ * ada. Lazy: dipanggil dari jalur notifikasi pertama, bukan setiap doPost.
+ */
+function ensureFeishuSheets_(ss) {
+  var mappings = getFeishuMappingsSheet_(ss);
+  if (!mappings) {
+    mappings = ss.insertSheet(FEISHU_MAPPINGS_TAB_NAME);
+    mappings.getRange(1, 1, 1, FEISHU_MAPPINGS_HEADER.length).setValues([FEISHU_MAPPINGS_HEADER]);
+    mappings.setFrozenRows(1);
+  }
+  var log = getFeishuLogSheet_(ss);
+  if (!log) {
+    log = ss.insertSheet(FEISHU_LOG_TAB_NAME);
+    log.getRange(1, 1, 1, FEISHU_LOG_HEADER.length).setValues([FEISHU_LOG_HEADER]);
+    log.setFrozenRows(1);
+  }
+  return { mappings: mappings, log: log };
+}
+
+// --- Lookup penerima (satu batch read per sheet, bukan per-cell) ---
+
+/**
+ * Satu scan batch sheet Users -> [{email, name, role, projectsRaw, status}].
+ * Deteksi kolom mengikuti pola getUserScopeInfo_ (prioritas email > role >
+ * project), ditambah kolom nama & status.
+ */
+function feScanUsers_(ss) {
+  var out = [];
+  try {
+    var usersSheet = ss.getSheetByName('Users');
+    if (!usersSheet) return out;
+    var lastRow = usersSheet.getLastRow();
+    if (lastRow < 2) return out;
+    var maxCol = Math.max(1, usersSheet.getLastColumn());
+    var headerRow = usersSheet.getRange(1, 1, 1, maxCol).getValues()[0];
+    var emailIdx = -1, roleIdx = -1, projIdx = -1, nameIdx = -1, statusIdx = -1;
+    for (var i = 0; i < headerRow.length; i++) {
+      var h = String(headerRow[i] || '').trim().toLowerCase();
+      if (emailIdx === -1 && (h.indexOf('email') !== -1 || h.indexOf('surel') !== -1 || h.indexOf('mail') !== -1)) { emailIdx = i; continue; }
+      if (roleIdx === -1 && (h.indexOf('role') !== -1 || h.indexOf('peran') !== -1 || h.indexOf('level') !== -1 || h.indexOf('akses') !== -1)) { roleIdx = i; continue; }
+      if (projIdx === -1 && (h.indexOf('proj') !== -1 || h.indexOf('proyek') !== -1)) { projIdx = i; continue; }
+      if (nameIdx === -1 && (h.indexOf('name') !== -1 || h.indexOf('nama') !== -1)) { nameIdx = i; continue; }
+      if (statusIdx === -1 && h.indexOf('status') !== -1) { statusIdx = i; continue; }
+    }
+    if (emailIdx === -1) return out;
+    var vals = usersSheet.getRange(2, 1, lastRow - 1, maxCol).getValues();
+    for (var r = 0; r < vals.length; r++) {
+      var em = String(vals[r][emailIdx] || '').trim();
+      if (!em) continue;
+      out.push({
+        email: em.toLowerCase(),
+        name: nameIdx !== -1 ? String(vals[r][nameIdx] || '').trim() : '',
+        role: roleIdx !== -1 ? normalizeRoleForRbac(vals[r][roleIdx]) : '',
+        projectsRaw: projIdx !== -1 ? String(vals[r][projIdx] || '') : '',
+        status: statusIdx !== -1 ? String(vals[r][statusIdx] || '').trim().toUpperCase() : ''
+      });
+    }
+  } catch (e) {}
+  return out;
+}
+
+/**
+ * Email semua user ber-role tertentu yang proyeknya mencakup projectCode.
+ * Baris ber-status non-kosong selain ACTIVE/AKTIF dikecualikan.
+ */
+function feResolveRoleEmails_(users, role, projectCode) {
+  var out = [];
+  try {
+    for (var i = 0; i < users.length; i++) {
+      var u = users[i];
+      if (u.role !== role) continue;
+      if (u.status && u.status !== 'ACTIVE' && u.status !== 'AKTIF') continue;
+      if (!userHasProjectAccess(u.projectsRaw, projectCode)) continue;
+      out.push(u.email);
+    }
+  } catch (e) {}
+  return out;
+}
+
+/**
+ * Satu scan batch Feishu_Mappings -> [{gateEmail, openId, feishuName,
+ * mappingStatus, notifyEnabled}].
+ */
+function feScanMappings_(mappingsSheet) {
+  var out = [];
+  try {
+    var lastRow = mappingsSheet.getLastRow();
+    if (lastRow < 2) return out;
+    var vals = mappingsSheet.getRange(2, 1, lastRow - 1, FEISHU_MAPPINGS_HEADER.length).getValues();
+    for (var r = 0; r < vals.length; r++) {
+      var em = String(vals[r][0] || '').trim().toLowerCase();
+      var openId = String(vals[r][1] || '').trim();
+      if (!em || !openId) continue;
+      out.push({
+        gateEmail: em,
+        openId: openId,
+        feishuName: String(vals[r][3] || '').trim(),
+        mappingStatus: String(vals[r][5] || '').trim().toUpperCase(),
+        notifyEnabled: feParseBool_(vals[r][6])
+      });
+    }
+  } catch (e) {}
+  return out;
+}
+
+function feParseBool_(v) {
+  var s = String(v === undefined || v === null ? '' : v).trim().toUpperCase();
+  return s === 'TRUE' || s === 'YES' || s === '1';
+}
+
+function feFindMappingByEmail_(mappings, email) {
+  var em = String(email || '').trim().toLowerCase();
+  if (!em) return null;
+  for (var i = 0; i < mappings.length; i++) {
+    if (mappings[i].gateEmail === em) return mappings[i];
+  }
+  return null;
+}
+
+/** Nama tampilan untuk satu email / nilai kolom CREATED_BY. */
+function feResolveDisplayName_(users, rawValue) {
+  var raw = String(rawValue || '').trim();
+  if (!raw) return '(tidak diketahui)';
+  var em = raw.toLowerCase();
+  for (var i = 0; i < users.length; i++) {
+    if (users[i].email === em) return users[i].name || raw;
+  }
+  return raw;
+}
+
+/** Satu scan Projects -> map kode -> nama proyek. */
+function feProjectNameMap_(ss) {
+  var map = {};
+  try {
+    var all = listProjectRecords_(ss);
+    for (var i = 0; i < all.length; i++) {
+      if (all[i].name) map[all[i].code] = all[i].name;
+    }
+  } catch (e) {}
+  return map;
+}
+
+// --- Idempotency + log (batch read / batch append) ---
+
+/** Set semua idempotency_key yang sudah success=TRUE di Notification_Log. */
+function feReadLoggedSuccessKeys_(logSheet) {
+  var keys = {};
+  try {
+    var lastRow = logSheet.getLastRow();
+    if (lastRow < 2) return keys;
+    var vals = logSheet.getRange(2, 1, lastRow - 1, FEISHU_LOG_HEADER.length).getValues();
+    for (var r = 0; r < vals.length; r++) {
+      if (feParseBool_(vals[r][6])) {
+        keys[String(vals[r][0] || '').trim()] = true;
+      }
+    }
+  } catch (e) {}
+  return keys;
+}
+
+function feAppendLogRows_(logSheet, rows) {
+  try {
+    if (!rows || rows.length === 0) return;
+    var lastRow = logSheet.getLastRow();
+    logSheet.getRange(lastRow + 1, 1, rows.length, FEISHU_LOG_HEADER.length).setValues(rows);
+  } catch (e) {
+    Logger.log('FEISHU notify: gagal menulis Notification_Log: ' + e);
+  }
+}
+
+function feIdempotencyKey_(voucherNo, status, email) {
+  return 'feishu_notify:' + String(voucherNo || '') + ':' + String(status || '') + ':' + String(email || '').toLowerCase();
+}
+
+// --- Format tampilan ---
+
+function feFormatRp_(val) {
+  var n = Math.round(Number(parseIdrNumber(val) || 0));
+  var s = String(Math.abs(n));
+  var grouped = s.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return 'Rp ' + (n < 0 ? '-' : '') + grouped;
+}
+
+function feNowWib_() {
+  try {
+    return Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyy-MM-dd HH:mm') + ' WIB';
+  } catch (e) {
+    return String(new Date());
+  }
+}
+
+/** Nilai waktu dari cell (Date/string) -> teks WIB; kosong -> sekarang. */
+function fePickTime_(cellVal) {
+  try {
+    if (cellVal instanceof Date) {
+      return Utilities.formatDate(cellVal, 'Asia/Jakarta', 'yyyy-MM-dd HH:mm') + ' WIB';
+    }
+    var s = String(cellVal || '').trim();
+    if (s) return s;
+  } catch (e) {}
+  return feNowWib_();
+}
+
+function feLinkLine_(url, label) {
+  if (url) return '👉 ' + label + ': ' + url;
+  return '👉 ' + label + ' (buka aplikasi GATE)';
+}
+
+// --- Ekstraksi field transaksi dari row array + header ---
+
+function feExtractCol_(headerRow, rowArr, key) {
+  var idx = matchHeaderIndex(headerRow, key);
+  if (idx === -1 || idx >= rowArr.length) return '';
+  var v = rowArr[idx];
+  return (v === undefined || v === null) ? '' : v;
+}
+
+/**
+ * Field inti untuk notifikasi. voucherNo kosong -> pakai TX_ID (penanda
+ * idempotency harus selalu ada). Nominal: RECEIVED_IDR, fallback PAID_IDR.
+ */
+function feExtractTxFields_(headerRow, rowArr) {
+  var projectCode = String(feExtractCol_(headerRow, rowArr, 'PROJECT_CODE') || '').trim().toUpperCase();
+  var voucherNo = String(feExtractCol_(headerRow, rowArr, 'VOUCHER_NO') || '').trim();
+  var txId = String(feExtractCol_(headerRow, rowArr, 'TX_ID') || '').trim();
+  var amountRaw = feExtractCol_(headerRow, rowArr, 'RECEIVED_IDR');
+  if (!amountRaw || Number(parseIdrNumber(amountRaw) || 0) === 0) {
+    amountRaw = feExtractCol_(headerRow, rowArr, 'PAID_IDR');
+  }
+  return {
+    projectCode: projectCode,
+    projectName: '',
+    amountRaw: amountRaw,
+    description: String(feExtractCol_(headerRow, rowArr, 'DESCRIPTION') || '').trim(),
+    voucherNo: voucherNo || txId,
+    makerEmail: String(feExtractCol_(headerRow, rowArr, 'CREATED_BY') || '').trim(),
+    smName: String(feExtractCol_(headerRow, rowArr, 'APPROVAL_SM') || '').trim(),
+    pmName: String(feExtractCol_(headerRow, rowArr, 'APPROVAL_PM') || '').trim(),
+    smTime: fePickTime_(feExtractCol_(headerRow, rowArr, 'SM_APPROVE_TIME')),
+    pmTime: fePickTime_(feExtractCol_(headerRow, rowArr, 'PM_APPROVE_TIME'))
+  };
+}
+
+// --- Render pesan (struktur field + emoji sama dengan spec; label Bahasa) ---
+
+function feRenderNewSubmissionMsg_(tx, makerName, url) {
+  return [
+    '🔔 Pengajuan baru menunggu persetujuan SM',
+    '📋 Proyek: ' + tx.projectCode + ' - ' + tx.projectName,
+    '💸 Nominal: ' + feFormatRp_(tx.amountRaw),
+    '👤 Pengaju: ' + makerName,
+    '📝 Ringkasan: ' + (tx.description || '-'),
+    '🆔 Voucher: ' + tx.voucherNo,
+    '⏰ Waktu submit: ' + feNowWib_(),
+    feLinkLine_(url, 'Buka GATE untuk menyetujui')
+  ].join('\n');
+}
+
+function feRenderSmApprovedMsg_(tx, makerName, url) {
+  return [
+    '🔔 Pengajuan baru menunggu persetujuan PM',
+    '📋 Proyek: ' + tx.projectCode + ' - ' + tx.projectName,
+    '💸 Nominal: ' + feFormatRp_(tx.amountRaw),
+    '👤 Pengaju: ' + makerName,
+    '✅ SM sudah setuju: ' + tx.smName,
+    '📝 Ringkasan: ' + (tx.description || '-'),
+    '🆔 Voucher: ' + tx.voucherNo,
+    '⏰ Waktu approval SM: ' + tx.smTime,
+    feLinkLine_(url, 'Buka GATE untuk menyetujui')
+  ].join('\n');
+}
+
+function feRenderPmApprovedMsg_(tx, url) {
+  return [
+    '✅ Reimbursement Anda disetujui',
+    '📋 Proyek: ' + tx.projectCode + ' - ' + tx.projectName,
+    '💸 Nominal: ' + feFormatRp_(tx.amountRaw),
+    '✅ PM sudah setuju: ' + tx.pmName,
+    '🆔 Voucher: ' + tx.voucherNo,
+    '⏰ Waktu disetujui: ' + tx.pmTime,
+    '💰 Mohon tunggu penjadwalan pembayaran di lapangan',
+    feLinkLine_(url, 'Lihat detail')
+  ].join('\n');
+}
+
+function feRenderAccountantApprovedMsg_(tx, makerName, url) {
+  return [
+    '📊 Reimbursement baru disetujui (menunggu pembayaran)',
+    '📋 Proyek: ' + tx.projectCode + ' - ' + tx.projectName,
+    '💸 Nominal: ' + feFormatRp_(tx.amountRaw),
+    '👤 Pengaju: ' + makerName,
+    '✅ PM sudah setuju: ' + tx.pmName,
+    '🆔 Voucher: ' + tx.voucherNo,
+    '⏰ Waktu disetujui: ' + tx.pmTime,
+    feLinkLine_(url, 'Buka daftar menunggu pembayaran')
+  ].join('\n');
+}
+
+function feRenderRejectedMsg_(tx, rejecterName, rejecterRole, reason, url) {
+  return [
+    '❌ Reimbursement ditolak',
+    '📋 Proyek: ' + tx.projectCode + ' - ' + tx.projectName,
+    '💸 Nominal: ' + feFormatRp_(tx.amountRaw),
+    '🚫 Ditolak oleh: ' + rejecterName + ' (' + rejecterRole + ')',
+    '📝 Alasan penolakan: ' + reason,
+    '🆔 Voucher: ' + tx.voucherNo,
+    '⏰ Waktu ditolak: ' + feNowWib_(),
+    feLinkLine_(url, 'Perbaiki lalu ajukan ulang di GATE')
+  ].join('\n');
+}
+
+// --- Core pengiriman (idempotency + log) ---
+
+/**
+ * Kirim sekumpulan notifikasi. sends: [{email, text, voucherNo, status,
+ * skipReason?}]. email kosong / skipReason -> tidak mengirim, hanya catat
+ * log. Selalu return ringkasan; tidak pernah melempar error.
+ */
+function feSendBulk_(ss, sends) {
+  var summary = { sent: 0, skipped: 0, total: 0 };
+  try {
+    if (!sends || sends.length === 0) return summary;
+    summary.total = sends.length;
+    if (!feNotifyEnabled_(ss)) {
+      summary.skipped = sends.length;
+      return summary; // saklar OFF: diam total, tidak menulis log
+    }
+    if (!feGetAppCredentials_().ok) {
+      Logger.log('FEISHU notify: skip (FEISHU_APP_ID / FEISHU_APP_SECRET belum diisi di Script Properties)');
+      summary.skipped = sends.length;
+      return summary;
+    }
+    var sheets = ensureFeishuSheets_(ss);
+    var mappings = feScanMappings_(sheets.mappings);
+    var loggedOkKeys = feReadLoggedSuccessKeys_(sheets.log);
+    var logRows = [];
+    for (var i = 0; i < sends.length; i++) {
+      var s = sends[i];
+      var email = String(s.email || '').trim().toLowerCase();
+      var key = feIdempotencyKey_(s.voucherNo, s.status, email);
+      var openId = '';
+      var skipReason = s.skipReason || '';
+      var sendResult = null;
+      if (skipReason) {
+        // penerima tidak teridentifikasi (mis. tidak ada user ber-role tsb)
+      } else if (loggedOkKeys[key]) {
+        skipReason = 'idempotent: already sent (success=TRUE di log)';
+      } else {
+        var m = feFindMappingByEmail_(mappings, email);
+        if (!m) skipReason = 'tidak ada baris Feishu_Mappings untuk email ini';
+        else if (m.mappingStatus !== 'ACTIVE') skipReason = 'Mapping_Status=' + (m.mappingStatus || '(kosong)');
+        else if (!m.notifyEnabled) skipReason = 'Notify_Enabled bukan TRUE';
+        else openId = m.openId;
+      }
+      if (openId) sendResult = feSendTextMessage_(openId, s.text);
+      if (sendResult && sendResult.ok) {
+        summary.sent++;
+      } else {
+        summary.skipped++;
+      }
+      logRows.push([
+        key,
+        String(s.voucherNo || ''),
+        String(s.status || ''),
+        email,
+        new Date(),
+        sendResult ? (sendResult.messageId || '') : '',
+        sendResult && sendResult.ok ? 'TRUE' : 'FALSE',
+        skipReason ? ('SKIPPED: ' + skipReason) : (sendResult ? String(sendResult.error || '') : 'SKIPPED: tidak ada upaya kirim')
+      ]);
+    }
+    feAppendLogRows_(sheets.log, logRows);
+    return summary;
+  } catch (e) {
+    Logger.log('FEISHU notify: feSendBulk_ error: ' + e);
+    return summary;
+  }
+}
+
+// --- Entry point 1: transaksi baru (append) -> notifikasi SITE_MANAGER ---
+
+/**
+ * Dipanggil dari blok append_transaction SETELAH setValues berhasil, hanya
+ * untuk baris BARU (rowsToAppend) — upsert idempotent tidak dinotifikasi.
+ * Fire-and-forget: semua error tertelan di sini.
+ */
+function feNotifyNewSubmissions_(ss, headerRow, newRows) {
+  try {
+    if (!newRows || newRows.length === 0) return;
+    var users = feScanUsers_(ss);
+    var projNameMap = feProjectNameMap_(ss);
+    var url = feGetGateAppUrl_(ss);
+    var sends = [];
+    for (var i = 0; i < newRows.length; i++) {
+      var tx = feExtractTxFields_(headerRow, newRows[i]);
+      tx.projectName = projNameMap[tx.projectCode] || '';
+      var makerName = feResolveDisplayName_(users, tx.makerEmail);
+      var recipients = feResolveRoleEmails_(users, 'SITE_MANAGER', tx.projectCode);
+      if (recipients.length === 0) {
+        sends.push({
+          email: '', voucherNo: tx.voucherNo, status: 'PENDING_SM',
+          skipReason: 'tidak ada user ber-role SITE_MANAGER untuk proyek ' + tx.projectCode
+        });
+        continue;
+      }
+      for (var j = 0; j < recipients.length; j++) {
+        sends.push({
+          email: recipients[j],
+          text: feRenderNewSubmissionMsg_(tx, makerName, url),
+          voucherNo: tx.voucherNo,
+          status: 'PENDING_SM'
+        });
+      }
+    }
+    feSendBulk_(ss, sends);
+  } catch (e) {
+    Logger.log('FEISHU notify: feNotifyNewSubmissions_ error: ' + e);
+  }
+}
+
+// --- Entry point 2: perubahan status (approve / reject) ---
+
+/**
+ * Dipanggil dari blok update_transaction SETELAH semua penulisan baris
+ * berhasil. currentStatus = status SEBELUM update; newStatus = status baru.
+ * Hanya tiga transisi approval-flow yang dinotifikasi; edit biasa
+ * (tanpa perubahan status) tidak.
+ */
+function feNotifyApprovalEvent_(ss, sheet, headerRow, rowNumber, currentStatus, newStatus, data) {
+  try {
+    if (!newStatus) return;
+    newStatus = String(newStatus).trim().toUpperCase();
+    currentStatus = String(currentStatus || '').trim().toUpperCase();
+    var isSmApproved = (currentStatus === 'PENDING_SM' && newStatus === 'PENDING_PM');
+    var isPmApproved = (currentStatus === 'PENDING_PM' && newStatus === 'APPROVED');
+    var isRejected = (newStatus === 'REJECT_SM' || newStatus === 'REJECT_PM');
+    if (!isSmApproved && !isPmApproved && !isRejected) return;
+
+    var cols = Math.max(1, sheet.getLastColumn());
+    var rowArr = sheet.getRange(rowNumber, 1, 1, cols).getValues()[0];
+    var tx = feExtractTxFields_(headerRow, rowArr);
+    var users = feScanUsers_(ss);
+    var projNameMap = feProjectNameMap_(ss);
+    tx.projectName = projNameMap[tx.projectCode] || '';
+    var url = feGetGateAppUrl_(ss);
+    var actorEmail = String((data && data.actorEmail) || '').trim();
+    var sends = [];
+
+    if (isSmApproved) {
+      var recipients = feResolveRoleEmails_(users, 'PROJECT_MANAGER', tx.projectCode);
+      if (recipients.length === 0) {
+        sends.push({
+          email: '', voucherNo: tx.voucherNo, status: 'PENDING_PM',
+          skipReason: 'tidak ada user ber-role PROJECT_MANAGER untuk proyek ' + tx.projectCode
+        });
+      }
+      for (var i = 0; i < recipients.length; i++) {
+        sends.push({
+          email: recipients[i],
+          text: feRenderSmApprovedMsg_(tx, feResolveDisplayName_(users, tx.makerEmail), url),
+          voucherNo: tx.voucherNo,
+          status: 'PENDING_PM'
+        });
+      }
+    } else if (isPmApproved) {
+      if (tx.makerEmail) {
+        sends.push({
+          email: tx.makerEmail.toLowerCase(),
+          text: feRenderPmApprovedMsg_(tx, url),
+          voucherNo: tx.voucherNo,
+          status: 'APPROVED'
+        });
+      }
+      var accountant = feGetAccountantEmail_(ss);
+      if (accountant) {
+        sends.push({
+          email: accountant,
+          text: feRenderAccountantApprovedMsg_(tx, feResolveDisplayName_(users, tx.makerEmail), url),
+          voucherNo: tx.voucherNo,
+          status: 'APPROVED'
+        });
+      }
+    } else if (isRejected) {
+      var rejectReason = '';
+      try {
+        var updates = (data && data.updates) || {};
+        rejectReason = String(updates.rejectReason || updates.reject_reason || updates.REJECT_REASON || '').trim();
+      } catch (e2) { rejectReason = ''; }
+      if (!rejectReason) rejectReason = '(tidak dicatat - cek detail di GATE)';
+      if (tx.makerEmail) {
+        sends.push({
+          email: tx.makerEmail.toLowerCase(),
+          text: feRenderRejectedMsg_(
+            tx,
+            feResolveDisplayName_(users, actorEmail),
+            newStatus === 'REJECT_SM' ? 'Site Manager' : 'Project Manager',
+            rejectReason,
+            url
+          ),
+          voucherNo: tx.voucherNo,
+          status: newStatus
+        });
+      }
+    }
+    feSendBulk_(ss, sends);
+  } catch (e) {
+    Logger.log('FEISHU notify: feNotifyApprovalEvent_ error: ' + e);
+  }
+}
+
+// --- Endpoint uji koneksi (dipanggil via google.script.run / editor) ---
+
+/**
+ * Uji cepat integrasi Feishu setelah admin mengisi FEISHU_APP_ID dan
+ * FEISHU_APP_SECRET di Script Properties:
+ *   server_testFeishuConnection()            -> cek token saja
+ *   server_testFeishuConnection('ou_xxx')    -> token + kirim pesan uji
+ * Return {success, tokenOk, sendOk, messageId?, error?} — TIDAK menulis
+ * Notification_Log (bukan notifikasi bisnis).
+ */
+function server_testFeishuConnection(targetOpenId) {
+  var out = { success: false, tokenOk: false, sendOk: false, messageId: '', error: '' };
+  try {
+    var cred = feGetAppCredentials_();
+    if (!cred.ok) {
+      out.error = 'FEISHU_APP_ID / FEISHU_APP_SECRET belum diisi di Script Properties.';
+      return out;
+    }
+    var token = feGetTenantToken_();
+    if (!token) {
+      out.error = 'Gagal mengambil tenant_access_token (cek app_id/app_secret dan konektivitas).';
+      return out;
+    }
+    out.tokenOk = true;
+    var openId = String(targetOpenId || '').trim();
+    if (!openId) {
+      out.success = true;
+      out.error = 'Token OK. Berikan open_id sebagai argumen untuk mengirim pesan uji.';
+      return out;
+    }
+    var res = feSendTextMessage_(openId, '✅ Tes koneksi bot GATE berhasil — ' + feNowWib_());
+    out.sendOk = !!res.ok;
+    out.messageId = res.messageId || '';
+    out.error = res.ok ? '' : String(res.error || 'kirim gagal');
+    out.success = !!res.ok;
+    return out;
+  } catch (e) {
+    out.error = String(e);
+    return out;
   }
 }
