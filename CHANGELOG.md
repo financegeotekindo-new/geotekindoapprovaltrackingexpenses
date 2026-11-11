@@ -1,6 +1,15 @@
 # Changelog
 All notable changes to this project will be documented in this file.
 
+## [v3.17.7] - 2026-11-11
+### Integrasi Penuh Bot Feishu Interaktif & Email Internal Perusahaan di AI Studio (Panel Admin, Auto-Lookup Open ID, Kartu Interaktif Approve/Reject, & Reject Reason End-to-End)
+- **Item 1 — Pengiriman Ganda: Kartu Interaktif Feishu (`msg_type: 'interactive'`) + Email HTML Internal Perusahaan (`webhook.gs`)**: memperluas modul notifikasi menjadi 2 jalur simultan (Feishu Bot dan `MailApp.sendEmail` dengan template HTML korporat GATE) yang dikontrol saklar independen `FEISHU_NOTIFY_ENABLED` dan `EMAIL_NOTIFY_ENABLED` di `System_Config`, serta kunci idempotensi terpisah (`feishu_notify:...` dan `email_notify:...`) di `Notification_Log`. Kartu Feishu dan Email untuk `PENDING_SM` & `PENDING_PM` menyertakan tombol aksi **Setujui Voucher** (`?feishu_action=approve&txId=...`) dan **Tolak Voucher** (`?feishu_action=reject&txId=...`) menuju deployment AI Studio.
+- **Item 2 — Auto-Lookup `Feishu_Open_ID` via Feishu Contact API (`webhook.gs` & `src/services/feishuService.ts`)**: menambahkan action `lookup_feishu_open_id` yang memanggil `POST /open-apis/contact/v3/users/batch_get_id?user_id_type=open_id` untuk mencari `open_id` staf secara otomatis dari email atau nomor HP dan langsung menyimpannya ke tab `Feishu_Mappings`.
+- **Item 3 — Panel Admin Feishu & Email di Pengaturan AI Studio (`src/components/FeishuEmailAdminPanel.tsx`)**: menyediakan 3 sub-tab untuk Super Admin/Admin: (1) Konfigurasi & Uji Koneksi (termasuk tombol 1-klik **Gunakan URL AI Studio Saat Ini** untuk mengunci `GATE_APP_URL`, input kredensial `FEISHU_APP_ID`/`FEISHU_APP_SECRET` ke `ScriptProperties`, dan uji kirim kartu/email), (2) Pemetaan Akun (`Feishu_Mappings` gabungan dengan `Users`, tombol Auto-Lookup massal/per-baris, dan form edit manual), serta (3) Riwayat Log (`Notification_Log`).
+- **Item 4 — Pengiriman `rejectReason` End-to-End & Modal Eksekusi Cepat Deep-Link (`src/App.tsx` & `webhook.gs`)**: memperbaiki `handleReject` dan `handleBulkRejectConfirm` agar meneruskan `rejectReason` ke `syncApprovalStatusToWorkspace`, memasang pemicu notifikasi pada `batch_update_transactions`, serta menambahkan modal aksi cepat saat SM/PM membuka tautan `?feishu_action=approve|reject` dari kartu Feishu atau Email.
+- **Verifikasi**: `tsc --noEmit` 0 error; `vite build` sukses.
+- **Versi**: `src/config/version.ts` & `public/version.json` `v3.17.6` → `v3.17.7`; file berubah: `webhook.gs`, `src/services/feishuService.ts`, `src/components/FeishuEmailAdminPanel.tsx`, `src/App.tsx`, `src/config/version.ts`, `public/version.json`, `CHANGELOG.md`.
+
 ## [v3.17.6] - 2026-11-09
 ### Feishu Bot Notification Step 1 — Notifikasi Approval GATE ke Feishu IM (5 event, outbound-only)
 - **Item 1 — Modul notifikasi Feishu di `webhook.gs` (+730 baris)**: menambahkan sistem notifikasi approval dari GATE ke Feishu (Lark) IM melalui OpenAPI Feishu. Hanya `webhook.gs` yang diubah; tidak ada perubahan frontend. Arsitektur: GAS `UrlFetchApp` → Feishu tenant_access_token → push message ke open_id penerima.

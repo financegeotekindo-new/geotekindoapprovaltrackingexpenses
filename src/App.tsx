@@ -152,6 +152,7 @@ import {
 } from './services/driveService';
 import SettingsPanel from './components/SettingsPanel';
 import VersionFreshnessPanel from './components/VersionFreshnessPanel';
+import FeishuEmailAdminPanel from './components/FeishuEmailAdminPanel';
 import {
   restoreSessionFromFirestore,
   clearLocalSession,
@@ -599,12 +600,57 @@ export default function App() {
   const [activeApprovalLogTx, setActiveApprovalLogTx] = useState<Transaction | null>(null);
   const [scannedApprovalLog, setScannedApprovalLog] = useState<ReturnType<typeof parseApprovalLogFromUrl>>(null);
 
+  // Feishu / Internal Email Interactive Card Deep-Link Quick Action State
+  const [feishuQuickAction, setFeishuQuickAction] = useState<{
+    action: 'approve' | 'reject' | 'view';
+    txId: string;
+    voucherNo: string;
+  } | null>(null);
+  const [feishuQuickRejectReason, setFeishuQuickRejectReason] = useState('');
+
   useEffect(() => {
     const parsed = parseApprovalLogFromUrl();
     if (parsed) {
       setScannedApprovalLog(parsed);
     }
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const fAction = (params.get('feishu_action') || '').trim().toLowerCase();
+      const fTxId = (params.get('txId') || '').trim();
+      const fVoucher = (params.get('voucher') || '').trim();
+      if ((fAction === 'approve' || fAction === 'reject' || fAction === 'view') && (fTxId || fVoucher)) {
+        setFeishuQuickAction({
+          action: fAction as 'approve' | 'reject' | 'view',
+          txId: fTxId,
+          voucherNo: fVoucher
+        });
+      }
+    } catch {}
   }, []);
+
+  const feishuQuickTargetTx = useMemo(() => {
+    if (!feishuQuickAction) return null;
+    const { txId, voucherNo } = feishuQuickAction;
+    return (
+      transactions.find(
+        t =>
+          (txId && t.txId === txId) ||
+          (voucherNo && t.voucherNo && t.voucherNo.toUpperCase() === voucherNo.toUpperCase())
+      ) || null
+    );
+  }, [feishuQuickAction, transactions]);
+
+  const clearFeishuQuickActionFromUrl = () => {
+    setFeishuQuickAction(null);
+    setFeishuQuickRejectReason('');
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('feishu_action');
+      url.searchParams.delete('txId');
+      url.searchParams.delete('voucher');
+      window.history.replaceState({}, '', url.pathname + (url.search ? url.search : ''));
+    } catch {}
+  };
 
   // Sync Maker / Logged-in User into form fields (strictly locked from sheet users)
   useEffect(() => {
@@ -1693,7 +1739,8 @@ export default function App() {
         {
           status: target.status,
           approvalSm: target.approvalSm,
-          approvalPm: target.approvalPm
+          approvalPm: target.approvalPm,
+          rejectReason: reason
         },
         googleToken
       ).catch(() => {});
@@ -1784,6 +1831,21 @@ export default function App() {
     const fresh = getTransactions();
     setTransactions(fresh);
     saveTransactionsToCloud(fresh, true).catch(() => {});
+    ids.forEach(id => {
+      const target = fresh.find(t => t.txId === id);
+      if (target) {
+        syncApprovalStatusToWorkspace(
+          id,
+          {
+            status: target.status,
+            approvalSm: target.approvalSm,
+            approvalPm: target.approvalPm,
+            rejectReason: note
+          },
+          googleToken
+        ).catch(() => {});
+      }
+    });
     setSelectedApprovalIds([]);
     setSelectedTxTableIds([]);
     setShowBulkRejectModal(false);
@@ -6356,6 +6418,14 @@ export default function App() {
                   Sekarang). Pure display: no data-path or state changes. */}
               <VersionFreshnessPanel />
 
+              {/* v3.17.7: Panel Admin Integrasi Bot Feishu Interaktif & Email Internal Perusahaan */}
+              {(isSuperAdmin || user.role === 'ADMIN') && (
+                <FeishuEmailAdminPanel
+                  currentUserEmail={user.email}
+                  showToast={showToast}
+                />
+              )}
+
               {/* v3.16.4 Phase 1 MVP — surface 6: Settings "Project" section
                   (flag ON + Project-Admin-or-above). PA sees own project
                   details; Admin/SA sees consolidated scope. */}
@@ -7953,6 +8023,173 @@ export default function App() {
           onClose={() => setDeletingTx(null)}
           onConfirm={handleConfirmDeleteTransaction}
         />
+      )}
+
+      {/* FEISHU / INTERNAL EMAIL QUICK ACTION DEEP-LINK MODAL */}
+      {feishuQuickAction && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden">
+            <div className="bg-[#00204A] text-white px-5 py-4 flex items-center justify-between">
+              <div>
+                <span className="text-[10px] font-mono uppercase tracking-wider text-teal-300 block">
+                  Aksi Cepat dari Notifikasi Feishu / Email
+                </span>
+                <h3 className="text-sm font-bold mt-0.5">
+                  {feishuQuickAction.action === 'approve'
+                    ? 'Konfirmasi Persetujuan Voucher'
+                    : feishuQuickAction.action === 'reject'
+                      ? 'Formulir Penolakan Voucher'
+                      : 'Rincian Voucher Notifikasi'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={clearFeishuQuickActionFromUrl}
+                className="p-1.5 rounded-lg hover:bg-white/10 text-white/80 hover:text-white transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              {!feishuQuickTargetTx ? (
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 space-y-2">
+                  <p className="font-semibold text-[#00204A]">
+                    Mencari data voucher <span className="font-mono">{feishuQuickAction.voucherNo || feishuQuickAction.txId}</span>...
+                  </p>
+                  <p>
+                    Jika transaksi baru saja dibuat, klik tombol di bawah untuk menarik data terbaru dari Google Sheets.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleQuickSyncFromGoogleSheets}
+                    className="px-3.5 py-2 rounded-lg bg-[#00204A] text-white text-xs font-bold flex items-center gap-1.5"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${inspecting ? 'animate-spin' : ''}`} />
+                    <span>Tarik Data Terbaru dari Spreadsheet</span>
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500">Nomor Voucher</span>
+                      <span className="font-mono font-bold text-[#00204A]">{feishuQuickTargetTx.voucherNo}</span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500">Proyek & Tanggal</span>
+                      <span className="font-semibold text-slate-800">
+                        {feishuQuickTargetTx.projectCode} · {feishuQuickTargetTx.txDate}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500">Nominal</span>
+                      <span className="font-mono tabular-nums font-bold text-sm text-[#00A859]">
+                        Rp {(Number(feishuQuickTargetTx.paidIdr || feishuQuickTargetTx.receivedIdr || 0)).toLocaleString('id-ID')}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500">Pengaju (PIC / Dept)</span>
+                      <span className="font-medium text-slate-800">
+                        {feishuQuickTargetTx.pic || feishuQuickTargetTx.createdBy || '-'} ({feishuQuickTargetTx.dept || '-'})
+                      </span>
+                    </div>
+                    <div className="pt-2 border-t border-slate-200">
+                      <span className="text-slate-500 block mb-0.5">Uraian Pengeluaran</span>
+                      <p className="font-medium text-slate-900">{feishuQuickTargetTx.description}</p>
+                    </div>
+                    <div className="flex items-center justify-between pt-2 border-t border-slate-200">
+                      <span className="text-slate-500">Status Saat Ini</span>
+                      <span className="font-mono font-bold text-[#002B7F]">{feishuQuickTargetTx.status}</span>
+                    </div>
+                  </div>
+
+                  {feishuQuickAction.action === 'reject' && canUserApproveTx(feishuQuickTargetTx) && (
+                    <div>
+                      <label className="block text-xs font-bold text-rose-800 mb-1.5">
+                        Alasan Penolakan (Akan dikirim ke Feishu & Email Pengaju) *
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={feishuQuickRejectReason}
+                        onChange={e => setFeishuQuickRejectReason(e.target.value)}
+                        placeholder="Tuliskan alasan penolakan secara jelas agar staf dapat memperbaiki pengajuan..."
+                        className="w-full px-3 py-2 text-xs rounded-lg border border-rose-300 focus:border-rose-600 outline-none"
+                      />
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between gap-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = feishuQuickTargetTx;
+                        clearFeishuQuickActionFromUrl();
+                        setSelectedTx(target);
+                      }}
+                      className="px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold"
+                    >
+                      Lihat Nota & Detail Lengkap
+                    </button>
+
+                    {canUserApproveTx(feishuQuickTargetTx) ? (
+                      <div className="flex items-center gap-2">
+                        {feishuQuickAction.action !== 'reject' && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFeishuQuickAction({
+                                ...feishuQuickAction,
+                                action: 'reject'
+                              })
+                            }
+                            className="px-3.5 py-2 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold"
+                          >
+                            Tolak
+                          </button>
+                        )}
+                        {feishuQuickAction.action === 'reject' ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!feishuQuickRejectReason.trim()) {
+                                showToast('Harap isi alasan penolakan terlebih dahulu.', 'err');
+                                return;
+                              }
+                              handleReject(feishuQuickTargetTx.txId, feishuQuickRejectReason.trim());
+                              clearFeishuQuickActionFromUrl();
+                            }}
+                            className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-1.5"
+                          >
+                            <XCircle className="w-4 h-4" />
+                            <span>Konfirmasi Tolak Voucher</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const id = feishuQuickTargetTx.txId;
+                              clearFeishuQuickActionFromUrl();
+                              await handleApprove(id);
+                            }}
+                            className="px-4 py-2 rounded-lg bg-[#00A859] hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5"
+                          >
+                            <CheckCircle className="w-4 h-4" />
+                            <span>Setujui Voucher Sekarang</span>
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="text-[11px] text-slate-500 font-medium">
+                        Status voucher: {feishuQuickTargetTx.status}
+                      </span>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
       )}
 
       {/* PWA Offline Connectivity & Sync Queue Indicator */}
