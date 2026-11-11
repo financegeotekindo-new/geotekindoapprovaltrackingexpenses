@@ -3693,7 +3693,7 @@ function handlePayload(data) {
     // missing/invalid session, same as the write actions above).
     'batch_update_transactions', 'sync_users',
     'create_sheet_tab', 'list_drive_folder',
-    'save_feishu_config', 'upsert_feishu_mapping',
+    'get_feishu_admin_data', 'save_feishu_config', 'upsert_feishu_mapping',
     'lookup_feishu_open_id', 'test_feishu_notify'
   ];
   if (SESSION_REQUIRED_ACTIONS.indexOf(action) !== -1) {
@@ -6336,20 +6336,66 @@ function handleSaveFeishuConfig_(ss, data) {
     var actor = String((data && data.actorEmail) || '').trim();
     var cfg = (data && data.config) || {};
 
+    // Batch update all config values in single read-modify-write (v3.17.8 fix)
+    var configSheet = ensureSystemConfigSheet_(ss);
+    var lastRow = configSheet.getLastRow();
+    var maxCol = Math.max(4, configSheet.getLastColumn());
+    var headerRow = configSheet.getRange(1, 1, 1, maxCol).getValues()[0];
+    var keyIdx = 0, valIdx = 1, updAtIdx = 2, updByIdx = 3;
+    for (var i = 0; i < headerRow.length; i++) {
+      var h = String(headerRow[i] || '').trim().toUpperCase();
+      if (h === 'KEY') keyIdx = i;
+      else if (h === 'VALUE' || h === 'NILAI') valIdx = i;
+      else if (h === 'UPDATED_AT') updAtIdx = i;
+      else if (h === 'UPDATED_BY') updByIdx = i;
+    }
+
+    var nowStr = feNowWib_();
+    var updates = {};
     if (cfg.feishuNotifyEnabled !== undefined) {
-      setSystemConfigValue_(ss, 'FEISHU_NOTIFY_ENABLED', cfg.feishuNotifyEnabled ? 'ON' : 'OFF', actor);
+      updates['FEISHU_NOTIFY_ENABLED'] = cfg.feishuNotifyEnabled ? 'ON' : 'OFF';
     }
     if (cfg.emailNotifyEnabled !== undefined) {
-      setSystemConfigValue_(ss, 'EMAIL_NOTIFY_ENABLED', cfg.emailNotifyEnabled ? 'ON' : 'OFF', actor);
+      updates['EMAIL_NOTIFY_ENABLED'] = cfg.emailNotifyEnabled ? 'ON' : 'OFF';
     }
     if (cfg.feishuCardMode !== undefined) {
-      setSystemConfigValue_(ss, 'FEISHU_CARD_MODE', String(cfg.feishuCardMode).trim().toUpperCase(), actor);
+      updates['FEISHU_CARD_MODE'] = String(cfg.feishuCardMode).trim().toUpperCase();
     }
     if (cfg.accountantEmail !== undefined) {
-      setSystemConfigValue_(ss, 'FEISHU_ACCOUNTANT_EMAIL', String(cfg.accountantEmail).trim().toLowerCase(), actor);
+      updates['FEISHU_ACCOUNTANT_EMAIL'] = String(cfg.accountantEmail).trim().toLowerCase();
     }
     if (cfg.gateAppUrl !== undefined) {
-      setSystemConfigValue_(ss, 'GATE_APP_URL', String(cfg.gateAppUrl).trim(), actor);
+      updates['GATE_APP_URL'] = String(cfg.gateAppUrl).trim();
+    }
+
+    var updateKeys = Object.keys(updates);
+    if (updateKeys.length > 0 && lastRow >= 2) {
+      var allVals = configSheet.getRange(2, 1, lastRow - 1, maxCol).getValues();
+      var rowsUpdated = 0;
+      for (var r = 0; r < allVals.length; r++) {
+        var rowKey = String(allVals[r][keyIdx] || '').trim().toUpperCase();
+        if (updates[rowKey] !== undefined) {
+          allVals[r][valIdx] = updates[rowKey];
+          if (updAtIdx < maxCol) allVals[r][updAtIdx] = nowStr;
+          if (updByIdx < maxCol && actor) allVals[r][updByIdx] = actor;
+          rowsUpdated++;
+          delete updates[rowKey];
+        }
+      }
+      if (rowsUpdated > 0) {
+        configSheet.getRange(2, 1, allVals.length, maxCol).setValues(allVals);
+      }
+    }
+
+    // Append any keys that didn't exist yet
+    for (var k in updates) {
+      var newRow = new Array(maxCol);
+      for (var c = 0; c < maxCol; c++) newRow[c] = '';
+      newRow[keyIdx] = k;
+      newRow[valIdx] = updates[k];
+      if (updAtIdx < maxCol) newRow[updAtIdx] = nowStr;
+      if (updByIdx < maxCol) newRow[updByIdx] = actor;
+      configSheet.appendRow(newRow);
     }
 
     // Simpan FEISHU_APP_ID & FEISHU_APP_SECRET ke Script Properties bila diisi Admin

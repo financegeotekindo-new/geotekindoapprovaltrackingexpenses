@@ -1,6 +1,13 @@
 # Changelog
 All notable changes to this project will be documented in this file.
 
+## [v3.17.8] - 2026-11-11
+### QA Fixes — Keamanan Session & Batch Config Write (2 isu medium dari audit QA v3.17.7)
+- **Fix 1 — Session gate untuk `get_feishu_admin_data`**: menambahkan action `'get_feishu_admin_data'` ke `SESSION_REQUIRED_ACTIONS` (L3696) agar endpoint admin data memerlukan session token yang valid, bukan hanya authKey + email ADMIN. Menutup celah enumerasi users/mappings/logs oleh pihak yang memiliki authKey dan mengetahui email admin.
+- **Fix 2 — Batch write untuk konfigurasi Feishu**: mengganti `setSystemConfigValue_` per-cell (3× per key, up to 15 writes/save) dengan single `getValues()` → in-memory update → single `setValues()` di `handleSaveFeishuConfig_` (L6334-6415). Mengurangi IO per save dari ~15 cell writes menjadi 1 batch write.
+- **Verifikasi**: hanya `webhook.gs` yang diubah; tidak ada perubahan frontend. Tidak ada perubahan perilaku fungsional — hanya keamanan dan performa.
+- **Versi**: `src/config/version.ts` `v3.17.7` → `v3.17.8`; file berubah: `webhook.gs`, `src/config/version.ts`, `CHANGELOG.md`.
+
 ## [v3.17.7] - 2026-11-11
 ### Integrasi Penuh Bot Feishu Interaktif & Email Internal Perusahaan di AI Studio (Panel Admin, Auto-Lookup Open ID, Kartu Interaktif Approve/Reject, & Reject Reason End-to-End)
 - **Item 1 — Pengiriman Ganda: Kartu Interaktif Feishu (`msg_type: 'interactive'`) + Email HTML Internal Perusahaan (`webhook.gs`)**: memperluas modul notifikasi menjadi 2 jalur simultan (Feishu Bot dan `MailApp.sendEmail` dengan template HTML korporat GATE) yang dikontrol saklar independen `FEISHU_NOTIFY_ENABLED` dan `EMAIL_NOTIFY_ENABLED` di `System_Config`, serta kunci idempotensi terpisah (`feishu_notify:...` dan `email_notify:...`) di `Notification_Log`. Kartu Feishu dan Email untuk `PENDING_SM` & `PENDING_PM` menyertakan tombol aksi **Setujui Voucher** (`?feishu_action=approve&txId=...`) dan **Tolak Voucher** (`?feishu_action=reject&txId=...`) menuju deployment AI Studio.
