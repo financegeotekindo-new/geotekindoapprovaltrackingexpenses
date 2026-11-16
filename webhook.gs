@@ -1,7 +1,7 @@
 /**
  * GATE APP - CENTRALIZED GOOGLE WORKSPACE BRIDGE (Webhook.gs)
  * PT. GEOTEKINDO - PETTY CASH SYSTEM
- * VERSION: v3.15.10
+ * VERSION: v3.17.10
  * 
  * =========================================================================
  * DAFTAR PERBAIKAN 10 BUG UTAMA, TAB CASHONHAND & FITUR IDEMPOTENCY WAJIB:
@@ -37,6 +37,8 @@
  * 6. Klik 'Terapkan' (Deploy), berikan izin akses (Authorize access), lalu salin URL Webhook berakhiran /exec.
  * 7. Tempelkan URL tersebut ke aplikasi GATE di menu 'Google Workspace Terpusat'.
  */
+
+var GATE_BACKEND_VERSION = 'v3.17.10';
 
 var TARGET_SPREADSHEET_ID = (function() {
   try {
@@ -243,7 +245,7 @@ function getActorRole(ss, email) {
 // v3.17.0: RBAC section dibungkus marker PURE agar bisa diuji unit oleh
 // scripts/test_fix_voucher_rbac.cjs (pola sama dengan PS-PURE / PS2-PURE).
 var RBAC_READ_ACTIONS = ['get_headers', 'get_transactions', 'read_transactions', 'read', 'list', 'get_cash_on_hand', 'read_cash_on_hand', 'read_users', 'read_sheet', 'inspect_header_setup', 'list_projects'];
-var RBAC_CREATE_ACTIONS = ['upload_attachment', 'append_transaction', 'batch_append'];
+var RBAC_CREATE_ACTIONS = ['upload_attachment', 'append_transaction', 'batch_append', 'send_approval_reminder'];
 // v3.17.0: 'fix_voucher_numbers' terdaftar di sini sebagai registri kanonik + jaring
 // pengaman (ADMIN-only). Jalur aktifnya adalah cabang khusus di checkRbac di bawah.
 var RBAC_ADMIN_ACTIONS = ['delete_transaction', 'init_cash_on_hand', 'add_cash_on_hand', 'migrate_passwords', 'reset_all_passwords', 'revoke_user_session', 'update_user', 'apply_header_format', 'batch_update_transactions', 'list_drive_folder', 'create_sheet_tab', 'sync_users', 'fix_voucher_numbers', 'get_feishu_admin_data', 'save_feishu_config', 'upsert_feishu_mapping', 'lookup_feishu_open_id', 'test_feishu_notify'];
@@ -3254,6 +3256,7 @@ function doGet(e) {
         .createTextOutput(JSON.stringify({
           success: true,
           message: "GATE Webhook Online (v3 Idempotency & 10-Bug Fixed)",
+          backendVersion: GATE_BACKEND_VERSION,
           timestamp: new Date().toISOString()
         }))
         .setMimeType(ContentService.MimeType.JSON);
@@ -3694,7 +3697,7 @@ function handlePayload(data) {
     'batch_update_transactions', 'sync_users',
     'create_sheet_tab', 'list_drive_folder',
     'get_feishu_admin_data', 'save_feishu_config', 'upsert_feishu_mapping',
-    'lookup_feishu_open_id', 'test_feishu_notify'
+    'lookup_feishu_open_id', 'test_feishu_notify', 'send_approval_reminder'
   ];
   if (SESSION_REQUIRED_ACTIONS.indexOf(action) !== -1) {
     var sessCheck = requireValidSession_(data);
@@ -3721,6 +3724,7 @@ function handlePayload(data) {
     return jsonResponse({
       success: true,
       message: 'Centralized Webhook Connected & Active!',
+      backendVersion: GATE_BACKEND_VERSION,
       spreadsheetTitle: ss.getName(),
       spreadsheetId: ss.getId(),
       sheetName: sheet.getName(),
@@ -5206,6 +5210,9 @@ function handlePayload(data) {
     if (action === 'test_feishu_notify') {
       return jsonResponse(handleTestFeishuNotify_(ss, data), reqIdempotencyKey);
     }
+    if (action === 'send_approval_reminder') {
+      return jsonResponse(handleSendApprovalReminder_(ss, sheet, data), reqIdempotencyKey);
+    }
 
     return jsonResponse({ success: false, error: 'Aksi "' + action + '" tidak dikenali' });
   } finally {
@@ -6639,6 +6646,172 @@ function handleTestFeishuNotify_(ss, data) {
       targetEmail ? (emailRes.ok ? ('Email Terkirim ke ' + targetEmail) : ('Email Gagal: ' + emailRes.error)) : ''
     ].filter(Boolean).join(' · ')
   };
+}
+
+/**
+ * 12f. SEND APPROVAL REMINDER (v3.17.9):
+ * Mengirim pengingat (reminder) via Kartu Interaktif Feishu & Email Internal
+ * kepada Site Manager (untuk PENDING_SM) atau Project Manager (untuk PENDING_PM)
+ * dari proyek terkait, dengan proteksi anti-spam berjangka 4 jam di Notification_Log.
+ */
+function handleSendApprovalReminder_(ss, sheet, data) {
+  try {
+    var targetTxId = String((data && data.txId) || '').trim();
+    var targetVoucherNo = String((data && data.voucherNo) || '').trim();
+    var actorEmail = String((data && data.actorEmail) || '').trim().toLowerCase();
+    var customNote = String((data && data.customNote) || '').trim();
+
+    if (!targetTxId && !targetVoucherNo) {
+      return { success: false, error: 'txId atau voucherNo wajib disertakan untuk mengirim pengingat.' };
+    }
+
+    var lastRow = findLastDataRow(sheet);
+    if (lastRow < 2) {
+      return { success: false, error: 'Tidak ada data transaksi di spreadsheet.' };
+    }
+    var maxCol = Math.max(1, sheet.getLastColumn());
+    var headerRow = sheet.getRange(1, 1, 1, maxCol).getValues()[0];
+    var txIdColIdx = matchHeaderIndex(headerRow, 'TX_ID');
+    var voucherColIdx = matchHeaderIndex(headerRow, 'VOUCHER_NO');
+    var allRows = sheet.getRange(2, 1, lastRow - 1, maxCol).getValues();
+
+    var matchedRow = null;
+    for (var r = 0; r < allRows.length; r++) {
+      var row = allRows[r];
+      var rTxId = txIdColIdx >= 0 ? String(row[txIdColIdx] || '').trim() : '';
+      var rVoucher = voucherColIdx >= 0 ? String(row[voucherColIdx] || '').trim() : '';
+      if ((targetTxId && rTxId === targetTxId) || (!targetTxId && targetVoucherNo && rVoucher === targetVoucherNo)) {
+        matchedRow = row;
+        break;
+      }
+    }
+
+    if (!matchedRow) {
+      return { success: false, error: 'Voucher tidak ditemukan di database Spreadsheet (pastikan sudah tersinkronisasi).' };
+    }
+
+    var tx = feExtractTxFields_(headerRow, matchedRow);
+    var statusUpper = String(tx.status || '').trim().toUpperCase();
+    if (statusUpper !== 'PENDING_SM' && statusUpper !== 'PENDING_PM') {
+      return {
+        success: false,
+        error: 'Pengingat hanya dapat dikirim untuk voucher berstatus PENDING_SM atau PENDING_PM (status saat ini: ' + statusUpper + ').'
+      };
+    }
+
+    // Validasi akses cakupan proyek (W4/W9) bila PROJECT_SCOPING_ENABLED aktif
+    var readScope = getTransactionReadScope_(ss, actorEmail);
+    if (readScope && readScope.filtering && !rowVisibleForScope_(tx.projectCode, readScope)) {
+      return {
+        success: false,
+        error: 'Akses ditolak: Anda tidak memiliki akses ke proyek ' + tx.projectCode + '.'
+      };
+    }
+
+    var users = feScanUsers_(ss);
+    var projNameMap = feProjectNameMap_(ss);
+    tx.projectName = projNameMap[tx.projectCode] || '';
+    var url = feGetGateAppUrl_(ss);
+    var senderName = feResolveDisplayName_(users, actorEmail);
+    var makerName = feResolveDisplayName_(users, tx.makerEmail);
+    var targetRole = statusUpper === 'PENDING_SM' ? 'SITE_MANAGER' : 'PROJECT_MANAGER';
+    var targetRoleLabel = statusUpper === 'PENDING_SM' ? 'Site Manager (Tahap 1)' : 'Project Manager (Tahap 2)';
+    var recipients = feResolveRoleEmails_(users, targetRole, tx.projectCode);
+
+    if (recipients.length === 0) {
+      return {
+        success: false,
+        error: 'Tidak ditemukan akun ' + targetRoleLabel + ' aktif untuk proyek ' + tx.projectCode + ' di sheet Users.'
+      };
+    }
+
+    // Kunci idempotensi per 4 jam agar tidak terjadi spam ke SM/PM
+    var now = new Date();
+    var datePart = Utilities.formatDate(now, 'Asia/Jakarta', 'yyyyMMdd');
+    var hourNum = parseInt(Utilities.formatDate(now, 'Asia/Jakarta', 'H'), 10) || 0;
+    var slot4h = datePart + '_H' + Math.floor(hourNum / 4);
+    var reminderStatusKey = 'REMINDER_' + statusUpper + '_' + slot4h;
+
+    var extraLines = [
+      '**Pengaju Voucher:** ' + makerName,
+      '**Diingatkan Oleh:** ' + senderName + ' (' + feNowWib_() + ')',
+      '**Menunggu Tahap:** ' + targetRoleLabel
+    ];
+    if (customNote) {
+      extraLines.push('**Catatan Pengingat:** ' + customNote);
+    }
+
+    var card = feBuildInteractiveCard_({
+      tx: tx,
+      title: '⏰ Pengingat Persetujuan ' + (statusUpper === 'PENDING_SM' ? 'SM' : 'PM') + ' — ' + tx.voucherNo,
+      templateColor: 'orange',
+      url: url,
+      canApproveReject: true,
+      extraLines: extraLines
+    });
+
+    var extraHtml =
+      '<tr><td style="padding:6px 0;color:#64748b;">Pengaju Voucher</td><td style="padding:6px 0;">' + makerName + '</td></tr>' +
+      '<tr><td style="padding:6px 0;color:#64748b;">Diingatkan Oleh</td><td style="padding:6px 0;color:#D97706;font-weight:700;">' + senderName + ' (' + feNowWib_() + ')</td></tr>' +
+      (customNote ? '<tr><td style="padding:6px 0;color:#64748b;">Catatan</td><td style="padding:6px 0;font-weight:600;">' + customNote + '</td></tr>' : '');
+
+    var emailOpts = {
+      tx: tx,
+      url: url,
+      canApproveReject: true,
+      headerHex: '#D97706',
+      extraHtml: extraHtml
+    };
+
+    var textBody = [
+      '⏰ [GATE] Pengingat Persetujuan ' + targetRoleLabel,
+      'Proyek: ' + feFormatProjectLabel_(tx.projectCode, tx.projectName),
+      'Nominal: ' + feFormatIdr_(tx.amountRaw),
+      'Vendor: ' + (tx.vendor || '-'),
+      'Deskripsi: ' + (tx.description || '-'),
+      'Pengaju: ' + makerName,
+      'Diingatkan oleh: ' + senderName,
+      'No. Voucher: ' + (tx.voucherNo || '-'),
+      url ? ('Buka di GATE: ' + url) : ''
+    ].filter(Boolean).join('\n');
+
+    var sends = [];
+    for (var i = 0; i < recipients.length; i++) {
+      sends.push({
+        email: recipients[i],
+        text: textBody,
+        card: card,
+        emailSubject: 'Pengingat Persetujuan ' + (statusUpper === 'PENDING_SM' ? 'SM' : 'PM') + ' — ' + tx.voucherNo,
+        emailOpts: emailOpts,
+        voucherNo: tx.voucherNo,
+        status: reminderStatusKey
+      });
+    }
+
+    var summary = feSendBulk_(ss, sends);
+    var totalDelivered = (summary.sent || 0) + (summary.emailSent || 0);
+    if (totalDelivered === 0 && ((summary.skipped || 0) > 0 || (summary.emailSkipped || 0) > 0)) {
+      return {
+        success: true,
+        alreadyRemindedRecently: true,
+        sentCount: summary.sent || 0,
+        emailSentCount: summary.emailSent || 0,
+        recipients: recipients,
+        message: 'Pengingat untuk voucher ' + tx.voucherNo + ' sudah dikirim ke ' + targetRoleLabel + ' dalam 4 jam terakhir (anti-spam aktif).'
+      };
+    }
+
+    return {
+      success: true,
+      sentCount: summary.sent || 0,
+      emailSentCount: summary.emailSent || 0,
+      recipients: recipients,
+      message: 'Pengingat untuk ' + tx.voucherNo + ' berhasil dikirim ke ' + recipients.length + ' ' + targetRoleLabel +
+        ' (Feishu: ' + (summary.sent || 0) + ', Email: ' + (summary.emailSent || 0) + ').'
+    };
+  } catch (e) {
+    return { success: false, error: 'Gagal mengirim pengingat approval: ' + String(e) };
+  }
 }
 
 /**

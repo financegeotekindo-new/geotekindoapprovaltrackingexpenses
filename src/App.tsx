@@ -153,6 +153,7 @@ import {
 import SettingsPanel from './components/SettingsPanel';
 import VersionFreshnessPanel from './components/VersionFreshnessPanel';
 import FeishuEmailAdminPanel from './components/FeishuEmailAdminPanel';
+import { sendApprovalReminder } from './services/feishuService';
 import {
   restoreSessionFromFirestore,
   clearLocalSession,
@@ -532,6 +533,8 @@ export default function App() {
   const [rejectNote, setRejectNote] = useState('');
   const [approvalStageFilter, setApprovalStageFilter] = useState<'ALL' | 'PENDING_SM' | 'PENDING_PM'>('ALL');
   const [selectedApprovalProjectFilter, setSelectedApprovalProjectFilter] = useState<string>('ALL');
+  const [approvalAgingOnly, setApprovalAgingOnly] = useState<boolean>(false);
+  const [remindingTxId, setRemindingTxId] = useState<string | null>(null);
 
   // Selected for Bulk Operations
   const [selectedVoucherIds, setSelectedVoucherIds] = useState<string[]>([]);
@@ -2522,13 +2525,67 @@ export default function App() {
     return list;
   }, [filteredTransactions, txSortField, txSortDirection]);
 
+  const getVoucherAgeDays = (txItem: Transaction): number | null => {
+    const rawDate = String(txItem.txDate || '').trim();
+    if (!rawDate) return null;
+    let parsedTime = NaN;
+    const dmyMatch = rawDate.match(/^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{4})/);
+    const ymdMatch = rawDate.match(/^(\d{4})[/\-.](\d{1,2})[/\-.](\d{1,2})/);
+    if (dmyMatch) {
+      parsedTime = new Date(Number(dmyMatch[3]), Number(dmyMatch[2]) - 1, Number(dmyMatch[1])).getTime();
+    } else if (ymdMatch) {
+      parsedTime = new Date(Number(ymdMatch[1]), Number(ymdMatch[2]) - 1, Number(ymdMatch[3])).getTime();
+    } else {
+      parsedTime = new Date(rawDate).getTime();
+    }
+    if (!isFinite(parsedTime)) return null;
+    const nowMidnight = new Date();
+    nowMidnight.setHours(0, 0, 0, 0);
+    const diffDays = Math.floor((nowMidnight.getTime() - parsedTime) / 86400000);
+    return Math.max(0, diffDays);
+  };
+
+  const agingPendingCount = mainTx.filter(t => {
+    if (t.status !== 'PENDING_SM' && t.status !== 'PENDING_PM') return false;
+    if (selectedApprovalProjectFilter !== 'ALL' && (t.projectCode || '').trim().toUpperCase() !== selectedApprovalProjectFilter) return false;
+    const age = getVoucherAgeDays(t);
+    return age !== null && age >= 3;
+  }).length;
+
   const pendingApprovals = mainTx.filter(t => {
     if (approvalStageFilter === 'PENDING_SM' && t.status !== 'PENDING_SM') return false;
     if (approvalStageFilter === 'PENDING_PM' && t.status !== 'PENDING_PM') return false;
     if (approvalStageFilter === 'ALL' && t.status !== 'PENDING_SM' && t.status !== 'PENDING_PM') return false;
     if (selectedApprovalProjectFilter !== 'ALL' && (t.projectCode || '').trim().toUpperCase() !== selectedApprovalProjectFilter) return false;
+    if (approvalAgingOnly) {
+      const age = getVoucherAgeDays(t);
+      if (age === null || age < 3) return false;
+    }
     return true;
   });
+
+  const handleSendApprovalReminder = async (txItem: Transaction) => {
+    if (remindingTxId) return;
+    setRemindingTxId(txItem.txId);
+    try {
+      const res = await sendApprovalReminder({
+        txId: txItem.txId,
+        voucherNo: txItem.voucherNo
+      });
+      if (res.success) {
+        showToast(
+          res.message || `Pengingat approval untuk ${txItem.voucherNo || txItem.txId} berhasil dikirim.`,
+          res.alreadyRemindedRecently ? 'info' : 'ok'
+        );
+      } else {
+        showToast(res.error || 'Gagal mengirim pengingat approval.', 'err');
+      }
+    } catch (err: any) {
+      showToast(err?.message || 'Gagal menghubungi server saat mengirim pengingat.', 'err');
+    } finally {
+      setRemindingTxId(null);
+    }
+  };
 
   const canAccessUserManagement = [
     'ADMIN',
@@ -3491,14 +3548,22 @@ export default function App() {
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="font-bold text-xs text-amber-950">
-                      {pendingSyncCount} Transaksi Belum Terkirim
+                      {language === 'zh'
+                        ? `${pendingSyncCount} 笔交易待同步`
+                        : language === 'en'
+                          ? `${pendingSyncCount} Unsynced Transactions`
+                          : `${pendingSyncCount} Transaksi Belum Terkirim`}
                     </span>
                     <span className="px-1.5 py-0.2 rounded text-[10px] font-mono bg-amber-200 text-amber-900 font-bold">
-                      Antrean Lokal
+                      {language === 'zh' ? '本地队列' : language === 'en' ? 'Local Queue' : 'Antrean Lokal'}
                     </span>
                   </div>
                   <p className="text-[11px] text-amber-800 mt-0.5 leading-snug">
-                    Tersimpan di perangkat lokal. Kirim ke Google Sheet agar diproses ke antrean approval.
+                    {language === 'zh'
+                      ? '已保存在本地设备。请同步至 Google 表格以进入审批队列。'
+                      : language === 'en'
+                        ? 'Saved locally on device. Sync to Google Sheet to enter the approval queue.'
+                        : 'Tersimpan di perangkat lokal. Kirim ke Google Sheet agar diproses ke antrean approval.'}
                   </p>
                 </div>
               </div>
@@ -3525,14 +3590,18 @@ export default function App() {
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="font-bold text-xs text-[#00204A]">
-                      Mode Peninjau (Read-Only)
+                      {language === 'zh' ? '观察员模式（只读）' : language === 'en' ? 'Viewer Mode (Read-Only)' : 'Mode Peninjau (Read-Only)'}
                     </span>
                     <span className="px-1.5 py-0.2 rounded text-[10px] font-mono bg-slate-200 text-slate-700 font-semibold">
                       {user.email}
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
-                    Akses hanya untuk melihat laporan, status voucher, dan arsip nota.
+                    {language === 'zh'
+                      ? '仅限查看报表、凭证状态及票据档案。'
+                      : language === 'en'
+                        ? 'Read-only access to reports, voucher status, and receipt archives.'
+                        : 'Akses hanya untuk melihat laporan, status voucher, dan arsip nota.'}
                   </p>
                 </div>
               </div>
@@ -3566,8 +3635,8 @@ export default function App() {
                 {/* Project Scope Filter: Stacks downward on mobile without horizontal scroll */}
                 <div className="w-full lg:w-auto">
                   <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2 sm:hidden flex items-center justify-between">
-                    <span>{t.projectBalancesTitle || 'Cakupan Proyek'}</span>
-                    <span className="font-mono text-emerald-600 font-semibold">{projectBalanceSummaries.length} Proyek Aktif</span>
+                    <span>{t.projectBalancesTitle}</span>
+                    <span className="font-mono text-emerald-600 font-semibold">{projectBalanceSummaries.length} {t.activeProjectsCount}</span>
                   </div>
                   <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2 w-full">
                     <button
@@ -3584,7 +3653,7 @@ export default function App() {
                         <span>{t.allProjectsFilter}</span>
                       </span>
                       <span className="font-mono text-[11px] opacity-90 sm:hidden">
-                        (Konsolidasi)
+                        ({t.consolidatedLabel})
                       </span>
                     </button>
 
@@ -3691,7 +3760,7 @@ export default function App() {
                                   </span>
                                   {user.assignedProject === p.code && (
                                     <span className="px-1.5 py-0.2 rounded text-[9px] font-semibold bg-emerald-100 text-emerald-800">
-                                      Site Anda
+                                      {t.yourSiteBadge}
                                     </span>
                                   )}
                                 </div>
@@ -3946,15 +4015,15 @@ export default function App() {
                   </div>
                   <div>
                     <h3 className="font-bold text-sm text-[#00204A]">
-                      Kas Departemen
+                      {t.deptCashBannerTitle}
                     </h3>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      Alokasi dan pemakaian kas per departemen.
+                      {t.deptCashBannerSub}
                     </p>
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 text-xs font-bold text-teal-800 bg-white/80 border border-teal-200 px-3 py-1.5 rounded-lg self-start sm:self-auto group-hover:bg-teal-700 group-hover:text-white transition flex-shrink-0">
-                  <span>Buka</span>
+                  <span>{t.openBtn}</span>
                   <ChevronRight className="w-3.5 h-3.5" />
                 </div>
               </div>
@@ -3978,7 +4047,7 @@ export default function App() {
                 <div className="divide-y divide-slate-100">
                   {recentTransactions.length === 0 ? (
                     <div className="py-8 text-center text-slate-400 text-xs">
-                      Belum ada transaksi untuk ditampilkan.
+                      {t.noRecentTx}
                     </div>
                   ) : (
                     recentTransactions.map(txItem => (
@@ -4082,7 +4151,7 @@ export default function App() {
                   <div className="flex items-center justify-between border-b border-slate-100 pb-2">
                     <span className="text-xs font-bold text-[#00204A] flex items-center gap-2">
                       <span className="w-5 h-5 rounded-md bg-[#00204A] text-teal-300 font-mono text-[11px] flex items-center justify-center">1</span>
-                      <span>Input Cepat: Vendor, Nominal &amp; Uraian</span>
+                      <span>{t.step1Title}</span>
                     </span>
                     <span className="text-[11px] text-slate-400 font-mono">
                       PIC: <strong className="text-slate-700">{user.name || formPic}</strong> ({user.department || formDept})
@@ -4090,19 +4159,19 @@ export default function App() {
                   </div>
 
                   <div>
-                    <label className="text-xs font-semibold text-slate-700 block mb-1">Vendor / Toko</label>
+                    <label className="text-xs font-semibold text-slate-700 block mb-1">{t.vendorName}</label>
                     <input
                       type="text"
                       value={formVendor}
                       onChange={e => setFormVendor(e.target.value)}
-                      placeholder="Nama toko / penerima"
+                      placeholder={t.vendorPlaceholder}
                       required
                       className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs text-[#00204A] outline-none focus:border-[#0F9E8E] focus:bg-white"
                     />
                   </div>
 
                   <div>
-                    <label className="text-xs font-semibold text-slate-700 block mb-1">Nominal Pengeluaran / DPP (IDR)</label>
+                    <label className="text-xs font-semibold text-slate-700 block mb-1">{t.amountIdr}</label>
                     <div className="relative">
                       <span className="absolute left-3.5 top-2.5 text-xs font-bold text-slate-400">Rp</span>
                       <input
@@ -4122,12 +4191,12 @@ export default function App() {
                           onClick={() => setFormAmount('')}
                           className="absolute right-2.5 top-2 text-[10px] px-2 py-0.5 rounded bg-slate-200/80 text-slate-600 hover:text-rose-600 font-semibold"
                         >
-                          Reset
+                          {t.resetBtn}
                         </button>
                       )}
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                      <span className="text-[10px] text-slate-400 mr-0.5">Nominal Cepat:</span>
+                      <span className="text-[10px] text-slate-400 mr-0.5">{t.quickAmountLabel}</span>
                       {[50000, 100000, 250000, 500000].map(val => (
                         <button
                           type="button"
@@ -4138,24 +4207,24 @@ export default function App() {
                           }}
                           className="text-[11px] px-2.5 py-0.5 rounded-md bg-slate-100 hover:bg-teal-50 text-slate-700 hover:text-teal-800 font-mono font-semibold transition border border-slate-200/80"
                         >
-                          +{val / 1000}rb
+                          +{val / 1000}K
                         </button>
                       ))}
                     </div>
                   </div>
 
                   <div>
-                    <label className="text-xs font-semibold text-slate-700 block mb-1">Uraian Pengeluaran</label>
+                    <label className="text-xs font-semibold text-slate-700 block mb-1">{t.description}</label>
                     <input
                       type="text"
                       value={formDesc}
                       onChange={e => setFormDesc(e.target.value)}
-                      placeholder="Contoh: Pembelian BBM solar genset..."
+                      placeholder={t.descPlaceholder}
                       required
                       className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs text-[#00204A] outline-none focus:border-[#0F9E8E] focus:bg-white"
                     />
                     <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                      <span className="text-[10px] text-slate-400">Contoh:</span>
+                      <span className="text-[10px] text-slate-400">{t.exampleLabel}</span>
                       {(DESC_SUGGEST_TEMPLATES[formCategory.charAt(0)] || []).slice(0, 3).map((tpl, i) => (
                         <button
                           type="button"
@@ -4170,7 +4239,7 @@ export default function App() {
                   </div>
 
                   <div>
-                    <label className="text-xs font-semibold text-slate-700 block mb-1">No. Nota / Invoice (Opsional)</label>
+                    <label className="text-xs font-semibold text-slate-700 block mb-1">{t.invoiceNo}</label>
                     <input
                       type="text"
                       value={formInv}
@@ -4186,7 +4255,7 @@ export default function App() {
                   <div className="flex items-center justify-between border-b border-slate-100 pb-2">
                     <span className="text-xs font-bold text-[#00204A] flex items-center gap-2">
                       <span className="w-5 h-5 rounded-md bg-[#00204A] text-teal-300 font-mono text-[11px] flex items-center justify-center">2</span>
-                      <span>Proyek, Tanggal &amp; Kategori</span>
+                      <span>{t.step2Title}</span>
                     </span>
                     <span className="text-[10px] text-slate-400 font-mono">
                       COA: {mapCategoryToCoa(formCategory, formDesc)}
@@ -4195,7 +4264,7 @@ export default function App() {
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <div>
-                      <label className="text-xs font-semibold text-slate-700 block mb-1">Kode Proyek</label>
+                      <label className="text-xs font-semibold text-slate-700 block mb-1">{t.projectCode}</label>
                       <select
                         value={formProject}
                         onChange={e => setFormProject(e.target.value)}
@@ -4210,7 +4279,7 @@ export default function App() {
                     </div>
 
                     <div>
-                      <label className="text-xs font-semibold text-slate-700 block mb-1">Tanggal Transaksi</label>
+                      <label className="text-xs font-semibold text-slate-700 block mb-1">{t.txDate}</label>
                       <input
                         type="date"
                         value={formDate}
@@ -4224,7 +4293,7 @@ export default function App() {
                   {/* Clean 3x3 Category Grid */}
                   <div>
                     <label className="text-xs font-semibold text-slate-700 block mb-1.5">
-                      Pilih Kategori Biaya (1–9)
+                      {t.selectCategoryLabel}
                     </label>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
                       {CATEGORIES.map(cat => {
@@ -4260,7 +4329,7 @@ export default function App() {
                   <div className="flex items-center justify-between border-b border-slate-100 pb-2">
                     <span className="text-xs font-bold text-[#00204A] flex items-center gap-2">
                       <span className="w-5 h-5 rounded-md bg-[#00204A] text-teal-300 font-mono text-[11px] flex items-center justify-center">3</span>
-                      <span>Bukti Nota &amp; Opsi Pajak</span>
+                      <span>{t.step3Title}</span>
                     </span>
                     <span className="text-[10px] text-teal-700 font-mono font-semibold">
                       Drive: Petty Cash &gt; {formProject}
@@ -4271,8 +4340,8 @@ export default function App() {
                   <div className="border border-slate-200 rounded-xl p-3.5 bg-slate-50/50 space-y-3">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                       <div>
-                        <span className="text-xs font-semibold text-slate-800 block">Lampiran Nota / Kwitansi</span>
-                        <span className="text-[11px] text-slate-500">Scan kamera, upload foto nota dari galeri (FairScan 4-sudut), atau pilih file dokumen</span>
+                        <span className="text-xs font-semibold text-slate-800 block">{t.receiptAttachment}</span>
+                        <span className="text-[11px] text-slate-500">{t.receiptAttachmentSub}</span>
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2">
@@ -4376,14 +4445,14 @@ export default function App() {
                                   onClick={() => setPreviewPdfModalUrl(f.previewUrl!)}
                                   className="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-[10px] font-semibold text-slate-700"
                                 >
-                                  Lihat
+                                  {t.viewBtn}
                                 </button>
                               )}
                               <button
                                 type="button"
                                 onClick={() => setFormFiles(formFiles.filter((_, idx) => idx !== i))}
                                 className="p-1 text-slate-400 hover:text-rose-600"
-                                title="Hapus"
+                                title={t.deleteBtn}
                               >
                                 <X className="w-3.5 h-3.5" />
                               </button>
@@ -4406,13 +4475,13 @@ export default function App() {
                           className="w-full px-3.5 py-2.5 bg-slate-50 hover:bg-slate-100/80 flex items-center justify-between text-xs font-semibold text-slate-700 transition"
                         >
                           <span className="flex items-center gap-2">
-                            <span>Pajak &amp; Biaya Transfer (PPN / WHT / Bank Charge)</span>
+                            <span>{t.taxSection}</span>
                             {hasActiveTaxOrFee ? (
                               <span className="px-2 py-0.5 rounded bg-teal-100 text-teal-800 text-[10px] font-bold">
-                                Aktif
+                                {t.activeLabel}
                               </span>
                             ) : (
-                              <span className="text-[11px] font-normal text-slate-400">(Opsional)</span>
+                              <span className="text-[11px] font-normal text-slate-400">{t.optionalLabel}</span>
                             )}
                           </span>
                           <ChevronRight className={`w-4 h-4 text-slate-400 transition-transform ${isTaxOpen ? 'rotate-90' : ''}`} />
@@ -4599,7 +4668,7 @@ export default function App() {
                     {isSubmittingForm ? (
                       <>
                         <RefreshCw className="w-4 h-4 animate-spin" />
-                        <span>Menyimpan Transaksi...</span>
+                        <span>{t.savingTxBusy}</span>
                       </>
                     ) : (
                       <>
@@ -4643,13 +4712,31 @@ export default function App() {
                       <RefreshCw className={`w-4 h-4 ${inspecting ? 'animate-spin' : ''}`} />
                     </div>
                     <div>
-                      <strong className="font-bold">Ada {pendingSyncCount} transaksi input offline yang belum masuk ke Google Sheets.</strong>
+                      <strong className="font-bold">
+                        {language === 'zh'
+                          ? `有 ${pendingSyncCount} 笔离线录入的交易尚未同步至 Google 表格。`
+                          : language === 'en'
+                            ? `There are ${pendingSyncCount} offline transactions not yet synced to Google Sheets.`
+                            : `Ada ${pendingSyncCount} transaksi input offline yang belum masuk ke Google Sheets.`}
+                      </strong>
                       <p className="text-[11px] text-amber-800">
                         {isSuperAdmin
                           ? (googleToken || webhookUrl
-                              ? 'Koneksi Google aktif di perangkat ini. Klik tombol di kanan untuk menyelaraskan ke tab db.'
-                              : 'Perangkat belum terhubung ke Webhook. Hubungkan Webhook melalui menu Koneksi agar transaksi otomatis masuk ke Sheets.')
-                          : 'Data tersimpan aman di Cloud Database dan antrean sistem. Sinkronisasi spreadsheet berjalan otomatis oleh Super Admin.'}
+                              ? (language === 'zh'
+                                  ? '当前设备已连接 Google。点击右侧按钮同步至 db 工作表。'
+                                  : language === 'en'
+                                    ? 'Google connection active on this device. Click the button on the right to sync to the db tab.'
+                                    : 'Koneksi Google aktif di perangkat ini. Klik tombol di kanan untuk menyelaraskan ke tab db.')
+                              : (language === 'zh'
+                                  ? '设备尚未连接 Webhook。请通过连接菜单绑定 Webhook，以便交易自动写入表格。'
+                                  : language === 'en'
+                                    ? 'Device is not connected to Webhook. Connect via the Connection menu so transactions sync automatically.'
+                                    : 'Perangkat belum terhubung ke Webhook. Hubungkan Webhook melalui menu Koneksi agar transaksi otomatis masuk ke Sheets.'))
+                          : (language === 'zh'
+                              ? '数据已安全保存在本地队列，超级管理员将自动同步至电子表格。'
+                              : language === 'en'
+                                ? 'Data is safely stored in system queue. Spreadsheet sync runs automatically by Super Admin.'
+                                : 'Data tersimpan aman di Cloud Database dan antrean sistem. Sinkronisasi spreadsheet berjalan otomatis oleh Super Admin.')}
                       </p>
                     </div>
                   </div>
@@ -4661,7 +4748,7 @@ export default function App() {
                         className="px-3.5 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-bold flex items-center justify-center gap-1.5 transition shadow-xs text-xs"
                       >
                         <FolderOpen className="w-3.5 h-3.5" />
-                        <span>Hubungkan Google</span>
+                        <span>{language === 'zh' ? '连接 Google' : language === 'en' ? 'Connect Google' : 'Hubungkan Google'}</span>
                       </button>
                     )}
                     {isSuperAdmin && (
@@ -4672,7 +4759,7 @@ export default function App() {
                         className="px-3.5 py-1.5 bg-[#00204A] hover:bg-[#002B7F] text-white rounded-lg font-bold flex items-center justify-center gap-1.5 transition shadow-xs flex-shrink-0 text-xs"
                       >
                         <RefreshCw className={`w-3.5 h-3.5 text-teal-300 ${inspecting ? 'animate-spin' : ''}`} />
-                        <span>{inspecting ? 'Menyinkronkan...' : 'Kirim & Sinkronkan Sekarang'}</span>
+                        <span>{inspecting ? t.syncingBtn : t.syncBtn}</span>
                       </button>
                     )}
                   </div>
@@ -4763,7 +4850,7 @@ export default function App() {
                 <div className="p-3 bg-[#00204A] text-white rounded-xl shadow-md flex flex-wrap items-center justify-between gap-3 animate-fadeIn">
                   <div className="flex items-center gap-3">
                     <span className="font-bold text-xs">
-                      {selectedTxTableIds.length} Dipilih
+                      {selectedTxTableIds.length} {t.bulkSelected}
                     </span>
                     <span className="text-xs text-teal-300 font-mono">
                       ({formatRupiah(
@@ -4781,7 +4868,7 @@ export default function App() {
                       className="px-3 py-1.5 bg-[#0F9E8E] hover:bg-[#0C8678] text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-xs transition"
                     >
                       <Printer className="w-3.5 h-3.5" />
-                      <span>Cetak ({selectedTxTableIds.length})</span>
+                      <span>{t.bulkPrintVoucher} ({selectedTxTableIds.length})</span>
                     </button>
 
                     {(() => {
@@ -4801,7 +4888,7 @@ export default function App() {
                             className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-xs transition"
                           >
                             <CheckCircle className="w-3.5 h-3.5" />
-                            <span>Setujui ({approvableSelected.length})</span>
+                            <span>{t.bulkApprove} ({approvableSelected.length})</span>
                           </button>
 
                           <button
@@ -4810,7 +4897,7 @@ export default function App() {
                             className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-xs transition"
                           >
                             <XCircle className="w-3.5 h-3.5" />
-                            <span>Tolak ({approvableSelected.length})</span>
+                            <span>{t.bulkReject} ({approvableSelected.length})</span>
                           </button>
                         </>
                       );
@@ -4821,7 +4908,7 @@ export default function App() {
                       onClick={() => setSelectedTxTableIds([])}
                       className="px-2.5 py-1.5 bg-white/10 hover:bg-white/20 text-slate-200 rounded-lg text-xs font-semibold transition"
                     >
-                      Batal
+                      {t.clearSelection}
                     </button>
                   </div>
                 </div>
@@ -4849,16 +4936,15 @@ export default function App() {
                             }
                           }}
                           className="rounded accent-[#0F9E8E] w-3.5 h-3.5"
-                          title="Pilih Semua di Tampilan Ini"
+                          title={t.selectAll}
                         />
                       </th>
                       <th
                         onClick={() => handleToggleSort('txDate')}
                         className="py-2.5 px-3 cursor-pointer select-none hover:bg-slate-100 transition group"
-                        title="Klik untuk mengubah urutan Tanggal (Ascending / Descending)"
                       >
                         <div className="flex items-center gap-1.5">
-                          <span>Tanggal</span>
+                          <span>{t.colDate}</span>
                           {txSortField === 'txDate' ? (
                             txSortDirection === 'asc' ? (
                               <ArrowUp className="w-3.5 h-3.5 text-[#0F9E8E]" />
@@ -4878,10 +4964,9 @@ export default function App() {
                       <th
                         onClick={() => handleToggleSort('voucherNo')}
                         className="py-2.5 px-3 cursor-pointer select-none hover:bg-slate-100 transition group"
-                        title="Klik untuk mengubah urutan No. Voucher (Ascending / Descending)"
                       >
                         <div className="flex items-center gap-1.5">
-                          <span>No. Voucher</span>
+                          <span>{t.colVoucher}</span>
                           {txSortField === 'voucherNo' ? (
                             txSortDirection === 'asc' ? (
                               <ArrowUp className="w-3.5 h-3.5 text-[#0F9E8E]" />
@@ -4896,10 +4981,9 @@ export default function App() {
                       <th
                         onClick={() => handleToggleSort('description')}
                         className="py-2.5 px-3 cursor-pointer select-none hover:bg-slate-100 transition group"
-                        title="Klik untuk mengubah urutan Uraian &amp; Rekanan (Ascending / Descending)"
                       >
                         <div className="flex items-center gap-1.5">
-                          <span>Uraian &amp; Rekanan</span>
+                          <span>{t.colDescVendor}</span>
                           {txSortField === 'description' ? (
                             txSortDirection === 'asc' ? (
                               <ArrowUp className="w-3.5 h-3.5 text-[#0F9E8E]" />
@@ -4914,10 +4998,9 @@ export default function App() {
                       <th
                         onClick={() => handleToggleSort('simplifiedCategory')}
                         className="py-2.5 px-3 cursor-pointer select-none hover:bg-slate-100 transition group"
-                        title="Klik untuk mengubah urutan Kategori (Ascending / Descending)"
                       >
                         <div className="flex items-center gap-1.5">
-                          <span>Kategori</span>
+                          <span>{t.colCategory}</span>
                           {txSortField === 'simplifiedCategory' ? (
                             txSortDirection === 'asc' ? (
                               <ArrowUp className="w-3.5 h-3.5 text-[#0F9E8E]" />
@@ -4932,10 +5015,9 @@ export default function App() {
                       <th
                         onClick={() => handleToggleSort('amount')}
                         className="py-2.5 px-3 text-right cursor-pointer select-none hover:bg-slate-100 transition group"
-                        title="Klik untuk mengubah urutan Nominal (Ascending / Descending)"
                       >
                         <div className="flex items-center justify-end gap-1.5">
-                          <span>Nominal (IDR)</span>
+                          <span>{t.colAmount}</span>
                           {txSortField === 'amount' ? (
                             txSortDirection === 'asc' ? (
                               <ArrowUp className="w-3.5 h-3.5 text-[#0F9E8E]" />
@@ -4950,10 +5032,9 @@ export default function App() {
                       <th
                         onClick={() => handleToggleSort('status')}
                         className="py-2.5 px-3 cursor-pointer select-none hover:bg-slate-100 transition group"
-                        title="Klik untuk mengubah urutan Status (Ascending / Descending)"
                       >
                         <div className="flex items-center gap-1.5">
-                          <span>Status</span>
+                          <span>{t.colStatus}</span>
                           {txSortField === 'status' ? (
                             txSortDirection === 'asc' ? (
                               <ArrowUp className="w-3.5 h-3.5 text-[#0F9E8E]" />
@@ -4965,7 +5046,7 @@ export default function App() {
                           )}
                         </div>
                       </th>
-                      <th className="py-2.5 px-3 text-center">Aksi</th>
+                      <th className="py-2.5 px-3 text-center">{t.colActions}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -5107,7 +5188,7 @@ export default function App() {
                 <div className="flex items-center justify-between gap-2 p-2.5 bg-slate-100 rounded-xl text-xs">
                   <span className="font-semibold text-slate-600 flex items-center gap-1">
                     <ArrowUpDown className="w-3.5 h-3.5 text-[#0F9E8E]" />
-                    <span>Urutkan:</span>
+                    <span>{t.sortByLabel}</span>
                   </span>
                   <div className="flex items-center gap-1.5 flex-1 justify-end">
                     <select
@@ -5115,12 +5196,12 @@ export default function App() {
                       onChange={e => handleToggleSort(e.target.value as any)}
                       className="bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-semibold text-[#00204A]"
                     >
-                      <option value="txDate">Tanggal</option>
-                      <option value="voucherNo">No. Voucher</option>
-                      <option value="amount">Nominal</option>
-                      <option value="description">Uraian</option>
-                      <option value="simplifiedCategory">Kategori</option>
-                      <option value="status">Status</option>
+                      <option value="txDate">{t.colDate}</option>
+                      <option value="voucherNo">{t.colVoucher}</option>
+                      <option value="amount">{t.colAmount}</option>
+                      <option value="description">{t.colDescVendor}</option>
+                      <option value="simplifiedCategory">{t.colCategory}</option>
+                      <option value="status">{t.colStatus}</option>
                     </select>
                     <button
                       type="button"
@@ -5275,7 +5356,7 @@ export default function App() {
                     <div className="w-7 h-7 rounded-lg bg-indigo-600 text-white flex items-center justify-center flex-shrink-0">
                       <ShieldCheck className="w-4 h-4" />
                     </div>
-                    <span className="font-bold text-indigo-950 text-xs">SUPER ADMIN (Otoritas Penuh)</span>
+                    <span className="font-bold text-indigo-950 text-xs">{t.approvalSuperAdminAuth}</span>
                   </div>
                   <div className="flex items-center gap-2 flex-wrap self-start sm:self-auto flex-shrink-0">
                     {transactions.some(tx => tx.status !== 'DELETED' && isUnnumberedVoucherPlaceholder(tx.voucherNo)) && (
@@ -5284,14 +5365,14 @@ export default function App() {
                         onClick={handleFixVoucherNumbering}
                         disabled={isFixingVouchers}
                         className="px-3 py-1.5 bg-[#0F9E8E] hover:bg-[#0C8678] disabled:opacity-60 text-white font-bold text-xs rounded-lg flex items-center gap-1.5 transition shadow-xs"
-                        title="Perbaiki nomor voucher kosong/placeholder"
+                        title={t.approvalFixVoucherBtn}
                       >
                         <Hash className={`w-3.5 h-3.5 ${isFixingVouchers ? 'animate-spin' : ''}`} />
-                        <span>{isFixingVouchers ? 'Memperbaiki...' : 'Perbaiki Nomor Voucher'}</span>
+                        <span>{isFixingVouchers ? t.approvalFixingVoucherBtn : t.approvalFixVoucherBtn}</span>
                       </button>
                     )}
                     <span className="font-mono font-bold text-indigo-900 bg-indigo-100/90 px-2.5 py-1 rounded-lg border border-indigo-300 text-xs">
-                      {pendingCount} Menunggu
+                      {pendingCount} {t.pendingCountLabel}
                     </span>
                   </div>
                 </div>
@@ -5299,15 +5380,15 @@ export default function App() {
 
               {!isSuperAdmin && (user.role === 'SITE_MANAGER' || user.role === 'APPROVER_L1') && (
                 <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs text-emerald-900 flex items-center justify-between">
-                  <span><strong>SITE MANAGER ({user.assignedProject})</strong> — Persetujuan Tahap 1</span>
-                  <span className="font-mono font-bold text-emerald-800">{pendingSmCount} Menunggu</span>
+                  <span><strong>{t('approvalSmStage1Auth', { dept: user.assignedProject })}</strong></span>
+                  <span className="font-mono font-bold text-emerald-800">{pendingSmCount} {t.pendingCountLabel}</span>
                 </div>
               )}
 
               {!isSuperAdmin && (user.role === 'PROJECT_MANAGER' || user.role === 'APPROVER_L2') && (
                 <div className="p-3 bg-blue-50 border border-blue-200 rounded-lg text-xs text-blue-900 flex items-center justify-between">
-                  <span><strong>PROJECT MANAGER</strong> — Persetujuan Tahap 2</span>
-                  <span className="font-mono font-bold text-blue-800">{pendingPmCount} Menunggu</span>
+                  <span><strong>{t.approvalPmStage2Auth}</strong></span>
+                  <span className="font-mono font-bold text-blue-800">{pendingPmCount} {t.pendingCountLabel}</span>
                 </div>
               )}
 
@@ -5315,7 +5396,7 @@ export default function App() {
                 <div className="p-3 bg-cyan-50/90 border border-cyan-300 rounded-xl text-xs text-cyan-950 flex items-center justify-between gap-2 shadow-xs">
                   <div className="flex items-center gap-2">
                     <Sparkles className="w-4 h-4 text-cyan-700 flex-shrink-0" />
-                    <span className="font-bold text-cyan-950 text-xs">Mode Demo (Read-Only)</span>
+                    <span className="font-bold text-cyan-950 text-xs">{t.approvalDemoReadOnly}</span>
                   </div>
                   <span className="font-mono font-bold text-cyan-900 bg-cyan-100 px-2 py-0.5 rounded border border-cyan-200 text-[11px]">
                     VIEWER
@@ -5356,7 +5437,7 @@ export default function App() {
                     </button>
                   </div>
 
-                  <div className="flex items-center justify-between sm:justify-end gap-2">
+                  <div className="flex items-center justify-between sm:justify-end gap-2 flex-wrap">
                     {projectBalanceSummaries.length > 1 && (
                       <select
                         value={selectedApprovalProjectFilter}
@@ -5398,6 +5479,74 @@ export default function App() {
                     )}
                   </div>
                 </div>
+
+                {/* v3.17.9 Quick Convenience Filter Chips: Menunggu Approval Saya & Mengendap >= 3 Hari */}
+                <div className="flex items-center gap-2 flex-wrap border-t border-slate-100 pt-2">
+                  {(user.role === 'SITE_MANAGER' || user.role === 'APPROVER_L1' || user.role === 'PROJECT_MANAGER' || user.role === 'APPROVER_L2' || user.role === 'ADMIN') && (() => {
+                    const myTargetStage: 'PENDING_SM' | 'PENDING_PM' | null =
+                      user.role === 'SITE_MANAGER' || user.role === 'APPROVER_L1'
+                        ? 'PENDING_SM'
+                        : user.role === 'PROJECT_MANAGER' || user.role === 'APPROVER_L2'
+                          ? 'PENDING_PM'
+                          : null;
+                    const isMyPendingActive = myTargetStage ? approvalStageFilter === myTargetStage : approvalStageFilter !== 'ALL';
+                    const myCount = myTargetStage === 'PENDING_SM'
+                      ? pendingSmCount
+                      : myTargetStage === 'PENDING_PM'
+                        ? pendingPmCount
+                        : pendingCount;
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!myTargetStage) {
+                            setApprovalStageFilter('ALL');
+                            return;
+                          }
+                          setApprovalStageFilter(prev => (prev === myTargetStage ? 'ALL' : myTargetStage));
+                        }}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold transition border ${
+                          isMyPendingActive
+                            ? 'bg-[#00204A] border-[#00204A] text-white shadow-2xs'
+                            : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <CheckCircle className="w-3 h-3 text-teal-400" />
+                        <span>
+                          {t('approvalFilterMyTurn', { count: myCount })}
+                        </span>
+                      </button>
+                    );
+                  })()}
+
+                  <button
+                    type="button"
+                    onClick={() => setApprovalAgingOnly(prev => !prev)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold transition border ${
+                      approvalAgingOnly
+                        ? 'bg-amber-600 border-amber-700 text-white shadow-2xs'
+                        : 'bg-amber-50/70 border-amber-200 text-amber-800 hover:bg-amber-100/70'
+                    }`}
+                  >
+                    <Clock className="w-3 h-3" />
+                    <span>{t('approvalFilterAging', { count: agingPendingCount })}</span>
+                  </button>
+
+                  {(approvalStageFilter !== 'ALL' || approvalAgingOnly || selectedApprovalProjectFilter !== 'ALL') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setApprovalStageFilter('ALL');
+                        setApprovalAgingOnly(false);
+                        setSelectedApprovalProjectFilter('ALL');
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition"
+                    >
+                      <X className="w-3 h-3" />
+                      <span>{t.resetFilterBtn}</span>
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* Bulk Approval Action Toolbar */}
@@ -5406,7 +5555,7 @@ export default function App() {
                   <div className="flex items-center gap-2.5">
                     <span className="w-2 h-2 rounded-full bg-teal-400 animate-pulse" />
                     <span className="font-bold text-xs">
-                      {selectedApprovalIds.length} dipilih ·{' '}
+                      {selectedApprovalIds.length} {t.bulkSelected} ·{' '}
                       <span className="font-mono text-teal-300">
                         {formatRupiah(
                           transactions
@@ -5424,7 +5573,7 @@ export default function App() {
                       className="px-3 py-1.5 bg-[#0F9E8E] hover:bg-[#0C8678] text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition"
                     >
                       <CheckCircle className="w-3.5 h-3.5" />
-                      <span>Setujui ({selectedApprovalIds.length})</span>
+                      <span>{t.bulkApprove} ({selectedApprovalIds.length})</span>
                     </button>
                     <button
                       type="button"
@@ -5432,7 +5581,7 @@ export default function App() {
                       className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition"
                     >
                       <XCircle className="w-3.5 h-3.5" />
-                      <span>Tolak ({selectedApprovalIds.length})</span>
+                      <span>{t.bulkReject} ({selectedApprovalIds.length})</span>
                     </button>
                     <button
                       type="button"
@@ -5448,14 +5597,15 @@ export default function App() {
               {pendingApprovals.length === 0 ? (
                 <div className="bg-white rounded-xl border border-slate-200 p-8 text-center space-y-2">
                   <CheckCircle className="w-8 h-8 text-teal-600 mx-auto" />
-                  <h4 className="font-semibold text-[#00204A] text-sm">Tidak Ada Antrian Persetujuan</h4>
-                  <p className="text-xs text-slate-400">Semua pengajuan telah diproses.</p>
+                  <h4 className="font-semibold text-[#00204A] text-sm">{t.noPendingApprovals}</h4>
+                  <p className="text-xs text-slate-400">{t.noPendingApprovalsSub}</p>
                 </div>
               ) : (
                 <div className="space-y-2.5 pb-24 md:pb-0">
                   {pendingApprovals.map(txItem => {
                     const isSelected = selectedApprovalIds.includes(txItem.txId);
                     const hasNota = Boolean(txItem.attachmentUrls || txItem.attachmentIds);
+                    const ageDays = getVoucherAgeDays(txItem);
                     return (
                       <div
                         key={txItem.txId}
@@ -5485,14 +5635,42 @@ export default function App() {
                                 <span className="text-[10px] px-2 py-0.5 rounded bg-amber-50 text-amber-800 font-semibold border border-amber-200">
                                   {txItem.status === 'PENDING_SM' ? t.stage1Sm : t.stage2Pm}
                                 </span>
-                                {hasNota ? (
-                                  <span className="text-[10px] px-2 py-0.5 rounded bg-teal-50 text-teal-700 font-semibold border border-teal-200 inline-flex items-center gap-1">
-                                    <Paperclip className="w-2.5 h-2.5" />
-                                    <span>Nota Terlampir</span>
+                                {ageDays !== null && (
+                                  <span
+                                    className={`text-[10px] px-2 py-0.5 rounded font-semibold border inline-flex items-center gap-1 ${
+                                      ageDays > 5
+                                        ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                        : ageDays >= 3
+                                          ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                          : 'bg-slate-100 text-slate-600 border-slate-200'
+                                    }`}
+                                  >
+                                    <Clock className="w-2.5 h-2.5" />
+                                    <span>
+                                      {ageDays === 0
+                                        ? t.approvalAgeToday
+                                        : ageDays >= 3
+                                          ? t('approvalAgeStaleDays', { days: ageDays })
+                                          : t('approvalAgeDaysAgo', { days: ageDays })}
+                                    </span>
                                   </span>
+                                )}
+                                {hasNota ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedTx(txItem);
+                                      setDetailModalTab('attachment');
+                                    }}
+                                    className="text-[10px] px-2 py-0.5 rounded bg-teal-50 hover:bg-teal-100 text-teal-700 font-bold border border-teal-200 inline-flex items-center gap-1 transition cursor-pointer"
+                                    title={t.approvalPreviewNotaBtn}
+                                  >
+                                    <Paperclip className="w-2.5 h-2.5" />
+                                    <span>{t.notaAttached} · {t.viewBtn}</span>
+                                  </button>
                                 ) : (
                                   <span className="text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-500 font-medium">
-                                    Tanpa Nota
+                                    {t.noNota}
                                   </span>
                                 )}
                               </div>
@@ -5513,12 +5691,12 @@ export default function App() {
                         {/* Inline Rejection Reason Box */}
                         {rejectingTxId === txItem.txId && (
                           <div className="bg-rose-50 border border-rose-200 p-3 rounded-lg space-y-2">
-                            <label className="text-xs font-semibold text-rose-800 block">Alasan Penolakan:</label>
+                            <label className="text-xs font-semibold text-rose-800 block">{t.rejectReasonLabel}</label>
                             <input
                               type="text"
                               value={rejectNote}
                               onChange={e => setRejectNote(e.target.value)}
-                              placeholder="Tuliskan catatan perbaikan atau alasan penolakan..."
+                              placeholder={t.rejectReasonPlaceholder}
                               className="w-full bg-white border border-rose-300 rounded-md px-3 py-1.5 text-xs text-slate-800 outline-none"
                             />
                             <div className="flex justify-end gap-2">
@@ -5557,6 +5735,38 @@ export default function App() {
                               <Eye className="w-3.5 h-3.5 text-teal-700" />
                               <span>{t.inspectVoucherReceiptBtn}</span>
                             </button>
+                            {hasNota && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedTx(txItem);
+                                  setDetailModalTab('attachment');
+                                }}
+                                className="px-2.5 py-1.5 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 text-xs font-bold inline-flex items-center gap-1.5 transition"
+                                title={t.approvalPreviewNotaBtn}
+                              >
+                                <ImageIcon className="w-3.5 h-3.5 text-teal-700" />
+                                <span>{t.approvalPreviewNotaBtn}</span>
+                              </button>
+                            )}
+                            {user.role !== 'VIEWER' && (
+                              <button
+                                type="button"
+                                onClick={() => handleSendApprovalReminder(txItem)}
+                                disabled={remindingTxId === txItem.txId}
+                                className="px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 disabled:opacity-60 text-[#00204A] border border-blue-200 text-xs font-semibold inline-flex items-center gap-1.5 transition"
+                                title={txItem.status === 'PENDING_SM' ? t.approvalRemindSmBtn : t.approvalRemindPmBtn}
+                              >
+                                <Bell className={`w-3.5 h-3.5 text-blue-700 ${remindingTxId === txItem.txId ? 'animate-bounce' : ''}`} />
+                                <span>
+                                  {remindingTxId === txItem.txId
+                                    ? t.approvalRemindSendingBtn
+                                    : txItem.status === 'PENDING_SM'
+                                      ? t.approvalRemindSmBtn
+                                      : t.approvalRemindPmBtn}
+                                </span>
+                              </button>
+                            )}
                             {user.role !== 'VIEWER' && (
                               <button
                                 type="button"
@@ -5691,7 +5901,7 @@ export default function App() {
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
                     <div className="space-y-1">
                       <label className="text-[11px] font-semibold text-slate-600 block">
-                        Filter Proyek:
+                        {t.selectProjectLabel}
                       </label>
                       <select
                         value={printProjectFilter}
@@ -5714,7 +5924,7 @@ export default function App() {
 
                     <div className="space-y-1">
                       <label className="text-[11px] font-semibold text-slate-600 block">
-                        Dari Tanggal:
+                        {t.startDateLabel}
                       </label>
                       <input
                         type="date"
@@ -5727,7 +5937,7 @@ export default function App() {
                     <div className="space-y-1">
                       <div className="flex items-center justify-between">
                         <label className="text-[11px] font-semibold text-slate-600 block">
-                          Sampai Tanggal:
+                          {t.endDateLabel}
                         </label>
                         {isPrintFiltered && (
                           <button
@@ -5740,7 +5950,7 @@ export default function App() {
                             className="text-[11px] font-semibold text-rose-600 hover:text-rose-700 transition flex items-center gap-1"
                           >
                             <X className="w-3 h-3" />
-                            <span>Reset Filter</span>
+                            <span>{t.resetFilterBtn}</span>
                           </button>
                         )}
                       </div>
@@ -5825,8 +6035,8 @@ export default function App() {
                   {printableTxs.length === 0 ? (
                     <div className="p-8 text-center space-y-2">
                       <Printer className="w-8 h-8 text-slate-300 mx-auto" />
-                      <h4 className="font-semibold text-slate-700 text-sm">Tidak Ada Voucher pada Kategori Ini</h4>
-                      <p className="text-xs text-slate-400">Silakan ubah filter atau input transaksi baru melalui menu Form Input.</p>
+                      <h4 className="font-semibold text-slate-700 text-sm">{t.noPrintVouchersTitle}</h4>
+                      <p className="text-xs text-slate-400">{t.noPrintVouchersSub}</p>
                     </div>
                   ) : (
                     <div className="divide-y divide-slate-100">
@@ -5948,7 +6158,7 @@ export default function App() {
                   {isFiltered && (
                     <div className="flex items-center gap-2">
                       <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-teal-100 text-teal-800 border border-teal-200">
-                        {filteredReportTxs.length} Transaksi Terfilter
+                        {filteredReportTxs.length} {t.filteredTxBadge}
                       </span>
                     </div>
                   )}
@@ -5959,7 +6169,7 @@ export default function App() {
                   <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
                     <span className="text-xs font-bold text-[#00204A] flex items-center gap-1.5">
                       <Calendar className="w-4 h-4 text-teal-600" />
-                      <span>Filter Laporan & Periode Analisis</span>
+                      <span>{t.filterReportTitle}</span>
                     </span>
                     {isFiltered && (
                       <button
@@ -5972,7 +6182,7 @@ export default function App() {
                         className="text-[11px] font-semibold text-rose-600 hover:text-rose-700 transition flex items-center gap-1"
                       >
                         <X className="w-3 h-3" />
-                        <span>Reset Filter</span>
+                        <span>{t.resetFilterBtn}</span>
                       </button>
                     )}
                   </div>
@@ -5981,19 +6191,19 @@ export default function App() {
                     {/* Project Filter */}
                     <div className="md:col-span-4 space-y-1">
                       <label className="text-[11px] font-semibold text-slate-600 block">
-                        Pilih Proyek:
+                        {t.selectProjectLabel}
                       </label>
                       <select
                         value={reportProjectFilter}
                         onChange={e => setReportProjectFilter(e.target.value)}
                         className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold text-[#00204A] outline-none focus:border-[#0F9E8E] focus:bg-white transition"
                       >
-                        <option value="ALL">Semua Proyek ({mainTx.length} Transaksi)</option>
+                        <option value="ALL">{t.allProjectsFilter} ({mainTx.length})</option>
                         {activeProjectCodesList.map(code => {
                           const count = mainTx.filter(t => (t.projectCode || '').trim().toUpperCase() === code).length;
                           return (
                             <option key={code} value={code}>
-                              Proyek {code} ({count} Transaksi)
+                              {code} ({count})
                             </option>
                           );
                         })}
@@ -6003,7 +6213,7 @@ export default function App() {
                     {/* Start Date */}
                     <div className="md:col-span-4 space-y-1">
                       <label className="text-[11px] font-semibold text-slate-600 block">
-                        Dari Tanggal:
+                        {t.startDateLabel}
                       </label>
                       <div className="relative">
                         <input
@@ -6018,7 +6228,7 @@ export default function App() {
                     {/* End Date */}
                     <div className="md:col-span-4 space-y-1">
                       <label className="text-[11px] font-semibold text-slate-600 block">
-                        Sampai Tanggal:
+                        {t.endDateLabel}
                       </label>
                       <div className="relative">
                         <input
@@ -6033,13 +6243,13 @@ export default function App() {
 
                   {/* Quick Preset Buttons */}
                   <div className="flex items-center gap-1.5 flex-wrap pt-1">
-                    <span className="text-[10px] text-slate-400 font-medium mr-1">Preset Cepat:</span>
+                    <span className="text-[10px] text-slate-400 font-medium mr-1">{t.quickPresetLabel}</span>
                     {[
-                      { id: 'all', label: 'Semua Waktu' },
-                      { id: 'today', label: 'Hari Ini' },
-                      { id: 'this_month', label: 'Bulan Ini' },
-                      { id: 'last_month', label: 'Bulan Lalu' },
-                      { id: 'last_30_days', label: '30 Hari Terakhir' }
+                      { id: 'all', label: t.presetAllTime },
+                      { id: 'today', label: t.presetToday },
+                      { id: 'this_month', label: t.presetThisMonth },
+                      { id: 'last_month', label: t.presetLastMonth },
+                      { id: 'last_30_days', label: t.presetLast30Days }
                     ].map(p => {
                       const isActive = reportDatePreset === p.id && (p.id !== 'all' || (!reportStartDate && !reportEndDate));
                       return (
@@ -6063,19 +6273,19 @@ export default function App() {
                 {/* Summary Metrics */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="bg-white border border-slate-200 p-4 rounded-xl shadow-2xs">
-                    <span className="text-xs text-slate-500 block">Total Pengeluaran Kas</span>
+                    <span className="text-xs text-slate-500 block">{t.totalExpenses}</span>
                     <span className="text-xl font-bold font-mono text-[#00204A] mt-1 block">
                       {formatRupiah(reportExpense)}
                     </span>
                   </div>
                   <div className="bg-white border border-slate-200 p-4 rounded-xl shadow-2xs">
-                    <span className="text-xs text-slate-500 block">Total Pemasukan / Dropping</span>
+                    <span className="text-xs text-slate-500 block">{t.totalInflows}</span>
                     <span className="text-xl font-bold font-mono text-emerald-600 mt-1 block">
                       {formatRupiah(reportIncome)}
                     </span>
                   </div>
                   <div className="bg-white border border-slate-200 p-4 rounded-xl shadow-2xs">
-                    <span className="text-xs text-slate-500 block">Sisa Saldo Kas Terfilter</span>
+                    <span className="text-xs text-slate-500 block">{t.remainingCashLabel}</span>
                     <span className="text-xl font-bold font-mono text-teal-700 mt-1 block">
                       {formatRupiah(reportBalance)}
                     </span>
@@ -6086,7 +6296,7 @@ export default function App() {
                 <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-4">
                   <div className="flex items-center justify-between">
                     <h4 className="font-semibold text-xs text-[#00204A] uppercase tracking-wider">
-                      Rincian Berdasarkan 9 Kategori Biaya
+                      {t.categoryBreakdownTitle}
                     </h4>
                     <span className="text-[11px] text-slate-500">
                       Total: <strong>{formatRupiah(reportExpense)}</strong>
@@ -6207,7 +6417,7 @@ export default function App() {
               {(isSuperAdmin || canAccessUserManagement) && (
                 <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-[#00204A] uppercase tracking-wider">Administrasi & Konfigurasi</span>
+                    <span className="text-xs font-bold text-[#00204A] uppercase tracking-wider">{t.adminConfigTitle}</span>
                     {isSuperAdmin && (
                       <div className="flex items-center gap-2">
                         <span className="text-[11px] font-semibold text-slate-600">QR Voucher:</span>
@@ -6247,8 +6457,8 @@ export default function App() {
                             <Users className="w-4 h-4" />
                           </div>
                           <div>
-                            <span className="font-bold text-xs text-[#00204A] block">Kelola Pengguna</span>
-                            <span className="text-[10px] text-slate-500">Akun, role & kata sandi</span>
+                            <span className="font-bold text-xs text-[#00204A] block">{t.navManageUsers}</span>
+                            <span className="text-[10px] text-slate-500">{t.settingsManageUsersSub}</span>
                           </div>
                         </div>
                         <ChevronRight className="w-4 h-4 text-slate-400" />
@@ -6266,8 +6476,8 @@ export default function App() {
                             <Table className="w-4 h-4" />
                           </div>
                           <div>
-                            <span className="font-bold text-xs text-[#00204A] block">Setup Header Sheet</span>
-                            <span className="text-[10px] text-slate-500">Standarisasi kolom db & Users</span>
+                            <span className="font-bold text-xs text-[#00204A] block">{t.navSetupHeader}</span>
+                            <span className="text-[10px] text-slate-500">{t.settingsSetupHeaderSub}</span>
                           </div>
                         </div>
                         <ChevronRight className="w-4 h-4 text-slate-400" />
@@ -6280,7 +6490,7 @@ export default function App() {
               <div className="bg-white rounded-xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 text-xs">
                   <div>
-                    <label className="font-semibold text-slate-700 block mb-1">Daftar Kode Proyek Aktif</label>
+                    <label className="font-semibold text-slate-700 block mb-1">{t.activeProjectsCount}</label>
                     <input
                       type="text"
                       defaultValue="26IN04, 22IN06"
@@ -6288,7 +6498,7 @@ export default function App() {
                     />
                   </div>
                   <div>
-                    <label className="font-semibold text-slate-700 block mb-1">Nomor Dokumen Formulir A5</label>
+                    <label className="font-semibold text-slate-700 block mb-1">Form A5</label>
                     <input
                       type="text"
                       defaultValue="Form No. FI-FIN-0213-04-RO"
@@ -6296,7 +6506,7 @@ export default function App() {
                     />
                   </div>
                   <div>
-                    <label className="font-semibold text-slate-700 block mb-1">Tarif Default PPN (%)</label>
+                    <label className="font-semibold text-slate-700 block mb-1">VAT / PPN (%)</label>
                     <input
                       type="number"
                       defaultValue="11"
@@ -6304,18 +6514,15 @@ export default function App() {
                     />
                   </div>
                   <div>
-                    <label className="font-semibold text-slate-700 block mb-1">Tarif Default PPh 23 (%)</label>
+                    <label className="font-semibold text-slate-700 block mb-1">PPh 23 (%)</label>
                     <input
                       type="number"
                       defaultValue="2"
                       className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-slate-800 font-mono"
                     />
                   </div>
-                  {/* v3.12.6: PPh 21 default rate — Pak Djolly asked for 2.5% default,
-                      editable. PPh 21 is typically applied to service fees paid to
-                      individuals (not companies). */}
                   <div>
-                    <label className="font-semibold text-slate-700 block mb-1">Tarif Default PPh 21 (%)</label>
+                    <label className="font-semibold text-slate-700 block mb-1">PPh 21 (%)</label>
                     <input
                       type="number"
                       defaultValue="2.5"
@@ -6323,12 +6530,8 @@ export default function App() {
                       className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-slate-800 font-mono"
                     />
                   </div>
-                  {/* v3.12.8: PPh 4(2) default rate — final withholding tax (pajak
-                      final) typically applied to construction services, dividends,
-                      and certain rental income. Default 10% matches the most
-                      common rate in this project (PER-10/PJ/2006 et al.). */}
                   <div>
-                    <label className="font-semibold text-slate-700 block mb-1">Tarif Default PPh 4(2) (%)</label>
+                    <label className="font-semibold text-slate-700 block mb-1">PPh 4(2) (%)</label>
                     <input
                       type="number"
                       defaultValue="10"
@@ -6336,15 +6539,8 @@ export default function App() {
                       className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-slate-800 font-mono"
                     />
                   </div>
-                  {/* v3.12.7: Tanpa NPWP multiplier — Indonesian tax law (KMK No.
-                      164/KMK.03/2002 et al.) imposes a 100% higher WHT rate when
-                      the payee cannot present an NPWP. The default multiplier
-                      is 2 (i.e. PPh 23 becomes 4%, PPh 21 becomes 5%, PPh 4(2)
-                      becomes 20%); the field is editable so we can adjust if a
-                      future regulation changes the ratio. PPN (VAT) is NOT
-                      affected by this flag since it is a consumption tax. */}
                   <div>
-                    <label className="font-semibold text-slate-700 block mb-1">Pengali Tanpa NPWP (×)</label>
+                    <label className="font-semibold text-slate-700 block mb-1">No NPWP (×)</label>
                     <input
                       type="number"
                       defaultValue="2"
@@ -6362,15 +6558,15 @@ export default function App() {
                     className="px-3.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold text-xs rounded-lg border border-rose-200 flex items-center gap-1.5 transition"
                   >
                     <LogOut className="w-3.5 h-3.5" />
-                    <span>Keluar dari Akun</span>
+                    <span>{t.logout}</span>
                   </button>
 
                   <button
                     type="button"
-                    onClick={() => showToast('Pengaturan sistem berhasil disimpan', 'ok')}
+                    onClick={() => showToast('OK', 'ok')}
                     className="px-4 py-2 bg-[#00204A] hover:bg-[#002B7F] text-white font-semibold text-xs rounded-lg transition"
                   >
-                    Simpan Perubahan
+                    {t.saveChangesBtn}
                   </button>
                 </div>
               </div>
@@ -6498,11 +6694,8 @@ export default function App() {
                     </div>
                     <div>
                       <h4 className="font-bold text-xs text-[#00204A]">
-                        Master Proyek (Google Sheets Tab 'Projects')
+                        {t.settingsMasterProjectsTitle}
                       </h4>
-                      <p className="text-[11px] text-slate-500">
-                        Sinkronisasi daftar proyek riil langsung dari tab <span className="font-mono font-bold">Projects</span> di Google Sheet Anda.
-                      </p>
                     </div>
                   </div>
 
@@ -6515,7 +6708,7 @@ export default function App() {
                         className="px-3.5 py-1.5 rounded-lg bg-teal-50 hover:bg-teal-100 text-[#0F9E8E] border border-teal-200 text-xs font-semibold flex items-center gap-1.5 transition"
                       >
                         <RefreshCw className={`w-3.5 h-3.5 ${isSyncingProjects ? 'animate-spin' : ''}`} />
-                        <span>{isSyncingProjects ? 'Menyinkronkan...' : 'Tarik Data Proyek'}</span>
+                        <span>{isSyncingProjects ? t.syncingBtn : t.pullProjectDataBtn}</span>
                       </button>
                       <button
                         type="button"
@@ -6523,7 +6716,7 @@ export default function App() {
                         className="px-3.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1.5 transition"
                       >
                         <Database className="w-3.5 h-3.5 text-slate-500" />
-                        <span>Buat Tab di Sheet</span>
+                        <span>{t.createSheetTabBtn}</span>
                       </button>
                     </div>
                   )}
@@ -6560,7 +6753,7 @@ export default function App() {
                     <div>
                       <div className="flex items-center gap-2">
                         <h4 className="font-bold text-xs text-[#00204A]">
-                          Folder Drive Lampiran
+                          {t.settingsDriveFolderTitle}
                         </h4>
                         <span className="px-2 py-0.5 rounded text-[9px] font-bold bg-teal-100 text-teal-800">
                           Auto-Routing
@@ -6580,7 +6773,7 @@ export default function App() {
                       className="px-3 py-1.5 rounded-lg bg-teal-50 hover:bg-teal-100 text-[#0F9E8E] border border-teal-200 text-xs font-semibold flex items-center gap-1.5 transition"
                     >
                       <RefreshCw className={`w-3.5 h-3.5 ${isLoadingDriveFolder ? 'animate-spin' : ''}`} />
-                      <span>{isLoadingDriveFolder ? 'Memuat...' : 'Lihat Isi'}</span>
+                      <span>{isLoadingDriveFolder ? t.settingsLoading : t.settingsViewContentsBtn}</span>
                     </button>
                     <a
                       href={`https://drive.google.com/drive/folders/${attachmentRootFolderId}`}
@@ -6589,7 +6782,7 @@ export default function App() {
                       className="px-3 py-1.5 rounded-lg bg-[#00204A] hover:bg-[#002B7F] text-white text-xs font-bold flex items-center gap-1.5 transition shadow-xs"
                     >
                       <ExternalLink className="w-3.5 h-3.5 text-teal-300" />
-                      <span>Buka Drive</span>
+                      <span>{t.settingsOpenDriveBtn}</span>
                     </a>
                   </div>
                 </div>
@@ -6598,7 +6791,7 @@ export default function App() {
                 {isLoadingDriveFolder && (
                   <div className="p-4 text-center bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-center gap-2">
                     <RefreshCw className="w-4 h-4 text-[#0F9E8E] animate-spin" />
-                    <span className="text-xs text-slate-600">Memuat isi folder...</span>
+                    <span className="text-xs text-slate-600">{t.settingsLoading}</span>
                   </div>
                 )}
 
@@ -6610,7 +6803,7 @@ export default function App() {
                       onClick={handleLoadDriveFolder}
                       className="text-xs font-bold underline"
                     >
-                      Coba Lagi
+                      {t.feishuRefreshBtn}
                     </button>
                   </div>
                 )}
@@ -6618,12 +6811,12 @@ export default function App() {
                 {driveFolderItems && !isLoadingDriveFolder && (
                   <div className="space-y-2 pt-2 border-t border-slate-100">
                     <div className="flex items-center justify-between text-xs text-slate-500">
-                      <span className="font-medium">Isi Folder ({driveFolderItems.length} item):</span>
+                      <span className="font-medium">({driveFolderItems.length} item):</span>
                     </div>
 
                     {driveFolderItems.length === 0 ? (
                       <div className="p-4 text-center bg-slate-50 rounded-xl text-xs text-slate-500">
-                        Folder kosong.
+                        -
                       </div>
                     ) : (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-60 overflow-y-auto pr-1">
@@ -6643,7 +6836,7 @@ export default function App() {
                                   {item.name}
                                 </span>
                                 <span className="text-[10px] text-slate-400">
-                                  {item.isFolder ? 'Folder Proyek' : item.size || 'File'}
+                                  {item.isFolder ? 'Folder' : item.size || 'File'}
                                 </span>
                               </div>
                             </div>
@@ -6653,7 +6846,7 @@ export default function App() {
                               rel="noopener noreferrer"
                               className="px-2 py-1 rounded bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-[10px] font-semibold flex items-center gap-1 flex-shrink-0"
                             >
-                              <span>Buka</span>
+                              <span>{t.openBtn}</span>
                               <ExternalLink className="w-2.5 h-2.5" />
                             </a>
                           </div>
@@ -6671,9 +6864,9 @@ export default function App() {
                     <Trash2 className="w-4 h-4" />
                   </div>
                   <div>
-                    <h4 className="font-bold text-xs text-[#00204A]">Reset Cache Lokal</h4>
+                    <h4 className="font-bold text-xs text-[#00204A]">{t.resetLocalCacheTitle}</h4>
                     <p className="text-[11px] text-slate-600">
-                      Kosongkan cache lokal dan tarik ulang dari Google Sheets.
+                      {t.resetLocalCacheSub}
                     </p>
                   </div>
                 </div>
@@ -6684,7 +6877,7 @@ export default function App() {
                     className="px-3.5 py-2 rounded-xl bg-slate-700 hover:bg-slate-800 text-white text-xs font-semibold flex items-center gap-1.5 transition shadow-xs flex-shrink-0"
                   >
                     <RefreshCw className="w-3.5 h-3.5 text-teal-400" />
-                    <span>Muat Ulang</span>
+                    <span>{t.reloadBtn}</span>
                   </button>
                   <button
                     type="button"
@@ -6692,7 +6885,7 @@ export default function App() {
                     className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold flex items-center gap-1.5 transition shadow-xs flex-shrink-0"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
-                    <span>Bersihkan Cache</span>
+                    <span>{t.clearCacheBtn}</span>
                   </button>
                 </div>
               </div>
@@ -6712,7 +6905,11 @@ export default function App() {
                       <span>{t.navSheetInspect}</span>
                     </div>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      Sinkronisasi dua arah dengan tab <strong>db</strong> di Google Sheets.
+                      {language === 'zh'
+                        ? <>与 Google 表格中的 <strong>db</strong> 工作表进行双向同步。</>
+                        : language === 'en'
+                          ? <>Two-way synchronization with the <strong>db</strong> tab in Google Sheets.</>
+                          : <>Sinkronisasi dua arah dengan tab <strong>db</strong> di Google Sheets.</>}
                     </p>
                   </div>
 
@@ -6724,7 +6921,7 @@ export default function App() {
                         className="px-3.5 py-2 bg-[#00204A] text-white font-semibold text-xs rounded-lg flex items-center gap-1.5"
                       >
                         <FolderOpen className="w-3.5 h-3.5 text-teal-400" />
-                        <span>Login Google</span>
+                        <span>{language === 'zh' ? '登录 Google' : language === 'en' ? 'Google Login' : 'Login Google'}</span>
                       </button>
                     ) : (
                       <>
@@ -6734,7 +6931,15 @@ export default function App() {
                           className="px-3.5 py-2 bg-[#0F9E8E] hover:bg-[#0C8678] text-white font-bold text-xs rounded-lg flex items-center gap-1.5 transition shadow-2xs"
                         >
                           <RefreshCw className={`w-3.5 h-3.5 ${inspecting ? 'animate-spin' : ''}`} />
-                          <span>{inspecting ? 'Menarik...' : 'Tarik dari Sheet'}</span>
+                          <span>
+                            {inspecting
+                              ? t.syncingBtn
+                              : language === 'zh'
+                                ? '从表格拉取'
+                                : language === 'en'
+                                  ? 'Pull from Sheet'
+                                  : 'Tarik dari Sheet'}
+                          </span>
                         </button>
                         <button
                           onClick={handleWriteBackApprovalsToSheet}
@@ -6742,7 +6947,11 @@ export default function App() {
                           className="px-3 py-2 bg-[#00204A] hover:bg-[#002B7F] text-white font-semibold text-xs rounded-lg flex items-center gap-1.5 transition"
                         >
                           <ShieldCheck className={`w-3.5 h-3.5 text-teal-300 ${isWritingBack ? 'animate-spin' : ''}`} />
-                          <span>{isWritingBack ? 'Menulis...' : 'Tulis ke Sheet'}</span>
+                          <span>
+                            {isWritingBack
+                              ? (language === 'zh' ? '写入中...' : language === 'en' ? 'Writing...' : 'Menulis...')
+                              : (language === 'zh' ? '写入表格' : language === 'en' ? 'Write to Sheet' : 'Tulis ke Sheet')}
+                          </span>
                         </button>
                         <button
                           onClick={handleInspectSheet}
@@ -6750,7 +6959,7 @@ export default function App() {
                           className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-lg flex items-center gap-1.5 transition border border-slate-200"
                         >
                           <Search className="w-3.5 h-3.5 text-slate-500" />
-                          <span>Tinjau Baris</span>
+                          <span>{language === 'zh' ? '检查行数据' : language === 'en' ? 'Inspect Rows' : 'Tinjau Baris'}</span>
                         </button>
                       </>
                     )}
@@ -6758,10 +6967,10 @@ export default function App() {
                       onClick={handleFixVoucherNumbering}
                       disabled={isFixingVouchers}
                       className="px-3 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 font-semibold text-xs rounded-lg flex items-center gap-1.5 transition"
-                      title="Urutkan ulang nomor voucher kosong/placeholder dan sinkronkan ke Sheet"
+                      title={t.approvalFixVoucherBtn}
                     >
                       <Hash className={`w-3.5 h-3.5 text-amber-600 ${isFixingVouchers ? 'animate-spin' : ''}`} />
-                      <span>{isFixingVouchers ? 'Memperbaiki...' : 'Perbaiki No. Voucher'}</span>
+                      <span>{isFixingVouchers ? t.approvalFixingVoucherBtn : t.approvalFixVoucherBtn}</span>
                     </button>
                   </div>
                 </div>
@@ -6787,23 +6996,23 @@ export default function App() {
                 <div className="space-y-4">
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     <div className="bg-white border border-slate-200 p-3 rounded-lg">
-                      <span className="text-[11px] text-slate-500 block">Total Baris db</span>
+                      <span className="text-[11px] text-slate-500 block">{language === 'zh' ? 'db 总行数' : language === 'en' ? 'Total db Rows' : 'Total Baris db'}</span>
                       <span className="text-xl font-bold font-mono text-[#00204A]">{sheetReport.totalRows}</span>
                     </div>
                     <div className="bg-white border border-slate-200 p-3 rounded-lg">
-                      <span className="text-[11px] text-slate-500 block">Total Pemasukan (IN)</span>
+                      <span className="text-[11px] text-slate-500 block">{language === 'zh' ? '总收入 (IN)' : language === 'en' ? 'Total Inflow (IN)' : 'Total Pemasukan (IN)'}</span>
                       <span className="text-sm sm:text-base font-bold font-mono text-emerald-600 block mt-1">
                         {formatRupiah(sheetReport.diagnostics.totalAmountReceived)}
                       </span>
                     </div>
                     <div className="bg-white border border-slate-200 p-3 rounded-lg">
-                      <span className="text-[11px] text-slate-500 block">Total Pengeluaran (OUT)</span>
+                      <span className="text-[11px] text-slate-500 block">{language === 'zh' ? '总支出 (OUT)' : language === 'en' ? 'Total Outflow (OUT)' : 'Total Pengeluaran (OUT)'}</span>
                       <span className="text-sm sm:text-base font-bold font-mono text-rose-600 block mt-1">
                         {formatRupiah(sheetReport.diagnostics.totalAmountPaid)}
                       </span>
                     </div>
                     <div className="bg-white border border-slate-200 p-3 rounded-lg">
-                      <span className="text-[11px] text-slate-500 block">Estimasi Saldo Kas</span>
+                      <span className="text-[11px] text-slate-500 block">{language === 'zh' ? '预计现金余额' : language === 'en' ? 'Est. Cash Balance' : 'Estimasi Saldo Kas'}</span>
                       <span className="text-sm sm:text-base font-bold font-mono text-teal-700 block mt-1">
                         {formatRupiah(sheetReport.diagnostics.totalAmountReceived - sheetReport.diagnostics.totalAmountPaid)}
                       </span>
@@ -6815,7 +7024,11 @@ export default function App() {
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       <div className="flex items-center gap-2 flex-wrap">
                         <h4 className="font-bold text-xs text-[#00204A]">
-                          Pratinjau Spreadsheet ({sheetReport.sampleTransactions.length} Baris)
+                          {language === 'zh'
+                            ? `电子表格预览 (${sheetReport.sampleTransactions.length} 行)`
+                            : language === 'en'
+                              ? `Spreadsheet Preview (${sheetReport.sampleTransactions.length} Rows)`
+                              : `Pratinjau Spreadsheet (${sheetReport.sampleTransactions.length} Baris)`}
                         </h4>
                         {Object.entries(sheetReport.diagnostics.projectCounts).map(([pCode, count]) => (
                           <span key={pCode} className="px-2 py-0.5 bg-slate-100 rounded text-slate-700 font-mono font-semibold text-[10px] border border-slate-200">
@@ -6828,7 +7041,7 @@ export default function App() {
                         className="px-3.5 py-1.5 bg-[#0F9E8E] hover:bg-[#0C8678] text-white font-bold text-xs rounded-lg shadow-2xs transition flex items-center gap-1.5 self-start sm:self-auto"
                       >
                         <RefreshCw className="w-3.5 h-3.5" />
-                        <span>Impor ke Webapp</span>
+                        <span>{language === 'zh' ? '导入至网页应用' : language === 'en' ? 'Import to Webapp' : 'Impor ke Webapp'}</span>
                       </button>
                     </div>
 
@@ -6955,15 +7168,15 @@ export default function App() {
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
                     <h3 className="font-bold text-sm sm:text-base text-[#00204A]">
-                      Pratinjau Dokumen Transaksi
+                      {t.detailModalTitle}
                     </h3>
                     <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-teal-50 text-teal-800 border border-teal-200">
-                      2-in-1: Voucher &amp; Lampiran
+                      {t.detailTabSplit}
                     </span>
                   </div>
                   <div className="flex items-center gap-2 mt-0.5 flex-wrap">
                     <span className="text-[11px] font-mono text-slate-500 font-semibold">{selectedTx.voucherNo || selectedTx.txId}</span>
-                    <span className="text-[10px] text-slate-400">· Proyek {selectedTx.projectCode}</span>
+                    <span className="text-[10px] text-slate-400">· {selectedTx.projectCode}</span>
                     <span className="text-[10px] text-slate-400">· {selectedTx.vendor}</span>
                   </div>
                 </div>
@@ -6971,7 +7184,7 @@ export default function App() {
               <button
                 onClick={() => setSelectedTx(null)}
                 className="text-slate-400 hover:text-slate-600 font-bold text-lg p-1.5 rounded-lg hover:bg-slate-100 transition flex-shrink-0"
-                aria-label="Tutup modal"
+                aria-label={t.closeBtn}
               >
                 <X className="w-5 h-5" />
               </button>
@@ -6989,7 +7202,7 @@ export default function App() {
                 }`}
               >
                 <LayoutGrid className="w-3.5 h-3.5 text-teal-300" />
-                <span>2-in-1 (Voucher & Nota)</span>
+                <span>{t.detailTabSplit}</span>
               </button>
               <button
                 type="button"
@@ -7001,7 +7214,7 @@ export default function App() {
                 }`}
               >
                 <Printer className="w-3.5 h-3.5 text-teal-300" />
-                <span>Voucher A5</span>
+                <span>{t.detailTabVoucher}</span>
               </button>
               <button
                 type="button"
@@ -7013,7 +7226,7 @@ export default function App() {
                 }`}
               >
                 <Paperclip className="w-3.5 h-3.5" />
-                <span>Lampiran Nota</span>
+                <span>{t.detailTabNota}</span>
                 {selectedTx.attachmentUrls && (
                   <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
                 )}
@@ -7028,7 +7241,7 @@ export default function App() {
                 }`}
               >
                 <FileText className="w-3.5 h-3.5" />
-                <span>Metadata</span>
+                <span>{t.detailTabMeta}</span>
               </button>
             </div>
 
@@ -7063,45 +7276,45 @@ export default function App() {
               <div className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-slate-50 p-4 rounded-xl border border-slate-200">
                   <div>
-                    <span className="text-slate-400 block text-[10px]">Nomor Voucher</span>
+                    <span className="text-slate-400 block text-[10px]">{t.colVoucher}</span>
                     <span className="font-bold text-slate-800 font-mono text-xs">{selectedTx.voucherNo}</span>
                   </div>
                   <div>
-                    <span className="text-slate-400 block text-[10px]">Status Persetujuan</span>
+                    <span className="text-slate-400 block text-[10px]">{t.colStatus}</span>
                     <span className="font-bold text-[#0F9E8E] text-xs">{selectedTx.status}</span>
                   </div>
                   <div>
-                    <span className="text-slate-400 block text-[10px]">Tanggal Transaksi</span>
+                    <span className="text-slate-400 block text-[10px]">{t.txDate}</span>
                     <span className="font-medium text-slate-800">{selectedTx.txDate}</span>
                   </div>
                   <div>
-                    <span className="text-slate-400 block text-[10px]">Kode Proyek</span>
+                    <span className="text-slate-400 block text-[10px]">{t.projectCode}</span>
                     <span className="font-medium text-slate-800">{selectedTx.projectCode}</span>
                   </div>
                   <div>
-                    <span className="text-slate-400 block text-[10px]">Vendor / Toko</span>
+                    <span className="text-slate-400 block text-[10px]">{t.vendorName}</span>
                     <span className="font-medium text-slate-800">{selectedTx.vendor}</span>
                   </div>
                   <div>
-                    <span className="text-slate-400 block text-[10px]">Nominal (DPP)</span>
+                    <span className="text-slate-400 block text-[10px]">{t.colAmount}</span>
                     <span className="font-bold text-slate-800 font-mono">
                       {formatRupiah(selectedTx.flow === 'IN' ? (selectedTx.receivedIdr || selectedTx.paidIdr) : (selectedTx.paidIdr || selectedTx.receivedIdr))}
                     </span>
                   </div>
                   <div className="col-span-1 sm:col-span-2">
-                    <span className="text-slate-400 block text-[10px]">Uraian Pengeluaran</span>
+                    <span className="text-slate-400 block text-[10px]">{t.description}</span>
                     <span className="font-medium text-slate-800">{selectedTx.description}</span>
                   </div>
                   <div className="col-span-1 sm:col-span-2">
-                    <span className="text-slate-400 block text-[10px]">Kode Akun COA</span>
+                    <span className="text-slate-400 block text-[10px]">COA</span>
                     <span className="font-mono text-slate-600 text-[10px]">{selectedTx.costCode}</span>
                   </div>
                   <div>
-                    <span className="text-slate-400 block text-[10px]">Persetujuan Site Manager</span>
+                    <span className="text-slate-400 block text-[10px]">{t.stage1Sm}</span>
                     <span className="font-medium text-slate-700">{selectedTx.approvalSm || '-'}</span>
                   </div>
                   <div>
-                    <span className="text-slate-400 block text-[10px]">Persetujuan Project Manager</span>
+                    <span className="text-slate-400 block text-[10px]">{t.stage2Pm}</span>
                     <span className="font-medium text-slate-700">{selectedTx.approvalPm || '-'}</span>
                   </div>
                 </div>
@@ -7278,10 +7491,10 @@ export default function App() {
               </div>
               <div className="space-y-0.5">
                 <h3 className="font-bold text-base sm:text-lg text-[#00204A]">
-                  Konfirmasi Pengajuan (SUBMIT EXPENSE)
+                  {t.submitConfirmTitle} (SUBMIT EXPENSE)
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Mohon periksa kembali detail pengeluaran sebelum data disubmit.
+                  {t.formSub}
                 </p>
               </div>
             </div>
@@ -7290,17 +7503,14 @@ export default function App() {
             <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 space-y-1">
               <div className="flex items-center gap-1.5 font-bold text-amber-800">
                 <AlertCircle className="w-4 h-4 text-amber-600 flex-shrink-0" />
-                <span>Peringatan: Data akan langsung disubmit ke Spreadsheet!</span>
+                <span>{t.submitConfirmTitle}</span>
               </div>
-              <p className="text-[11px] text-amber-800/90 leading-relaxed pl-5">
-                Setelah mengklik <strong>"Ya, Submit Expense"</strong>, transaksi akan otomatis tersubmit ke Google Spreadsheet, saldo dan kas akan terupdate secara langsung di seluruh sistem, dan formulir cetak voucher A5 akan segera terbuka.
-              </p>
             </div>
 
             {/* Expense Summary Table */}
             <div className="bg-slate-50 rounded-xl border border-slate-200 p-3.5 space-y-2 text-xs">
               <div className="flex justify-between items-center py-1 border-b border-slate-200">
-                <span className="text-slate-500">Kode Proyek:</span>
+                <span className="text-slate-500">{t.projectCode}:</span>
                 <span className="font-bold font-mono text-[#00204A] bg-white px-2 py-0.5 rounded border border-slate-200">{formProject}</span>
               </div>
               {(() => {
@@ -7333,7 +7543,7 @@ export default function App() {
                 return (
                   <>
                     <div className="flex justify-between items-center py-1 border-b border-slate-200">
-                      <span className="text-slate-500">{hasActiveTaxOrFee ? 'Nominal Dasar (DPP):' : 'Nominal:'}</span>
+                      <span className="text-slate-500">{t.colAmount}:</span>
                       <span className="font-bold font-mono text-base text-[#0F9E8E]">
                         {formatRupiah(dpp)}
                       </span>
@@ -7348,7 +7558,7 @@ export default function App() {
                         )}
                         {whtArticle && (
                           <div className="flex justify-between items-center text-rose-700">
-                            <span>- WHT ({whtArticle}) {effWhtPct}%{formTanpaNpwp ? ' (Tanpa NPWP)' : ''}:</span>
+                            <span>- WHT ({whtArticle}) {effWhtPct}%{formTanpaNpwp ? ' (No NPWP)' : ''}:</span>
                             <span className="font-mono font-bold">- {formatRupiah(whtAmt)}</span>
                           </div>
                         )}
@@ -7359,7 +7569,7 @@ export default function App() {
                           </div>
                         )}
                         <div className="flex justify-between items-center pt-1 border-t border-slate-200 font-bold text-[#00204A]">
-                          <span>Net Kas Keluar (Amount di Voucher):</span>
+                          <span>Net Voucher:</span>
                           <span className="font-mono text-sm text-[#0F9E8E]">{formatRupiah(netVoucher)}</span>
                         </div>
                       </div>
@@ -7368,25 +7578,25 @@ export default function App() {
                 );
               })()}
               <div className="flex justify-between items-center py-1 border-b border-slate-200">
-                <span className="text-slate-500">Tanggal Transaksi:</span>
+                <span className="text-slate-500">{t.txDate}:</span>
                 <span className="font-semibold text-slate-800">{formDate}</span>
               </div>
               <div className="flex justify-between items-center py-1 border-b border-slate-200">
-                <span className="text-slate-500">Vendor / Toko:</span>
+                <span className="text-slate-500">{t.vendorName}:</span>
                 <span className="font-medium text-slate-800">{formVendor || '-'}</span>
               </div>
               <div className="flex justify-between items-start py-1 border-b border-slate-200 gap-2">
-                <span className="text-slate-500 flex-shrink-0">Keterangan:</span>
+                <span className="text-slate-500 flex-shrink-0">{t.description}:</span>
                 <span className="font-medium text-slate-800 text-right text-xs truncate max-w-[240px]">{formDesc}</span>
               </div>
               <div className="flex justify-between items-center py-1 border-b border-slate-200">
-                <span className="text-slate-500">Departemen / PIC:</span>
+                <span className="text-slate-500">{t.dept} / {t.pic}:</span>
                 <span className="font-medium text-slate-800">{user.department || formDept} · {user.name || formPic}</span>
               </div>
               <div className="flex justify-between items-center py-1">
-                <span className="text-slate-500">Lampiran Bukti:</span>
+                <span className="text-slate-500">{t.receiptAttachment}:</span>
                 <span className="font-semibold text-teal-700">
-                  {formFiles.length > 0 ? `${formFiles.length} file terlampir (${formFiles.map(f => f.name).join(', ')})` : 'Belum ada file'}
+                  {formFiles.length > 0 ? `${formFiles.length} file (${formFiles.map(f => f.name).join(', ')})` : t.noNota}
                 </span>
               </div>
             </div>
@@ -7399,7 +7609,7 @@ export default function App() {
                 disabled={isSubmittingForm}
                 className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold transition text-center"
               >
-                Batal (Periksa Lagi)
+                {t.submitConfirmCancelBtn}
               </button>
               <button
                 type="button"
@@ -7410,12 +7620,12 @@ export default function App() {
                 {isSubmittingForm ? (
                   <>
                     <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                    <span>Menyubmit ke Spreadsheet...</span>
+                    <span>{t.submitConfirmBusyBtn}</span>
                   </>
                 ) : (
                   <>
                     <Send className="w-4 h-4" />
-                    <span>Ya, Submit Expense</span>
+                    <span>{t.submitConfirmYesBtn}</span>
                   </>
                 )}
               </button>
@@ -7513,8 +7723,8 @@ export default function App() {
                   <FileText className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="font-bold text-sm">Dokumen Lampiran Nota PDF</h3>
-                  <p className="text-[10px] text-slate-400">Standar Dokumen PT. Geotekindo</p>
+                  <h3 className="font-bold text-sm">{t.pdfModalTitle}</h3>
+                  <p className="text-[10px] text-slate-400">PT. Geotekindo</p>
                 </div>
               </div>
               <button
@@ -7530,10 +7740,7 @@ export default function App() {
                 <CheckCircle className="w-5 h-5" />
               </div>
               <div>
-                <p className="text-xs font-bold text-[#00204A]">File PDF Resmi Siap</p>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  Dokumen dapat diunduh ke komputer atau dibuka di tab baru.
-                </p>
+                <p className="text-xs font-bold text-[#00204A]">{t.pdfModalReady}</p>
               </div>
 
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2 pt-1">
@@ -7543,7 +7750,7 @@ export default function App() {
                   className="w-full sm:w-auto px-4 py-2 bg-[#0F9E8E] hover:bg-[#0C8678] text-white font-semibold text-xs rounded-xl transition flex items-center justify-center gap-1.5 shadow-xs"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  <span>Unduh PDF</span>
+                  <span>{t.pdfModalDownloadBtn}</span>
                 </a>
 
                 <a
@@ -7553,7 +7760,7 @@ export default function App() {
                   className="w-full sm:w-auto px-4 py-2 bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 font-semibold text-xs rounded-xl transition flex items-center justify-center gap-1.5 shadow-xs"
                 >
                   <Eye className="w-3.5 h-3.5" />
-                  <span>Buka Tab Baru</span>
+                  <span>{t.pdfModalOpenTabBtn}</span>
                 </a>
               </div>
             </div>
@@ -7563,7 +7770,7 @@ export default function App() {
                 onClick={() => setPreviewPdfModalUrl(null)}
                 className="w-full sm:w-auto px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs text-center"
               >
-                Tutup
+                {t.closeBtn}
               </button>
             </div>
           </div>
@@ -7580,9 +7787,9 @@ export default function App() {
                   <XCircle className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="font-bold text-sm text-[#00204A]">Konfirmasi Tolak Massal</h3>
+                  <h3 className="font-bold text-sm text-[#00204A]">{t.bulkRejectModalTitle}</h3>
                   <p className="text-[10px] text-slate-400">
-                    {bulkRejectSource === 'approval' ? selectedApprovalIds.length : selectedTxTableIds.length} transaksi akan ditolak
+                    {bulkRejectSource === 'approval' ? selectedApprovalIds.length : selectedTxTableIds.length} {t.bulkRejectModalSub}
                   </p>
                 </div>
               </div>
@@ -7596,18 +7803,15 @@ export default function App() {
 
             <div className="space-y-2">
               <label className="text-xs font-semibold text-slate-700 block">
-                Catatan / Alasan Penolakan:
+                {t.rejectReasonLabel}
               </label>
               <textarea
                 value={bulkRejectNote}
                 onChange={e => setBulkRejectNote(e.target.value)}
-                placeholder="Tuliskan catatan perbaikan atau alasan penolakan untuk transaksi terpilih..."
+                placeholder={t.bulkRejectReasonPlaceholder}
                 rows={3}
                 className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2.5 text-xs text-slate-800 outline-none focus:border-rose-500 focus:bg-white resize-none"
               />
-              <p className="text-[11px] text-slate-400">
-                Alasan ini akan dicatat ke masing-masing transaksi yang ditolak.
-              </p>
             </div>
 
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-2 pt-2 border-t border-slate-100">
@@ -7616,7 +7820,7 @@ export default function App() {
                 onClick={() => setShowBulkRejectModal(false)}
                 className="w-full sm:w-auto px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs text-center"
               >
-                Batal
+                {t.cancel}
               </button>
               <button
                 type="button"
@@ -7625,7 +7829,7 @@ export default function App() {
               >
                 <XCircle className="w-3.5 h-3.5" />
                 <span>
-                  Tolak ({bulkRejectSource === 'approval' ? selectedApprovalIds.length : selectedTxTableIds.length}) Transaksi
+                  {t.bulkReject} ({bulkRejectSource === 'approval' ? selectedApprovalIds.length : selectedTxTableIds.length})
                 </span>
               </button>
             </div>
@@ -7853,7 +8057,7 @@ export default function App() {
                     onClick={handleGoogleDisconnect}
                     className="px-2.5 py-1 text-[11px] font-bold text-rose-700 bg-rose-100 hover:bg-rose-200 rounded-lg transition"
                   >
-                    Putuskan
+                    {language === 'zh' ? '断开连接' : language === 'en' ? 'Disconnect' : 'Putuskan'}
                   </button>
                 )}
               </div>
@@ -7864,27 +8068,40 @@ export default function App() {
                   <div className="p-3 bg-teal-50 border border-teal-200 rounded-xl space-y-1.5 text-xs text-teal-950">
                     <div className="font-bold flex items-center gap-1.5 text-teal-900">
                       <Sparkles className="w-4 h-4 text-teal-600" />
-                      <span>Solusi Bebas Login untuk Seluruh Akun:</span>
+                      <span>{language === 'zh' ? '全员免登录解决方案：' : language === 'en' ? 'Zero-Login Solution for All Accounts:' : 'Solusi Bebas Login untuk Seluruh Akun:'}</span>
                     </div>
                     <p className="text-[11px] leading-relaxed text-teal-800">
-                      Super Admin cukup memasang script ini <strong>1 kali saja</strong>. Setelah itu, <strong>seluruh user (Maker, Site Manager, Project Manager)</strong> bisa langsung Create, Read, Update/Approval, Delete, dan upload nota ke Google Drive tanpa pernah diminta login Google lagi!
+                      {language === 'zh'
+                        ? <>超级管理员只需部署此脚本 <strong>1 次</strong>。之后，<strong>所有用户（制单人、现场经理、项目经理）</strong>均可直接创建、查看、审批、删除交易并上传票据至 Google 云端硬盘，无需再次登录 Google！</>
+                        : language === 'en'
+                          ? <>Super Admin only needs to deploy this script <strong>once</strong>. Afterwards, <strong>all users (Maker, Site Manager, Project Manager)</strong> can Create, Read, Approve/Reject, Delete, and upload receipts to Google Drive without ever logging into Google!</>
+                          : <>Super Admin cukup memasang script ini <strong>1 kali saja</strong>. Setelah itu, <strong>seluruh user (Maker, Site Manager, Project Manager)</strong> bisa langsung Create, Read, Update/Approval, Delete, dan upload nota ke Google Drive tanpa pernah diminta login Google lagi!</>}
                     </p>
                   </div>
 
                   {/* Copy Script Button */}
                   <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-slate-800">Langkah 1: Salin Kode Apps Script</span>
+                      <span className="text-xs font-bold text-slate-800">
+                        {language === 'zh' ? '步骤 1：复制 Apps Script 代码' : language === 'en' ? 'Step 1: Copy Apps Script Code' : 'Langkah 1: Salin Kode Apps Script'}
+                      </span>
                       <button
                         type="button"
                         onClick={() => {
                           navigator.clipboard.writeText(APPS_SCRIPT_WEBHOOK_CODE);
-                          showToast('Kode Webhook.gs berhasil disalin ke clipboard!', 'ok');
+                          showToast(
+                            language === 'zh'
+                              ? 'Webhook.gs 代码已复制到剪贴板！'
+                              : language === 'en'
+                                ? 'Webhook.gs code copied to clipboard!'
+                                : 'Kode Webhook.gs berhasil disalin ke clipboard!',
+                            'ok'
+                          );
                         }}
                         className="px-3 py-1 bg-[#00204A] hover:bg-[#002B7F] text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition shadow-xs"
                       >
                         <Copy className="w-3.5 h-3.5 text-teal-300" />
-                        <span>Salin Kode Webhook.gs</span>
+                        <span>{language === 'zh' ? '复制 Webhook.gs 代码' : language === 'en' ? 'Copy Webhook.gs Code' : 'Salin Kode Webhook.gs'}</span>
                       </button>
                     </div>
                     <ol className="text-[11px] text-slate-600 space-y-1.5 list-decimal pl-4 leading-relaxed">
@@ -7911,19 +8128,19 @@ export default function App() {
                   <div className="p-3 bg-white border border-teal-300 rounded-xl space-y-2.5 shadow-2xs">
                     <div className="flex items-center justify-between">
                       <label className="text-xs font-bold text-[#00204A] block">
-                        Langkah 2: Tempel URL Webhook Aplikasi Web
+                        {language === 'zh' ? '步骤 2：粘贴 Web 应用 Webhook URL' : language === 'en' ? 'Step 2: Paste Web App Webhook URL' : 'Langkah 2: Tempel URL Webhook Aplikasi Web'}
                       </label>
                       {webhookUrl && (
                         <div className="flex items-center gap-1.5">
                           {getResolvedWebhookEndpoint().isCanonical ? (
                             <span className="text-[10px] font-bold text-teal-800 bg-teal-100 px-2 py-0.5 rounded-full flex items-center gap-1" title="Menggunakan URL Webhook Kanonikal Bawaan (Aktif Selamanya)">
                               <span className="w-1.5 h-1.5 rounded-full bg-teal-500 animate-pulse" />
-                              <span>Kanonikal Bawaan Aktif</span>
+                              <span>{language === 'zh' ? '默认标准地址已启用' : language === 'en' ? 'Canonical Default Active' : 'Kanonikal Bawaan Aktif'}</span>
                             </span>
                           ) : (
                             <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-full flex items-center gap-1" title="Menggunakan URL Webhook Kustom Super Admin">
                               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                              <span>Kustom Override Aktif</span>
+                              <span>{language === 'zh' ? '自定义覆盖已启用' : language === 'en' ? 'Custom Override Active' : 'Kustom Override Aktif'}</span>
                             </span>
                           )}
                         </div>
@@ -7966,7 +8183,11 @@ export default function App() {
                         className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg border border-slate-300 flex items-center gap-1.5 transition disabled:opacity-50"
                       >
                         <RefreshCw className={`w-3.5 h-3.5 text-teal-600 ${isTestingWebhook ? 'animate-spin' : ''}`} />
-                        <span>{isTestingWebhook ? 'Menguji...' : 'Uji Koneksi'}</span>
+                        <span>
+                          {isTestingWebhook
+                            ? (language === 'zh' ? '测试中...' : language === 'en' ? 'Testing...' : 'Menguji...')
+                            : (language === 'zh' ? '测试连接' : language === 'en' ? 'Test Connection' : 'Uji Koneksi')}
+                        </span>
                       </button>
                       <button
                         type="button"
@@ -7975,7 +8196,13 @@ export default function App() {
                         className="flex-1 py-1.5 px-3 bg-[#0F9E8E] hover:bg-[#0C8678] text-white text-xs font-bold rounded-lg flex items-center justify-center gap-1.5 transition shadow-xs disabled:opacity-50 min-w-[160px]"
                       >
                         <Save className="w-3.5 h-3.5" />
-                        <span>Simpan &amp; Terapkan ke Seluruh Akun</span>
+                        <span>
+                          {language === 'zh'
+                            ? '保存并应用到所有账户'
+                            : language === 'en'
+                              ? 'Save & Apply to All Accounts'
+                              : 'Simpan & Terapkan ke Seluruh Akun'}
+                        </span>
                       </button>
                       {webhookUrl && (
                         <button
@@ -7985,7 +8212,7 @@ export default function App() {
                           title="Hapus konfigurasi webhook saat ini"
                         >
                           <Unlink className="w-3.5 h-3.5 text-rose-600" />
-                          <span>Putuskan Webhook</span>
+                          <span>{language === 'zh' ? '断开 Webhook' : language === 'en' ? 'Disconnect Webhook' : 'Putuskan Webhook'}</span>
                         </button>
                       )}
                     </div>
@@ -8000,7 +8227,7 @@ export default function App() {
                 onClick={() => setShowGoogleConnectModal(false)}
                 className="px-4 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-200 transition"
               >
-                Tutup
+                {t.closeBtn}
               </button>
             </div>
           </div>
@@ -8032,14 +8259,14 @@ export default function App() {
             <div className="bg-[#00204A] text-white px-5 py-4 flex items-center justify-between">
               <div>
                 <span className="text-[10px] font-mono uppercase tracking-wider text-teal-300 block">
-                  Aksi Cepat dari Notifikasi Feishu / Email
+                  {t.feishuQuickModalBadge}
                 </span>
                 <h3 className="text-sm font-bold mt-0.5">
                   {feishuQuickAction.action === 'approve'
-                    ? 'Konfirmasi Persetujuan Voucher'
+                    ? t.feishuQuickApproveNowBtn
                     : feishuQuickAction.action === 'reject'
-                      ? 'Formulir Penolakan Voucher'
-                      : 'Rincian Voucher Notifikasi'}
+                      ? t.feishuQuickConfirmRejectBtn
+                      : t.detailModalTitle}
                 </h3>
               </div>
               <button
@@ -8055,10 +8282,7 @@ export default function App() {
               {!feishuQuickTargetTx ? (
                 <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 space-y-2">
                   <p className="font-semibold text-[#00204A]">
-                    Mencari data voucher <span className="font-mono">{feishuQuickAction.voucherNo || feishuQuickAction.txId}</span>...
-                  </p>
-                  <p>
-                    Jika transaksi baru saja dibuat, klik tombol di bawah untuk menarik data terbaru dari Google Sheets.
+                    <span className="font-mono">{feishuQuickAction.voucherNo || feishuQuickAction.txId}</span>...
                   </p>
                   <button
                     type="button"
@@ -8066,40 +8290,40 @@ export default function App() {
                     className="px-3.5 py-2 rounded-lg bg-[#00204A] text-white text-xs font-bold flex items-center gap-1.5"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${inspecting ? 'animate-spin' : ''}`} />
-                    <span>Tarik Data Terbaru dari Spreadsheet</span>
+                    <span>{t.syncBtn}</span>
                   </button>
                 </div>
               ) : (
                 <>
                   <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
                     <div className="flex items-center justify-between">
-                      <span className="text-slate-500">Nomor Voucher</span>
+                      <span className="text-slate-500">{t.colVoucher}</span>
                       <span className="font-mono font-bold text-[#00204A]">{feishuQuickTargetTx.voucherNo}</span>
                     </div>
                     <div className="flex items-center justify-between">
-                      <span className="text-slate-500">Proyek & Tanggal</span>
+                      <span className="text-slate-500">{t.projectCode} & {t.colDate}</span>
                       <span className="font-semibold text-slate-800">
                         {feishuQuickTargetTx.projectCode} · {feishuQuickTargetTx.txDate}
                       </span>
                     </div>
                     <div className="flex items-center justify-between">
-                      <span className="text-slate-500">Nominal</span>
+                      <span className="text-slate-500">{t.colAmount}</span>
                       <span className="font-mono tabular-nums font-bold text-sm text-[#00A859]">
                         Rp {(Number(feishuQuickTargetTx.paidIdr || feishuQuickTargetTx.receivedIdr || 0)).toLocaleString('id-ID')}
                       </span>
                     </div>
                     <div className="flex items-center justify-between">
-                      <span className="text-slate-500">Pengaju (PIC / Dept)</span>
+                      <span className="text-slate-500">{t.pic} / {t.dept}</span>
                       <span className="font-medium text-slate-800">
                         {feishuQuickTargetTx.pic || feishuQuickTargetTx.createdBy || '-'} ({feishuQuickTargetTx.dept || '-'})
                       </span>
                     </div>
                     <div className="pt-2 border-t border-slate-200">
-                      <span className="text-slate-500 block mb-0.5">Uraian Pengeluaran</span>
+                      <span className="text-slate-500 block mb-0.5">{t.description}</span>
                       <p className="font-medium text-slate-900">{feishuQuickTargetTx.description}</p>
                     </div>
                     <div className="flex items-center justify-between pt-2 border-t border-slate-200">
-                      <span className="text-slate-500">Status Saat Ini</span>
+                      <span className="text-slate-500">{t.colStatus}</span>
                       <span className="font-mono font-bold text-[#002B7F]">{feishuQuickTargetTx.status}</span>
                     </div>
                   </div>
@@ -8107,13 +8331,13 @@ export default function App() {
                   {feishuQuickAction.action === 'reject' && canUserApproveTx(feishuQuickTargetTx) && (
                     <div>
                       <label className="block text-xs font-bold text-rose-800 mb-1.5">
-                        Alasan Penolakan (Akan dikirim ke Feishu & Email Pengaju) *
+                        {t.rejectReasonLabel} *
                       </label>
                       <textarea
                         rows={3}
                         value={feishuQuickRejectReason}
                         onChange={e => setFeishuQuickRejectReason(e.target.value)}
-                        placeholder="Tuliskan alasan penolakan secara jelas agar staf dapat memperbaiki pengajuan..."
+                        placeholder={t.rejectReasonPlaceholder}
                         className="w-full px-3 py-2 text-xs rounded-lg border border-rose-300 focus:border-rose-600 outline-none"
                       />
                     </div>
@@ -8129,7 +8353,7 @@ export default function App() {
                       }}
                       className="px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold"
                     >
-                      Lihat Nota & Detail Lengkap
+                      {t.feishuQuickViewNotaBtn}
                     </button>
 
                     {canUserApproveTx(feishuQuickTargetTx) ? (
@@ -8145,7 +8369,7 @@ export default function App() {
                             }
                             className="px-3.5 py-2 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold"
                           >
-                            Tolak
+                            {t.rejectBtn}
                           </button>
                         )}
                         {feishuQuickAction.action === 'reject' ? (
@@ -8153,7 +8377,7 @@ export default function App() {
                             type="button"
                             onClick={() => {
                               if (!feishuQuickRejectReason.trim()) {
-                                showToast('Harap isi alasan penolakan terlebih dahulu.', 'err');
+                                showToast(t.rejectReasonLabel, 'err');
                                 return;
                               }
                               handleReject(feishuQuickTargetTx.txId, feishuQuickRejectReason.trim());
@@ -8162,7 +8386,7 @@ export default function App() {
                             className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-1.5"
                           >
                             <XCircle className="w-4 h-4" />
-                            <span>Konfirmasi Tolak Voucher</span>
+                            <span>{t.feishuQuickConfirmRejectBtn}</span>
                           </button>
                         ) : (
                           <button
@@ -8175,13 +8399,13 @@ export default function App() {
                             className="px-4 py-2 rounded-lg bg-[#00A859] hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5"
                           >
                             <CheckCircle className="w-4 h-4" />
-                            <span>Setujui Voucher Sekarang</span>
+                            <span>{t.feishuQuickApproveNowBtn}</span>
                           </button>
                         )}
                       </div>
                     ) : (
                       <span className="text-[11px] text-slate-500 font-medium">
-                        Status voucher: {feishuQuickTargetTx.status}
+                        {t('feishuQuickAlreadyProcessed', { status: feishuQuickTargetTx.status || '-' })}
                       </span>
                     )}
                   </div>

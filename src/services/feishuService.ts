@@ -180,3 +180,34 @@ export async function testFeishuAndEmailNotification(params: {
   }
   return res;
 }
+
+/**
+ * Sends a polite 1-click Approval Reminder via Feishu Interactive Card and
+ * Internal Company Email to the project's Site Manager (PENDING_SM) or
+ * Project Manager (PENDING_PM), guarded by a 4-hour anti-spam window.
+ */
+export async function sendApprovalReminder(params: {
+  txId: string;
+  voucherNo?: string;
+  customNote?: string;
+}): Promise<{
+  success: boolean;
+  alreadyRemindedRecently?: boolean;
+  sentCount?: number;
+  emailSentCount?: number;
+  recipients?: string[];
+  message?: string;
+  error?: string;
+}> {
+  const res = await callWebhookActionRaw('send_approval_reminder', {
+    sessionToken: getSessionTokenForWebhook(),
+    ...params
+  });
+  if (!res) {
+    return {
+      success: false,
+      error: 'Gagal menghubungi server Webhook saat mengirim pengingat approval.'
+    };
+  }
+  return res;
+}

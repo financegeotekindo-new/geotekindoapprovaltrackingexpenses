@@ -415,10 +415,11 @@ export async function autoSyncTransactionToWorkspace(
   // ==========================================
   if (webhookUrl) {
     try {
-      // 1. Upload Attachments via Webhook
+      // 1. Upload Attachments via Webhook in parallel (v3.17.9 speedup)
       if (attachments && attachments.length > 0) {
-        for (const item of attachments) {
-          if (item.blob) {
+        const uploadResults = await Promise.all(
+          attachments.map(async (item) => {
+            if (!item.blob) return null;
             try {
               const base64Data = await blobToBase64(item.blob);
               const upRes = await fetch(webhookUrl, {
@@ -439,13 +440,17 @@ export async function autoSyncTransactionToWorkspace(
               if (upRes.ok) {
                 const upData = await upRes.json();
                 if (upData.success && upData.fileUrl) {
-                  uploadedUrls.push(upData.fileUrl);
+                  return String(upData.fileUrl);
                 }
               }
             } catch (upErr) {
               console.warn('Webhook attachment upload notice:', upErr);
             }
-          }
+            return null;
+          })
+        );
+        for (const url of uploadResults) {
+          if (url) uploadedUrls.push(url);
         }
       }
 

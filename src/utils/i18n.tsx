@@ -898,6 +898,123 @@ export interface Translations {
   noProjectAccess: string;
   noDataInProject: string;
   noProjectsYet: string;
+  // v3.17.10 — Full Trilingual UI/UX & Button Coverage (Feishu/Email Admin, Version Parity, Approval Conveniences, Modals)
+  verFreshBackendRepoVersion: string;
+  verFreshBackendLiveLabel: string;
+  verFreshBackendSyncBadge: string;
+  verFreshBackendOutdatedBadge: string;
+  verFreshBackendCopyHint: string;
+  feishuPanelTitle: string;
+  feishuPanelSub: string;
+  feishuRefreshBtn: string;
+  feishuStatusBotCard: string;
+  feishuStatusActive: string;
+  feishuStatusInactive: string;
+  feishuSecretConfigured: string;
+  feishuSecretMissing: string;
+  feishuStatusEmailCard: string;
+  feishuSenderLabel: string;
+  feishuStatusMappingCard: string;
+  feishuMappedUsersUnit: string;
+  feishuTotalRegisteredUnit: string;
+  feishuStatusLogCard: string;
+  feishuSuccessCountUnit: string;
+  feishuFailedTotalUnit: string;
+  feishuTabConfig: string;
+  feishuTabMappings: string;
+  feishuTabLogs: string;
+  feishuAutoSyncTitle: string;
+  feishuAutoSyncDesc: string;
+  feishuUseCurrentUrlBtn: string;
+  feishuEnableBotTitle: string;
+  feishuEnableBotSub: string;
+  feishuEnableEmailTitle: string;
+  feishuEnableEmailSub: string;
+  feishuAppIdLabel: string;
+  feishuAppSecretLabel: string;
+  feishuDefaultChatIdLabel: string;
+  feishuDefaultChatIdHint: string;
+  feishuEmailSenderLabel: string;
+  feishuGateAppUrlLabel: string;
+  feishuUseThisUrlBtn: string;
+  feishuCallbackNote: string;
+  feishuSaveConfigBtn: string;
+  feishuSavingBtn: string;
+  feishuTestTitle: string;
+  feishuTestSub: string;
+  feishuTestChannelLabel: string;
+  feishuTestChannelBoth: string;
+  feishuTestChannelFeishu: string;
+  feishuTestChannelEmail: string;
+  feishuTestEmailTargetLabel: string;
+  feishuTestOpenIdLabel: string;
+  feishuTestSendBtn: string;
+  feishuTestSendingBtn: string;
+  feishuSearchMappingPlaceholder: string;
+  feishuAutoLookupAllBtn: string;
+  feishuManualAddBtn: string;
+  feishuManualFormTitle: string;
+  feishuCloseBtn: string;
+  feishuSaveMappingBtn: string;
+  feishuThUser: string;
+  feishuThRoleProject: string;
+  feishuThOpenId: string;
+  feishuThChatId: string;
+  feishuThNotifyStatus: string;
+  feishuThActions: string;
+  feishuConnectedBadge: string;
+  feishuGroupOnlyBadge: string;
+  feishuUnmappedBadge: string;
+  feishuLookupBtn: string;
+  feishuEditBtn: string;
+  feishuLogDesc: string;
+  feishuLogFilterAll: string;
+  feishuLogEmpty: string;
+  feishuThTime: string;
+  feishuThEvent: string;
+  feishuThChannel: string;
+  feishuThTarget: string;
+  feishuThStatus: string;
+  feishuThDetail: string;
+  approvalSuperAdminAuth: string;
+  approvalFixVoucherBtn: string;
+  approvalFixingVoucherBtn: string;
+  approvalSmStage1Auth: string;
+  approvalPmStage2Auth: string;
+  approvalDemoReadOnly: string;
+  approvalFilterMyTurn: string;
+  approvalFilterAging: string;
+  approvalAgeToday: string;
+  approvalAgeStaleDays: string;
+  approvalAgeDaysAgo: string;
+  approvalPreviewNotaBtn: string;
+  approvalRemindSmBtn: string;
+  approvalRemindPmBtn: string;
+  approvalRemindSendingBtn: string;
+  feishuQuickModalBadge: string;
+  feishuQuickViewNotaBtn: string;
+  feishuQuickApproveNowBtn: string;
+  feishuQuickConfirmRejectBtn: string;
+  feishuQuickAlreadyProcessed: string;
+  submitConfirmTitle: string;
+  submitConfirmCancelBtn: string;
+  submitConfirmYesBtn: string;
+  submitConfirmBusyBtn: string;
+  detailModalTitle: string;
+  detailTabSplit: string;
+  detailTabVoucher: string;
+  detailTabNota: string;
+  detailTabMeta: string;
+  pdfModalTitle: string;
+  pdfModalReady: string;
+  pdfModalDownloadBtn: string;
+  pdfModalOpenTabBtn: string;
+  settingsManageUsersSub: string;
+  settingsSetupHeaderSub: string;
+  settingsMasterProjectsTitle: string;
+  settingsDriveFolderTitle: string;
+  settingsViewContentsBtn: string;
+  settingsOpenDriveBtn: string;
 }
 
 export const TRANSLATIONS: Record<Language, Translations> = {
@@ -1750,6 +1867,122 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     noProjectAccess: 'Tidak ada akses proyek — hubungi admin.',
     noDataInProject: 'Belum ada data di proyek ini.',
     noProjectsYet: 'Belum ada proyek.',
+    verFreshBackendRepoVersion: 'Repo webhook.gs: {version}',
+    verFreshBackendLiveLabel: 'Versi Live Apps Script',
+    verFreshBackendSyncBadge: 'Sinkron dengan Aplikasi',
+    verFreshBackendOutdatedBadge: 'Update Apps Script ke {version}',
+    verFreshBackendCopyHint: 'Salin webhook.gs ({version}) ke Apps Script untuk deteksi versi live',
+    feishuPanelTitle: 'Integrasi Notifikasi Feishu & Email Internal',
+    feishuPanelSub: 'Otomatisasi pesan kartu interaktif Feishu & Email saat Submit, Approve SM/PM, dan Reject',
+    feishuRefreshBtn: 'Segarkan',
+    feishuStatusBotCard: 'Feishu Bot (Custom App)',
+    feishuStatusActive: 'Aktif',
+    feishuStatusInactive: 'Nonaktif',
+    feishuSecretConfigured: 'App Secret Terpasang',
+    feishuSecretMissing: 'App Secret Belum Diisi',
+    feishuStatusEmailCard: 'Email Internal (MailApp)',
+    feishuSenderLabel: 'Pengirim:',
+    feishuStatusMappingCard: 'Mapping Akun Feishu',
+    feishuMappedUsersUnit: 'User Terhubung',
+    feishuTotalRegisteredUnit: 'dari {count} total akun terdaftar',
+    feishuStatusLogCard: 'Log Pengiriman Notifikasi',
+    feishuSuccessCountUnit: 'Terkirim',
+    feishuFailedTotalUnit: '{failed} gagal · {total} total log',
+    feishuTabConfig: 'Konfigurasi & Tes Koneksi',
+    feishuTabMappings: 'Mapping User Feishu',
+    feishuTabLogs: 'Log Notifikasi',
+    feishuAutoSyncTitle: 'Sinkronisasi Otomatis ke Script Properties',
+    feishuAutoSyncDesc: 'Pengaturan di bawah ini disimpan langsung ke Script Properties pada Google Apps Script Anda. Link aplikasi otomatis diarahkan ke URL AI Studio saat ini agar tombol di Feishu & Email langsung membuka aplikasi ini.',
+    feishuUseCurrentUrlBtn: 'Gunakan URL AI Studio Saat Ini',
+    feishuEnableBotTitle: 'Aktifkan Notifikasi Feishu Bot',
+    feishuEnableBotSub: 'Kirim Interactive Card ke chat personal Feishu atau Grup Proyek',
+    feishuEnableEmailTitle: 'Aktifkan Notifikasi Email Internal',
+    feishuEnableEmailSub: 'Kirim email HTML via Google Apps Script MailApp ke email perusahaan',
+    feishuAppIdLabel: 'Feishu App ID',
+    feishuAppSecretLabel: 'Feishu App Secret',
+    feishuDefaultChatIdLabel: 'Default Group Chat ID (Fallback)',
+    feishuDefaultChatIdHint: 'Digunakan jika user belum memiliki Open ID personal di Feishu_Mappings.',
+    feishuEmailSenderLabel: 'Nama Pengirim Email Internal',
+    feishuGateAppUrlLabel: 'URL Aplikasi GATE (Tujuan Klik Tombol di Feishu / Email)',
+    feishuUseThisUrlBtn: 'Set URL Ini',
+    feishuCallbackNote: 'Catatan Tombol Interaktif Feishu: Untuk mengaktifkan klik tombol Setujui / Tolak langsung di dalam aplikasi Feishu, pastikan di Feishu Developer Console → Features → Bot → Card Callback URL telah diisi dengan URL Webhook Apps Script Anda (/exec).',
+    feishuSaveConfigBtn: 'Simpan Konfigurasi ke Apps Script',
+    feishuSavingBtn: 'Menyimpan...',
+    feishuTestTitle: 'Uji Koneksi Feishu & Email Internal',
+    feishuTestSub: 'Kirim pesan tes ke akun Feishu atau alamat email untuk memastikan konfigurasi berjalan lancar.',
+    feishuTestChannelLabel: 'Jalur Tes',
+    feishuTestChannelBoth: 'Feishu + Email Sekaligus',
+    feishuTestChannelFeishu: 'Hanya Feishu Bot',
+    feishuTestChannelEmail: 'Hanya Email Internal',
+    feishuTestEmailTargetLabel: 'Target Email / Akun User',
+    feishuTestOpenIdLabel: 'Override Open ID / Chat ID (Opsional)',
+    feishuTestSendBtn: 'Kirim Pesan Tes Sekarang',
+    feishuTestSendingBtn: 'Mengirim Tes...',
+    feishuSearchMappingPlaceholder: 'Cari nama, email, proyek, atau Open ID...',
+    feishuAutoLookupAllBtn: 'Auto-Lookup Semua Email di Feishu',
+    feishuManualAddBtn: 'Input / Edit Manual',
+    feishuManualFormTitle: 'Input / Edit Mapping Feishu Manual',
+    feishuCloseBtn: 'Tutup',
+    feishuSaveMappingBtn: 'Simpan Mapping',
+    feishuThUser: 'User GATE',
+    feishuThRoleProject: 'Role & Proyek',
+    feishuThOpenId: 'Feishu Open ID',
+    feishuThChatId: 'Group Chat ID',
+    feishuThNotifyStatus: 'Status Notif',
+    feishuThActions: 'Aksi',
+    feishuConnectedBadge: 'Terhubung',
+    feishuGroupOnlyBadge: 'Hanya Grup',
+    feishuUnmappedBadge: 'Belum Mapping',
+    feishuLookupBtn: 'Lookup Feishu',
+    feishuEditBtn: 'Edit',
+    feishuLogDesc: 'Menampilkan 100 riwayat pengiriman notifikasi terakhir dari tabel Notification_Log.',
+    feishuLogFilterAll: 'Semua',
+    feishuLogEmpty: 'Belum ada riwayat pengiriman notifikasi di Notification_Log.',
+    feishuThTime: 'Waktu',
+    feishuThEvent: 'Event',
+    feishuThChannel: 'Channel',
+    feishuThTarget: 'Penerima / Target',
+    feishuThStatus: 'Status',
+    feishuThDetail: 'Keterangan',
+    approvalSuperAdminAuth: 'SUPER ADMIN (Otoritas Penuh)',
+    approvalFixVoucherBtn: 'Perbaiki Nomor Voucher',
+    approvalFixingVoucherBtn: 'Memperbaiki...',
+    approvalSmStage1Auth: 'SITE MANAGER ({dept}) — Persetujuan Tahap 1',
+    approvalPmStage2Auth: 'PROJECT MANAGER — Persetujuan Tahap 2',
+    approvalDemoReadOnly: 'Mode Demo (Read-Only)',
+    approvalFilterMyTurn: 'Menunggu Approval Saya ({count})',
+    approvalFilterAging: 'Mengendap ≥ 3 Hari ({count})',
+    approvalAgeToday: 'Hari ini',
+    approvalAgeStaleDays: 'Mengendap {days} hari',
+    approvalAgeDaysAgo: '{days} hari lalu',
+    approvalPreviewNotaBtn: 'Pratinjau Nota',
+    approvalRemindSmBtn: 'Ingatkan SM',
+    approvalRemindPmBtn: 'Ingatkan PM',
+    approvalRemindSendingBtn: 'Mengirim...',
+    feishuQuickModalBadge: 'Aksi Cepat dari Notifikasi Feishu / Email',
+    feishuQuickViewNotaBtn: 'Lihat Nota & Detail Lengkap',
+    feishuQuickApproveNowBtn: 'Setujui Voucher Sekarang',
+    feishuQuickConfirmRejectBtn: 'Konfirmasi Tolak Voucher',
+    feishuQuickAlreadyProcessed: 'Voucher ini sudah berstatus {status} dan tidak memerlukan tindakan persetujuan lagi.',
+    submitConfirmTitle: 'Konfirmasi Pengajuan',
+    submitConfirmCancelBtn: 'Batal (Periksa Lagi)',
+    submitConfirmYesBtn: 'Ya, Submit Expense',
+    submitConfirmBusyBtn: 'Menyubmit ke Spreadsheet...',
+    detailModalTitle: 'Pratinjau Dokumen Transaksi',
+    detailTabSplit: '2-in-1 (Voucher & Nota)',
+    detailTabVoucher: 'Voucher A5',
+    detailTabNota: 'Lampiran Nota',
+    detailTabMeta: 'Metadata',
+    pdfModalTitle: 'Dokumen Lampiran Nota PDF',
+    pdfModalReady: 'File PDF Resmi Siap',
+    pdfModalDownloadBtn: 'Unduh PDF',
+    pdfModalOpenTabBtn: 'Buka Tab Baru',
+    settingsManageUsersSub: 'Akun, role & kata sandi',
+    settingsSetupHeaderSub: 'Standarisasi kolom db & Users',
+    settingsMasterProjectsTitle: "Master Proyek (Google Sheets Tab 'Projects')",
+    settingsDriveFolderTitle: 'Folder Drive Lampiran',
+    settingsViewContentsBtn: 'Lihat Isi',
+    settingsOpenDriveBtn: 'Buka Drive',
   },
 
   en: {
@@ -2601,6 +2834,122 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     noProjectAccess: 'No project access — contact your administrator.',
     noDataInProject: 'No data in this project yet.',
     noProjectsYet: 'No projects yet.',
+    verFreshBackendRepoVersion: 'Repo webhook.gs: {version}',
+    verFreshBackendLiveLabel: 'Live Apps Script Version',
+    verFreshBackendSyncBadge: 'Synced with App',
+    verFreshBackendOutdatedBadge: 'Update Apps Script to {version}',
+    verFreshBackendCopyHint: 'Copy webhook.gs ({version}) to Apps Script to enable live version detection',
+    feishuPanelTitle: 'Feishu & Internal Email Notification Integration',
+    feishuPanelSub: 'Automated interactive Feishu cards & Email alerts on Submit, SM/PM Approval, and Reject',
+    feishuRefreshBtn: 'Refresh',
+    feishuStatusBotCard: 'Feishu Bot (Custom App)',
+    feishuStatusActive: 'Active',
+    feishuStatusInactive: 'Disabled',
+    feishuSecretConfigured: 'App Secret Configured',
+    feishuSecretMissing: 'App Secret Not Set',
+    feishuStatusEmailCard: 'Internal Email (MailApp)',
+    feishuSenderLabel: 'Sender:',
+    feishuStatusMappingCard: 'Feishu Account Mappings',
+    feishuMappedUsersUnit: 'Linked Users',
+    feishuTotalRegisteredUnit: 'of {count} registered accounts',
+    feishuStatusLogCard: 'Notification Delivery Logs',
+    feishuSuccessCountUnit: 'Delivered',
+    feishuFailedTotalUnit: '{failed} failed · {total} total logs',
+    feishuTabConfig: 'Configuration & Connection Test',
+    feishuTabMappings: 'Feishu User Mappings',
+    feishuTabLogs: 'Notification Logs',
+    feishuAutoSyncTitle: 'Auto-Sync to Script Properties',
+    feishuAutoSyncDesc: 'Settings below are saved directly to Script Properties in your Google Apps Script. The app link automatically points to the current AI Studio URL so buttons in Feishu & Email open this app directly.',
+    feishuUseCurrentUrlBtn: 'Use Current AI Studio URL',
+    feishuEnableBotTitle: 'Enable Feishu Bot Notifications',
+    feishuEnableBotSub: 'Send Interactive Cards to personal Feishu chat or Project Group',
+    feishuEnableEmailTitle: 'Enable Internal Email Notifications',
+    feishuEnableEmailSub: 'Send HTML emails via Google Apps Script MailApp to company emails',
+    feishuAppIdLabel: 'Feishu App ID',
+    feishuAppSecretLabel: 'Feishu App Secret',
+    feishuDefaultChatIdLabel: 'Default Group Chat ID (Fallback)',
+    feishuDefaultChatIdHint: 'Used when a user does not yet have a personal Open ID in Feishu_Mappings.',
+    feishuEmailSenderLabel: 'Internal Email Sender Name',
+    feishuGateAppUrlLabel: 'GATE App URL (Target for Feishu / Email Action Buttons)',
+    feishuUseThisUrlBtn: 'Use This URL',
+    feishuCallbackNote: 'Feishu Interactive Button Note: To enable 1-click Approve / Reject directly inside Feishu, ensure Card Callback URL in Feishu Developer Console → Features → Bot is set to your Apps Script Webhook URL (/exec).',
+    feishuSaveConfigBtn: 'Save Configuration to Apps Script',
+    feishuSavingBtn: 'Saving...',
+    feishuTestTitle: 'Test Feishu & Internal Email Connection',
+    feishuTestSub: 'Send a test message to a Feishu account or email address to verify your configuration.',
+    feishuTestChannelLabel: 'Test Channel',
+    feishuTestChannelBoth: 'Both Feishu + Email',
+    feishuTestChannelFeishu: 'Feishu Bot Only',
+    feishuTestChannelEmail: 'Internal Email Only',
+    feishuTestEmailTargetLabel: 'Target Email / User Account',
+    feishuTestOpenIdLabel: 'Override Open ID / Chat ID (Optional)',
+    feishuTestSendBtn: 'Send Test Message Now',
+    feishuTestSendingBtn: 'Sending Test...',
+    feishuSearchMappingPlaceholder: 'Search name, email, project, or Open ID...',
+    feishuAutoLookupAllBtn: 'Auto-Lookup All Emails in Feishu',
+    feishuManualAddBtn: 'Manual Input / Edit',
+    feishuManualFormTitle: 'Manual Feishu Mapping Input / Edit',
+    feishuCloseBtn: 'Close',
+    feishuSaveMappingBtn: 'Save Mapping',
+    feishuThUser: 'GATE User',
+    feishuThRoleProject: 'Role & Project',
+    feishuThOpenId: 'Feishu Open ID',
+    feishuThChatId: 'Group Chat ID',
+    feishuThNotifyStatus: 'Notify Status',
+    feishuThActions: 'Actions',
+    feishuConnectedBadge: 'Linked',
+    feishuGroupOnlyBadge: 'Group Only',
+    feishuUnmappedBadge: 'Unmapped',
+    feishuLookupBtn: 'Lookup Feishu',
+    feishuEditBtn: 'Edit',
+    feishuLogDesc: 'Showing the latest 100 notification delivery records from Notification_Log.',
+    feishuLogFilterAll: 'All',
+    feishuLogEmpty: 'No notification delivery history in Notification_Log yet.',
+    feishuThTime: 'Time',
+    feishuThEvent: 'Event',
+    feishuThChannel: 'Channel',
+    feishuThTarget: 'Recipient / Target',
+    feishuThStatus: 'Status',
+    feishuThDetail: 'Details',
+    approvalSuperAdminAuth: 'SUPER ADMIN (Full Authority)',
+    approvalFixVoucherBtn: 'Fix Voucher Numbers',
+    approvalFixingVoucherBtn: 'Fixing...',
+    approvalSmStage1Auth: 'SITE MANAGER ({dept}) — Stage 1 Approval',
+    approvalPmStage2Auth: 'PROJECT MANAGER — Stage 2 Approval',
+    approvalDemoReadOnly: 'Demo Mode (Read-Only)',
+    approvalFilterMyTurn: 'Awaiting My Approval ({count})',
+    approvalFilterAging: 'Aging ≥ 3 Days ({count})',
+    approvalAgeToday: 'Today',
+    approvalAgeStaleDays: 'Pending {days} days',
+    approvalAgeDaysAgo: '{days} days ago',
+    approvalPreviewNotaBtn: 'Preview Receipt',
+    approvalRemindSmBtn: 'Remind SM',
+    approvalRemindPmBtn: 'Remind PM',
+    approvalRemindSendingBtn: 'Sending...',
+    feishuQuickModalBadge: 'Quick Action from Feishu / Email Notification',
+    feishuQuickViewNotaBtn: 'View Receipt & Full Details',
+    feishuQuickApproveNowBtn: 'Approve Voucher Now',
+    feishuQuickConfirmRejectBtn: 'Confirm Reject Voucher',
+    feishuQuickAlreadyProcessed: 'This voucher already has status {status} and no longer requires approval.',
+    submitConfirmTitle: 'Confirm Submission',
+    submitConfirmCancelBtn: 'Cancel (Review Again)',
+    submitConfirmYesBtn: 'Yes, Submit Expense',
+    submitConfirmBusyBtn: 'Submitting to Spreadsheet...',
+    detailModalTitle: 'Transaction Document Preview',
+    detailTabSplit: '2-in-1 (Voucher & Receipt)',
+    detailTabVoucher: 'A5 Voucher',
+    detailTabNota: 'Receipt Attachment',
+    detailTabMeta: 'Metadata',
+    pdfModalTitle: 'PDF Receipt Attachment Document',
+    pdfModalReady: 'Official PDF File Ready',
+    pdfModalDownloadBtn: 'Download PDF',
+    pdfModalOpenTabBtn: 'Open in New Tab',
+    settingsManageUsersSub: 'Accounts, roles & passwords',
+    settingsSetupHeaderSub: 'Standardize db & Users columns',
+    settingsMasterProjectsTitle: "Master Projects (Google Sheets 'Projects' Tab)",
+    settingsDriveFolderTitle: 'Attachment Drive Folder',
+    settingsViewContentsBtn: 'View Contents',
+    settingsOpenDriveBtn: 'Open Drive',
   },
 
   zh: {
@@ -3452,6 +3801,122 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     noProjectAccess: '无项目访问权限，请联系管理员。',
     noDataInProject: '该项目暂无数据。',
     noProjectsYet: '暂无项目。',
+    verFreshBackendRepoVersion: '代码库 webhook.gs: {version}',
+    verFreshBackendLiveLabel: '线上 Apps Script 版本',
+    verFreshBackendSyncBadge: '与前端版本同步',
+    verFreshBackendOutdatedBadge: '请更新 Apps Script 至 {version}',
+    verFreshBackendCopyHint: '请将 webhook.gs ({version}) 复制到 Apps Script 以启用线上版本检测',
+    feishuPanelTitle: '飞书与内部邮件通知集成',
+    feishuPanelSub: '提交、SM/PM 审批及驳回时自动发送飞书交互卡片与邮件通知',
+    feishuRefreshBtn: '刷新',
+    feishuStatusBotCard: '飞书机器人 (自建应用)',
+    feishuStatusActive: '已启用',
+    feishuStatusInactive: '未启用',
+    feishuSecretConfigured: '已配置 App Secret',
+    feishuSecretMissing: '未填写 App Secret',
+    feishuStatusEmailCard: '内部邮件 (MailApp)',
+    feishuSenderLabel: '发件人:',
+    feishuStatusMappingCard: '飞书账号映射',
+    feishuMappedUsersUnit: '已关联用户',
+    feishuTotalRegisteredUnit: '共 {count} 个注册账号',
+    feishuStatusLogCard: '通知发送日志',
+    feishuSuccessCountUnit: '已送达',
+    feishuFailedTotalUnit: '{failed} 失败 · 共 {total} 条记录',
+    feishuTabConfig: '配置与连接测试',
+    feishuTabMappings: '飞书用户映射',
+    feishuTabLogs: '通知日志',
+    feishuAutoSyncTitle: '自动同步至 Script Properties',
+    feishuAutoSyncDesc: '以下设置将直接保存至 Google Apps Script 的 Script Properties。应用链接可设为当前 AI Studio 地址，以便飞书和邮件中的按钮直接打开本应用。',
+    feishuUseCurrentUrlBtn: '使用当前 AI Studio 链接',
+    feishuEnableBotTitle: '启用飞书机器人通知',
+    feishuEnableBotSub: '向飞书个人会话或项目群发送交互式卡片',
+    feishuEnableEmailTitle: '启用内部邮件通知',
+    feishuEnableEmailSub: '通过 Google Apps Script MailApp 向企业邮箱发送 HTML 邮件',
+    feishuAppIdLabel: '飞书 App ID',
+    feishuAppSecretLabel: '飞书 App Secret',
+    feishuDefaultChatIdLabel: '默认群聊 Chat ID (兜底)',
+    feishuDefaultChatIdHint: '当用户在 Feishu_Mappings 中尚无个人 Open ID 时使用。',
+    feishuEmailSenderLabel: '内部邮件发件人名称',
+    feishuGateAppUrlLabel: 'GATE 应用链接 (飞书/邮件按钮跳转地址)',
+    feishuUseThisUrlBtn: '设为当前地址',
+    feishuCallbackNote: '飞书交互按钮说明：如需在飞书内直接点击“批准/驳回”按钮，请确保在飞书开发者后台 → 功能 → 机器人 → 卡片回调地址中填写您的 Apps Script Webhook URL (/exec)。',
+    feishuSaveConfigBtn: '保存配置至 Apps Script',
+    feishuSavingBtn: '保存中...',
+    feishuTestTitle: '测试飞书与内部邮件连接',
+    feishuTestSub: '向飞书账号或邮箱发送测试消息，以验证配置是否正常。',
+    feishuTestChannelLabel: '测试通道',
+    feishuTestChannelBoth: '飞书 + 邮件同时测试',
+    feishuTestChannelFeishu: '仅飞书机器人',
+    feishuTestChannelEmail: '仅内部邮件',
+    feishuTestEmailTargetLabel: '目标邮箱 / 用户账号',
+    feishuTestOpenIdLabel: '指定 Open ID / Chat ID (可选)',
+    feishuTestSendBtn: '立即发送测试消息',
+    feishuTestSendingBtn: '发送测试中...',
+    feishuSearchMappingPlaceholder: '搜索姓名、邮箱、项目或 Open ID...',
+    feishuAutoLookupAllBtn: '自动匹配全部飞书邮箱',
+    feishuManualAddBtn: '手动添加 / 编辑',
+    feishuManualFormTitle: '手动添加 / 编辑飞书映射',
+    feishuCloseBtn: '关闭',
+    feishuSaveMappingBtn: '保存映射',
+    feishuThUser: 'GATE 用户',
+    feishuThRoleProject: '角色与项目',
+    feishuThOpenId: '飞书 Open ID',
+    feishuThChatId: '群聊 Chat ID',
+    feishuThNotifyStatus: '通知状态',
+    feishuThActions: '操作',
+    feishuConnectedBadge: '已关联',
+    feishuGroupOnlyBadge: '仅群聊',
+    feishuUnmappedBadge: '未映射',
+    feishuLookupBtn: '查询飞书',
+    feishuEditBtn: '编辑',
+    feishuLogDesc: '显示 Notification_Log 表中最近 100 条通知发送记录。',
+    feishuLogFilterAll: '全部',
+    feishuLogEmpty: 'Notification_Log 中暂无通知发送记录。',
+    feishuThTime: '时间',
+    feishuThEvent: '事件',
+    feishuThChannel: '通道',
+    feishuThTarget: '接收人 / 目标',
+    feishuThStatus: '状态',
+    feishuThDetail: '详情',
+    approvalSuperAdminAuth: '超级管理员 (完全权限)',
+    approvalFixVoucherBtn: '修复凭证编号',
+    approvalFixingVoucherBtn: '修复中...',
+    approvalSmStage1Auth: '现场经理 ({dept}) — 第一阶段审批',
+    approvalPmStage2Auth: '项目经理 — 第二阶段审批',
+    approvalDemoReadOnly: '演示模式 (只读)',
+    approvalFilterMyTurn: '待我审批 ({count})',
+    approvalFilterAging: '滞留 ≥ 3 天 ({count})',
+    approvalAgeToday: '今天',
+    approvalAgeStaleDays: '已滞留 {days} 天',
+    approvalAgeDaysAgo: '{days} 天前',
+    approvalPreviewNotaBtn: '预览票据',
+    approvalRemindSmBtn: '提醒现场经理',
+    approvalRemindPmBtn: '提醒项目经理',
+    approvalRemindSendingBtn: '发送中...',
+    feishuQuickModalBadge: '来自飞书 / 邮件通知的快捷操作',
+    feishuQuickViewNotaBtn: '查看票据与完整详情',
+    feishuQuickApproveNowBtn: '立即批准凭证',
+    feishuQuickConfirmRejectBtn: '确认驳回凭证',
+    feishuQuickAlreadyProcessed: '该凭证当前状态为 {status}，无需再次审批。',
+    submitConfirmTitle: '确认提交申请',
+    submitConfirmCancelBtn: '取消 (再次检查)',
+    submitConfirmYesBtn: '确认提交支出',
+    submitConfirmBusyBtn: '正在提交至表格...',
+    detailModalTitle: '交易单据预览',
+    detailTabSplit: '二合一 (凭证与票据)',
+    detailTabVoucher: 'A5 凭证',
+    detailTabNota: '票据附件',
+    detailTabMeta: '元数据',
+    pdfModalTitle: 'PDF 票据附件文档',
+    pdfModalReady: '正式 PDF 文件已就绪',
+    pdfModalDownloadBtn: '下载 PDF',
+    pdfModalOpenTabBtn: '在新标签页打开',
+    settingsManageUsersSub: '账号、角色与密码',
+    settingsSetupHeaderSub: '标准化 db 与 Users 列',
+    settingsMasterProjectsTitle: "主项目表 (Google Sheets 'Projects' 标签页)",
+    settingsDriveFolderTitle: '附件云盘文件夹',
+    settingsViewContentsBtn: '查看内容',
+    settingsOpenDriveBtn: '打开云盘',
   }
 };
 

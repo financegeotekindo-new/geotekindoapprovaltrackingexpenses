@@ -23,13 +23,35 @@ function generateVersionJson() {
         );
         const match = versionSource.match(/VERSION\s*=\s*['"]([^'"]+)['"]/);
         const version = match ? match[1] : 'unknown';
-        const payload = JSON.stringify(
-          { version, buildTime: new Date().toISOString() },
-          null,
-          2
-        );
-        fs.mkdirSync(path.resolve(rootDir, 'public'), { recursive: true });
-        fs.writeFileSync(path.resolve(rootDir, 'public/version.json'), payload + '\n');
+        const versionJsonPath = path.resolve(rootDir, 'public/version.json');
+        let existingVersion = '';
+        if (fs.existsSync(versionJsonPath)) {
+          try {
+            const existingObj = JSON.parse(fs.readFileSync(versionJsonPath, 'utf-8'));
+            existingVersion = typeof existingObj?.version === 'string' ? existingObj.version : '';
+          } catch {}
+        }
+        if (existingVersion !== version) {
+          const payload = JSON.stringify(
+            { version, buildTime: new Date().toISOString() },
+            null,
+            2
+          );
+          fs.mkdirSync(path.resolve(rootDir, 'public'), { recursive: true });
+          fs.writeFileSync(versionJsonPath, payload + '\n');
+        }
+
+        // v3.17.9: Auto-sync version header & GATE_BACKEND_VERSION in webhook.gs
+        const webhookPath = path.resolve(rootDir, 'webhook.gs');
+        if (version !== 'unknown' && fs.existsSync(webhookPath)) {
+          const whRaw = fs.readFileSync(webhookPath, 'utf-8');
+          const whUpdated = whRaw
+            .replace(/^(\s*\*\s*VERSION:\s*)v[\d.]+/m, `$1${version}`)
+            .replace(/^(var\s+GATE_BACKEND_VERSION\s*=\s*['"])v[\d.]+(['"];)/m, `$1${version}$2`);
+          if (whUpdated !== whRaw) {
+            fs.writeFileSync(webhookPath, whUpdated, 'utf-8');
+          }
+        }
       } catch (err) {
         console.warn('[gate-version-json] failed to generate public/version.json:', err);
       }

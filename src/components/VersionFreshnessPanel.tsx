@@ -38,7 +38,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Info, RefreshCw, RotateCcw } from 'lucide-react';
 import { VERSION } from '../config/version';
-import { resetAllLocalCacheAndReload } from '../config/webhookConfig';
+import { CANONICAL_WEBHOOK_URL, resetAllLocalCacheAndReload } from '../config/webhookConfig';
 import { compareVersions, FORCE_VERSION_CHECK_EVENT } from './VersionCheckBanner';
 import { getPendingSyncTransactions } from '../services/transactionService';
 import { useLanguage, TranslationFunction } from '../utils/i18n';
@@ -151,9 +151,26 @@ async function fetchVersionMeta(): Promise<{ version: string; buildTime: string 
   }
 }
 
+async function fetchBackendWebhookVersion(): Promise<string | null> {
+  try {
+    const url = (CANONICAL_WEBHOOK_URL || '').trim();
+    if (!url) return null;
+    const res = await fetch(`${url}${url.includes('?') ? '&' : '?'}action=ping`, { cache: 'no-store' });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data && typeof data.backendVersion === 'string') {
+      return String(data.backendVersion).trim() || null;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export default function VersionFreshnessPanel() {
   const { t } = useLanguage();
   const [buildTimeIso, setBuildTimeIso] = useState<string>('');
+  const [backendVersion, setBackendVersion] = useState<string | null>(null);
   const [syncTs, setSyncTs] = useState<number | null>(null);
   const [pendingCount, setPendingCount] = useState<number>(0);
   const [checking, setChecking] = useState(false);
@@ -172,6 +189,9 @@ export default function VersionFreshnessPanel() {
     void fetchVersionMeta().then((meta) => {
       if (meta?.buildTime) setBuildTimeIso(meta.buildTime);
     });
+    void fetchBackendWebhookVersion().then((bv) => {
+      if (bv) setBackendVersion(bv);
+    });
     const onSynced = (e: Event) => {
       const detail = (e as CustomEvent)?.detail as { timestamp?: unknown } | undefined;
       const ts = detail && typeof detail.timestamp === 'number' ? detail.timestamp : NaN;
@@ -187,7 +207,11 @@ export default function VersionFreshnessPanel() {
     setChecking(true);
     setStatus(null);
     try {
-      const meta = await fetchVersionMeta();
+      const [meta, bv] = await Promise.all([
+        fetchVersionMeta(),
+        fetchBackendWebhookVersion()
+      ]);
+      if (bv) setBackendVersion(bv);
       if (!meta) {
         setStatus({ tone: 'err', text: t.verFreshCheckFailed });
         return;
@@ -215,6 +239,8 @@ export default function VersionFreshnessPanel() {
     // Give the modal one frame to paint its busy state before the reload.
     window.setTimeout(() => resetAllLocalCacheAndReload(), 60);
   }, []);
+
+  const isBackendInSync = backendVersion === VERSION;
 
   return (
     <div className="bg-white rounded-xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4">
@@ -253,10 +279,38 @@ export default function VersionFreshnessPanel() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
         <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
           <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">{t.verFreshAppVersion}</p>
-          <p className="text-xs font-bold text-[#00204A] font-mono">{VERSION}</p>
+          <div className="flex items-center gap-2 mt-0.5">
+            <p className="text-xs font-bold text-[#00204A] font-mono">{VERSION}</p>
+            <span className="text-[10px] px-1.5 py-0.5 rounded bg-teal-50 text-teal-700 border border-teal-200 font-semibold">
+              {t('verFreshBackendRepoVersion', { version: VERSION })}
+            </span>
+          </div>
+        </div>
+        <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+          <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">{t.verFreshBackendLiveLabel}</p>
+          <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+            <p className="text-xs font-bold text-[#00204A] font-mono">
+              {backendVersion || 'v3.15.x–v3.17.8'}
+            </p>
+            {backendVersion ? (
+              <span
+                className={`text-[10px] px-1.5 py-0.5 rounded font-semibold border ${
+                  isBackendInSync
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : 'bg-amber-50 text-amber-800 border-amber-200'
+                }`}
+              >
+                {isBackendInSync ? t.verFreshBackendSyncBadge : t('verFreshBackendOutdatedBadge', { version: VERSION })}
+              </span>
+            ) : (
+              <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 font-medium">
+                {t('verFreshBackendCopyHint', { version: VERSION })}
+              </span>
+            )}
+          </div>
         </div>
         <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
           <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">{t.verFreshBuildTime}</p>
@@ -268,7 +322,7 @@ export default function VersionFreshnessPanel() {
             {syncTs ? formatStampId(syncTs) : t.verFreshNoFullSync}
           </p>
         </div>
-        <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+        <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 sm:col-span-2">
           <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">{t.verFreshDataSource}</p>
           <p className="text-xs font-semibold text-slate-800">{source.label}</p>
           <p className="text-[10px] text-slate-500">{source.detail}</p>

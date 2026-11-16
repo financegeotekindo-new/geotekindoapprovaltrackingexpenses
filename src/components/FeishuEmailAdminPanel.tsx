@@ -27,6 +27,7 @@ import {
   testFeishuAndEmailNotification,
   upsertFeishuMapping
 } from '../services/feishuService';
+import { useLanguage } from '../utils/i18n';
 
 interface FeishuEmailAdminPanelProps {
   currentUserEmail?: string;
@@ -40,6 +41,7 @@ export default function FeishuEmailAdminPanel({
   currentUserEmail,
   showToast
 }: FeishuEmailAdminPanelProps) {
+  const { t, language } = useLanguage();
   const [subTab, setSubTab] = useState<AdminSubTab>('config');
   const [loading, setLoading] = useState(false);
   const [savingConfig, setSavingConfig] = useState(false);
@@ -380,10 +382,10 @@ export default function FeishuEmailAdminPanel({
           </div>
           <div>
             <h4 className="font-bold text-sm text-[#00204A]">
-              Integrasi Bot Feishu Interaktif & Email Internal Perusahaan
+              {t.feishuPanelTitle}
             </h4>
             <p className="text-xs text-slate-500 mt-0.5">
-              Kelola notifikasi approval 2-jalur (Feishu Card + Email HTML), pemetaan Open ID staf, dan link deep-link AI Studio.
+              {t.feishuPanelSub}
             </p>
           </div>
         </div>
@@ -396,7 +398,7 @@ export default function FeishuEmailAdminPanel({
             className="px-3.5 py-2 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1.5 transition whitespace-nowrap shrink-0"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>{loading ? 'Memuat...' : 'Muat Ulang Data'}</span>
+            <span>{loading ? t.settingsLoading : t.feishuRefreshBtn}</span>
           </button>
         </div>
       </div>
@@ -404,7 +406,7 @@ export default function FeishuEmailAdminPanel({
       {/* Status Bar Ringkas */}
       <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
         <div className="p-3 rounded-lg border border-slate-200 bg-slate-50/70">
-          <span className="text-[11px] text-slate-500 block">Status Bot Feishu</span>
+          <span className="text-[11px] text-slate-500 block">{t.feishuStatusBotCard}</span>
           <div className="flex items-center gap-1.5 mt-1">
             {feishuEnabled && hasCredentials ? (
               <CheckCircle2 className="w-4 h-4 text-[#00A859] shrink-0" />
@@ -413,16 +415,16 @@ export default function FeishuEmailAdminPanel({
             )}
             <span className="text-xs font-bold text-[#00204A]">
               {!feishuEnabled
-                ? 'Nonaktif (OFF)'
+                ? t.feishuStatusInactive
                 : hasCredentials
-                  ? `Aktif (${cardMode === 'INTERACTIVE' ? 'Kartu Interaktif' : 'Teks'})`
-                  : 'Menunggu App ID/Secret'}
+                  ? `${t.feishuStatusActive} (${cardMode === 'INTERACTIVE' ? (language === 'zh' ? '交互卡片' : language === 'en' ? 'Interactive Card' : 'Kartu Interaktif') : (language === 'zh' ? '文本' : language === 'en' ? 'Text' : 'Teks')})`
+                  : t.feishuSecretMissing}
             </span>
           </div>
         </div>
 
         <div className="p-3 rounded-lg border border-slate-200 bg-slate-50/70">
-          <span className="text-[11px] text-slate-500 block">Email Internal Perusahaan</span>
+          <span className="text-[11px] text-slate-500 block">{t.feishuStatusEmailCard}</span>
           <div className="flex items-center gap-1.5 mt-1">
             {emailEnabled ? (
               <CheckCircle2 className="w-4 h-4 text-[#00A859] shrink-0" />
@@ -430,26 +432,26 @@ export default function FeishuEmailAdminPanel({
               <XCircle className="w-4 h-4 text-slate-400 shrink-0" />
             )}
             <span className="text-xs font-bold text-[#00204A]">
-              {emailEnabled ? 'Aktif (HTML + Tombol Approval)' : 'Nonaktif (OFF)'}
+              {emailEnabled ? t.feishuStatusActive : t.feishuStatusInactive}
             </span>
           </div>
         </div>
 
         <div className="p-3 rounded-lg border border-slate-200 bg-slate-50/70">
-          <span className="text-[11px] text-slate-500 block">Akun Feishu Terhubung</span>
+          <span className="text-[11px] text-slate-500 block">{t.feishuStatusMappingCard}</span>
           <span className="text-xs font-bold font-mono tabular-nums text-[#00204A] mt-1 block">
-            {mappedActiveCount} / {combinedRows.length} User Aktif
+            {mappedActiveCount} / {combinedRows.length} {t.feishuMappedUsersUnit}
           </span>
         </div>
 
         <div className="p-3 rounded-lg border border-slate-200 bg-slate-50/70">
           <span className="text-[11px] text-slate-500 block">Deep-Link AI Studio</span>
-          <span className="text-xs font-bold text-[#00204A] mt-1 block truncate" title={gateAppUrl || 'Belum diatur'}>
+          <span className="text-xs font-bold text-[#00204A] mt-1 block truncate" title={gateAppUrl || '-'}>
             {gateAppUrl === currentOrigin
-              ? 'Tersambung ke URL Saat Ini'
+              ? t.feishuConnectedBadge
               : gateAppUrl
                 ? gateAppUrl
-                : 'Belum Diatur'}
+                : t.feishuUnmappedBadge}
           </span>
         </div>
       </div>
@@ -457,7 +459,7 @@ export default function FeishuEmailAdminPanel({
       {loadError && (
         <div className="p-3.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
-            <p className="font-bold">Catatan Koneksi Backend Webhook:</p>
+            <p className="font-bold">Webhook:</p>
             <p className="mt-0.5">{loadError}</p>
           </div>
           <button
@@ -465,7 +467,7 @@ export default function FeishuEmailAdminPanel({
             onClick={loadData}
             className="px-3 py-1.5 rounded-lg bg-amber-800 text-white text-xs font-semibold whitespace-nowrap shrink-0"
           >
-            Coba Lagi
+            {t.feishuRefreshBtn}
           </button>
         </div>
       )}
@@ -480,7 +482,7 @@ export default function FeishuEmailAdminPanel({
           }`}
         >
           <Settings2 className="w-3.5 h-3.5" />
-          <span>1. Konfigurasi & Uji Koneksi</span>
+          <span>1. {t.feishuTabConfig}</span>
         </button>
         <button
           type="button"
@@ -490,7 +492,7 @@ export default function FeishuEmailAdminPanel({
           }`}
         >
           <UserCheck className="w-3.5 h-3.5" />
-          <span>2. Pemetaan Akun Feishu ({mappedActiveCount}/{combinedRows.length})</span>
+          <span>2. {t.feishuTabMappings} ({mappedActiveCount}/{combinedRows.length})</span>
         </button>
         <button
           type="button"
@@ -500,7 +502,7 @@ export default function FeishuEmailAdminPanel({
           }`}
         >
           <MessageSquare className="w-3.5 h-3.5" />
-          <span>3. Riwayat Log Notifikasi ({logs.length})</span>
+          <span>3. {t.feishuTabLogs} ({logs.length})</span>
         </button>
       </div>
 
@@ -513,9 +515,9 @@ export default function FeishuEmailAdminPanel({
               <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-3">
                 <div className="flex items-center justify-between">
                   <div>
-                    <h5 className="text-xs font-bold text-[#00204A]">Notifikasi Bot Feishu (Lark IM)</h5>
+                    <h5 className="text-xs font-bold text-[#00204A]">{t.feishuEnableBotTitle}</h5>
                     <p className="text-[11px] text-slate-500">
-                      Kirim pesan otomatis ke aplikasi Feishu SM, PM, Maker, dan Finance.
+                      {t.feishuEnableBotSub}
                     </p>
                   </div>
                   <input
@@ -528,7 +530,7 @@ export default function FeishuEmailAdminPanel({
 
                 <div className="pt-2 border-t border-slate-200/70">
                   <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                    Format Pesan Bot Feishu
+                    {language === 'zh' ? '飞书消息卡片模式' : language === 'en' ? 'Feishu Bot Message Format' : 'Format Pesan Bot Feishu'}
                   </label>
                   <select
                     value={cardMode}
@@ -536,9 +538,9 @@ export default function FeishuEmailAdminPanel({
                     className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white text-slate-800 font-medium"
                   >
                     <option value="INTERACTIVE">
-                      Kartu Interaktif (Tombol Setujui & Tolak Langsung ke AI Studio)
+                      {language === 'zh' ? '交互式卡片 (含批准与驳回按钮)' : language === 'en' ? 'Interactive Card (Approve & Reject Buttons)' : 'Kartu Interaktif (Tombol Setujui & Tolak Langsung ke AI Studio)'}
                     </option>
-                    <option value="TEXT">Pesan Teks Biasa (Plain Text)</option>
+                    <option value="TEXT">{language === 'zh' ? '纯文本消息 (Plain Text)' : language === 'en' ? 'Plain Text Message' : 'Pesan Teks Biasa (Plain Text)'}</option>
                   </select>
                 </div>
               </div>
@@ -547,9 +549,9 @@ export default function FeishuEmailAdminPanel({
               <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-3">
                 <div className="flex items-center justify-between">
                   <div>
-                    <h5 className="text-xs font-bold text-[#00204A]">Notifikasi Email Internal Perusahaan</h5>
+                    <h5 className="text-xs font-bold text-[#00204A]">{t.feishuEnableEmailTitle}</h5>
                     <p className="text-[11px] text-slate-500">
-                      Kirim email HTML resmi lengkap dengan tombol Setujui & Tolak ke email user.
+                      {t.feishuEnableEmailSub}
                     </p>
                   </div>
                   <input
@@ -562,7 +564,7 @@ export default function FeishuEmailAdminPanel({
 
                 <div className="pt-2 border-t border-slate-200/70">
                   <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                    Email Akuntan / Finance Penerima Voucher Approved
+                    {t.feishuEmailSenderLabel}
                   </label>
                   <input
                     type="email"
@@ -580,10 +582,10 @@ export default function FeishuEmailAdminPanel({
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
                   <label className="block text-xs font-bold text-[#00204A]">
-                    Tautan Aplikasi GATE di AI Studio (<span className="font-mono">GATE_APP_URL</span>)
+                    {t.feishuGateAppUrlLabel} (<span className="font-mono">GATE_APP_URL</span>)
                   </label>
                   <p className="text-[11px] text-slate-500">
-                    Digunakan oleh tombol <strong>Setujui Voucher</strong> & <strong>Tolak Voucher</strong> di Kartu Feishu dan Email Internal.
+                    {t.feishuAutoSyncDesc}
                   </p>
                 </div>
                 {currentOrigin && (
@@ -594,7 +596,7 @@ export default function FeishuEmailAdminPanel({
                     className="px-3 py-1.5 rounded-lg bg-[#002B7F] hover:bg-[#00204A] text-white text-xs font-semibold flex items-center gap-1.5 transition whitespace-nowrap shrink-0"
                   >
                     <Link2 className="w-3.5 h-3.5" />
-                    <span>Gunakan URL AI Studio Saat Ini</span>
+                    <span>{t.feishuUseCurrentUrlBtn}</span>
                   </button>
                 )}
               </div>
@@ -613,20 +615,20 @@ export default function FeishuEmailAdminPanel({
                 <div className="flex items-center gap-2">
                   <KeyRound className="w-4 h-4 text-[#00204A]" />
                   <h5 className="text-xs font-bold text-[#00204A]">
-                    Kredensial Bot Feishu (<span className="font-mono">ScriptProperties</span>)
+                    {t.feishuAutoSyncTitle} (<span className="font-mono">ScriptProperties</span>)
                   </h5>
                 </div>
                 <span className="text-[11px] font-semibold text-slate-600">
-                  {hasCredentials ? 'Tersimpan Aman di Server GAS' : 'Belum Diisi'}
+                  {hasCredentials ? t.feishuSecretConfigured : t.feishuSecretMissing}
                 </span>
               </div>
               <p className="text-[11px] text-slate-500">
-                Masukkan <strong>App ID</strong> dan <strong>App Secret</strong> dari Feishu Developer Console. Kredensial disimpan langsung di <code>PropertiesService.getScriptProperties()</code> Google Apps Script dan tidak pernah diekspos ke browser.
+                {t.feishuCallbackNote}
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                    FEISHU_APP_ID
+                    {t.feishuAppIdLabel}
                   </label>
                   <input
                     type="text"
@@ -638,13 +640,13 @@ export default function FeishuEmailAdminPanel({
                 </div>
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                    FEISHU_APP_SECRET {hasCredentials && '(Kosongkan jika tidak ingin mengubah)'}
+                    {t.feishuAppSecretLabel}
                   </label>
                   <input
                     type="password"
                     value={feishuAppSecret}
                     onChange={e => setFeishuAppSecret(e.target.value)}
-                    placeholder={hasCredentials ? '••••••••••••••••••••••••' : 'Masukkan App Secret Feishu'}
+                    placeholder={hasCredentials ? '••••••••••••••••••••••••' : 'App Secret'}
                     className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white text-slate-800 font-mono"
                   />
                 </div>
@@ -658,7 +660,7 @@ export default function FeishuEmailAdminPanel({
                 className="px-4 py-2 rounded-lg bg-[#00A859] hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 transition shadow-xs whitespace-nowrap shrink-0"
               >
                 <CheckCircle2 className="w-4 h-4" />
-                <span>{savingConfig ? 'Menyimpan...' : 'Simpan Konfigurasi Feishu & Email'}</span>
+                <span>{savingConfig ? t.feishuSavingBtn : t.feishuSaveConfigBtn}</span>
               </button>
             </div>
           </form>
@@ -667,12 +669,12 @@ export default function FeishuEmailAdminPanel({
           <div className="pt-4 border-t border-slate-200 space-y-3">
             <h5 className="text-xs font-bold text-[#00204A] flex items-center gap-1.5">
               <Send className="w-3.5 h-3.5 text-[#0F9E8E]" />
-              <span>Uji Koneksi Token Feishu & Kirim Pesan Tes</span>
+              <span>{t.feishuTestTitle}</span>
             </h5>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
               <div>
                 <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                  Target Feishu Open ID (Opsional)
+                  {t.feishuTestOpenIdLabel}
                 </label>
                 <input
                   type="text"
@@ -684,7 +686,7 @@ export default function FeishuEmailAdminPanel({
               </div>
               <div>
                 <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                  Target Email Internal (Opsional)
+                  {t.feishuTestEmailTargetLabel}
                 </label>
                 <input
                   type="email"
@@ -701,7 +703,7 @@ export default function FeishuEmailAdminPanel({
                 className="px-4 py-2 rounded-lg bg-[#00204A] hover:bg-[#002B7F] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap shrink-0"
               >
                 <Send className="w-3.5 h-3.5" />
-                <span>{testingConn ? 'Menguji...' : 'Jalankan Tes Kirim'}</span>
+                <span>{testingConn ? t.feishuTestSendingBtn : t.feishuTestSendBtn}</span>
               </button>
             </div>
 
@@ -730,7 +732,7 @@ export default function FeishuEmailAdminPanel({
                 type="text"
                 value={mappingSearch}
                 onChange={e => setMappingSearch(e.target.value)}
-                placeholder="Cari nama staf, email GATE, role, atau Open ID..."
+                placeholder={t.feishuSearchMappingPlaceholder}
                 className="w-full pl-8 pr-3 py-2 text-xs rounded-lg border border-slate-300 bg-white text-slate-800"
               />
             </div>
@@ -744,7 +746,7 @@ export default function FeishuEmailAdminPanel({
               >
                 <Sparkles className={`w-3.5 h-3.5 ${lookingUpAll ? 'animate-spin' : ''}`} />
                 <span>
-                  {lookingUpAll ? 'Mencari Open ID...' : 'Auto-Lookup Semua Open ID via Email'}
+                  {lookingUpAll ? t.settingsLoading : t.feishuAutoLookupAllBtn}
                 </span>
               </button>
 
@@ -763,7 +765,7 @@ export default function FeishuEmailAdminPanel({
                 className="px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold flex items-center gap-1.5 transition whitespace-nowrap shrink-0"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>Tambah / Edit Manual</span>
+                <span>{t.feishuManualAddBtn}</span>
               </button>
             </div>
           </div>
@@ -776,21 +778,21 @@ export default function FeishuEmailAdminPanel({
             >
               <div className="flex items-center justify-between">
                 <h5 className="text-xs font-bold text-[#00204A]">
-                  Form Pemetaan Akun GATE ke Feishu Open ID
+                  {t.feishuManualFormTitle}
                 </h5>
                 <button
                   type="button"
                   onClick={() => setShowMappingForm(false)}
                   className="text-xs text-slate-500 hover:text-slate-800 underline"
                 >
-                  Tutup
+                  {t.feishuCloseBtn}
                 </button>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                    Email Login GATE (Wajib)
+                    {t.userEmailLabel} (GATE)
                   </label>
                   <input
                     type="email"
@@ -803,7 +805,7 @@ export default function FeishuEmailAdminPanel({
                 </div>
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                    Email / No. HP di Feishu (Untuk Auto-Lookup)
+                    {t.userEmailLabel} / {t.userPhoneLabel} (Feishu)
                   </label>
                   <div className="flex gap-1.5">
                     <input
@@ -818,7 +820,7 @@ export default function FeishuEmailAdminPanel({
                           setEditMobileForLookup(v);
                         }
                       }}
-                      placeholder="Email Feishu atau +62812..."
+                      placeholder="Email Feishu / +62812..."
                       className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white font-mono"
                     />
                     <button
@@ -829,13 +831,13 @@ export default function FeishuEmailAdminPanel({
                       disabled={!editGateEmail || lookingUpEmail === editGateEmail}
                       className="px-2.5 py-2 rounded-lg bg-[#00204A] text-white text-xs font-semibold whitespace-nowrap shrink-0"
                     >
-                      Cari ID
+                      {t.feishuLookupBtn}
                     </button>
                   </div>
                 </div>
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                    Feishu Open ID (<span className="font-mono">ou_...</span>)
+                    {t.feishuThOpenId} (<span className="font-mono">ou_...</span>)
                   </label>
                   <input
                     type="text"
@@ -850,13 +852,13 @@ export default function FeishuEmailAdminPanel({
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                    Nama Staf di Feishu
+                    {t.userNameLabel} (Feishu)
                   </label>
                   <input
                     type="text"
                     value={editFeishuName}
                     onChange={e => setEditFeishuName(e.target.value)}
-                    placeholder="Nama Lengkap"
+                    placeholder={t.userNameLabel}
                     className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white"
                   />
                 </div>
@@ -868,7 +870,7 @@ export default function FeishuEmailAdminPanel({
                       onChange={e => setEditNotifyEnabled(e.target.checked)}
                       className="w-4 h-4 accent-[#00A859] rounded"
                     />
-                    <span>Notifikasi Aktif</span>
+                    <span>{t.feishuStatusActive}</span>
                   </label>
                 </div>
                 <div className="flex justify-end">
@@ -877,7 +879,7 @@ export default function FeishuEmailAdminPanel({
                     disabled={savingMapping}
                     className="px-4 py-2 rounded-lg bg-[#00A859] hover:bg-emerald-700 text-white text-xs font-bold whitespace-nowrap shrink-0"
                   >
-                    {savingMapping ? 'Menyimpan...' : 'Simpan Mapping'}
+                    {savingMapping ? t.feishuSavingBtn : t.feishuSaveMappingBtn}
                   </button>
                 </div>
               </div>
@@ -889,18 +891,18 @@ export default function FeishuEmailAdminPanel({
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-600">
-                  <th className="py-2.5 px-3">Nama & Email GATE</th>
-                  <th className="py-2.5 px-3">Role & Proyek</th>
-                  <th className="py-2.5 px-3">Feishu Open ID</th>
-                  <th className="py-2.5 px-3">Status Kanal</th>
-                  <th className="py-2.5 px-3 text-right">Aksi</th>
+                  <th className="py-2.5 px-3">{t.feishuThUser}</th>
+                  <th className="py-2.5 px-3">{t.feishuThRoleProject}</th>
+                  <th className="py-2.5 px-3">{t.feishuThOpenId}</th>
+                  <th className="py-2.5 px-3">{t.feishuThNotifyStatus}</th>
+                  <th className="py-2.5 px-3 text-right">{t.feishuThActions}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs">
                 {combinedRows.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="py-6 text-center text-slate-400">
-                      Tidak ada data pengguna yang cocok dengan pencarian.
+                      {t.umEmptyList}
                     </td>
                   </tr>
                 ) : (
@@ -920,16 +922,16 @@ export default function FeishuEmailAdminPanel({
                           {r.openId ? (
                             <span className="text-[#00204A] font-semibold">{r.openId}</span>
                           ) : (
-                            <span className="text-slate-400">Belum terpetakan</span>
+                            <span className="text-slate-400">{t.feishuUnmappedBadge}</span>
                           )}
                         </td>
                         <td className="py-2.5 px-3">
                           <div className="text-[11px] text-slate-700">
                             <span>
-                              Feishu: {isMapped && r.notifyEnabled ? 'Aktif' : 'Belum / Off'}
+                              Feishu: {isMapped && r.notifyEnabled ? t.feishuStatusActive : t.feishuStatusInactive}
                             </span>
                             <span aria-hidden="true"> · </span>
-                            <span>Email: {emailEnabled ? 'Aktif' : 'Off'}</span>
+                            <span>Email: {emailEnabled ? t.feishuStatusActive : t.feishuStatusInactive}</span>
                           </div>
                         </td>
                         <td className="py-2.5 px-3 text-right">
@@ -939,16 +941,16 @@ export default function FeishuEmailAdminPanel({
                               onClick={() => handleSingleLookup(r.gateEmail, r.feishuEmail)}
                               disabled={lookingUpEmail === r.gateEmail}
                               className="px-2.5 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold whitespace-nowrap shrink-0"
-                              title="Cari Open ID otomatis dari email Feishu"
+                              title={t.feishuLookupBtn}
                             >
-                              {lookingUpEmail === r.gateEmail ? 'Mencari...' : 'Auto-Lookup'}
+                              {lookingUpEmail === r.gateEmail ? t.settingsLoading : t.feishuLookupBtn}
                             </button>
                             <button
                               type="button"
                               onClick={() => handleOpenEditMapping(r)}
                               className="px-2.5 py-1 rounded-md bg-blue-50 hover:bg-blue-100 text-[#002B7F] text-[11px] font-semibold whitespace-nowrap shrink-0"
                             >
-                              Edit ID
+                              {t.feishuEditBtn}
                             </button>
                             {r.openId && (
                               <button
@@ -965,7 +967,7 @@ export default function FeishuEmailAdminPanel({
                                 }
                                 className="px-2.5 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold whitespace-nowrap shrink-0"
                               >
-                                {r.notifyEnabled ? 'Matikan' : 'Aktifkan'}
+                                {r.notifyEnabled ? t.feishuStatusInactive : t.feishuStatusActive}
                               </button>
                             )}
                           </div>
@@ -992,7 +994,7 @@ export default function FeishuEmailAdminPanel({
                   logFilter === 'ALL' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
                 }`}
               >
-                Semua ({logs.length})
+                {t.feishuLogFilterAll} ({logs.length})
               </button>
               <button
                 type="button"
@@ -1001,7 +1003,7 @@ export default function FeishuEmailAdminPanel({
                   logFilter === 'SUCCESS' ? 'bg-white text-[#00A859] shadow-xs' : 'text-slate-600'
                 }`}
               >
-                Terkirim ({logs.filter(l => l.success).length})
+                {t.feishuSuccessCountUnit} ({logs.filter(l => l.success).length})
               </button>
               <button
                 type="button"
@@ -1010,7 +1012,7 @@ export default function FeishuEmailAdminPanel({
                   logFilter === 'SKIPPED_OR_ERR' ? 'bg-white text-amber-700 shadow-xs' : 'text-slate-600'
                 }`}
               >
-                Dilewati / Gagal ({logs.filter(l => !l.success).length})
+                {language === 'zh' ? '跳过 / 失败' : language === 'en' ? 'Skipped / Failed' : 'Dilewati / Gagal'} ({logs.filter(l => !l.success).length})
               </button>
             </div>
           </div>
@@ -1019,18 +1021,18 @@ export default function FeishuEmailAdminPanel({
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-600">
-                  <th className="py-2.5 px-3">Waktu</th>
-                  <th className="py-2.5 px-3">Kanal</th>
-                  <th className="py-2.5 px-3">Voucher & Status</th>
-                  <th className="py-2.5 px-3">Penerima</th>
-                  <th className="py-2.5 px-3">Hasil Pengiriman</th>
+                  <th className="py-2.5 px-3">{t.feishuThTime}</th>
+                  <th className="py-2.5 px-3">{t.feishuThChannel}</th>
+                  <th className="py-2.5 px-3">{t.colVoucher} & {t.colStatus}</th>
+                  <th className="py-2.5 px-3">{t.feishuThTarget}</th>
+                  <th className="py-2.5 px-3">{t.feishuThDetail}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs">
                 {filteredLogs.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="py-6 text-center text-slate-400">
-                      Belum ada riwayat pengiriman notifikasi.
+                      {t.feishuLogEmpty}
                     </td>
                   </tr>
                 ) : (
@@ -1067,11 +1069,11 @@ export default function FeishuEmailAdminPanel({
                           {l.success ? (
                             <span className="text-[#00A859] font-semibold flex items-center gap-1">
                               <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                              <span>Terkirim ({l.messageId || 'OK'})</span>
+                              <span>{t.feishuSuccessCountUnit} ({l.messageId || 'OK'})</span>
                             </span>
                           ) : (
                             <span className="text-amber-700 text-[11px]">
-                              {l.error || 'Dilewati'}
+                              {l.error || '-'}
                             </span>
                           )}
                         </td>
