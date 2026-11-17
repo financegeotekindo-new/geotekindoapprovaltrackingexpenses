@@ -1,6 +1,16 @@
 # Changelog
 All notable changes to this project will be documented in this file.
 
+## [v3.17.12] - 2026-11-17
+### Cleanup Batch B — Penghapusan 9 Rute Backend Mati (user-approved "clean unused", per audit codebase GATE)
+Semua perubahan hanya di `webhook.gs` — **frontend nol perubahan**. Setiap rute diverifikasi dengan double-grep (referensi statis + referensi string di `handlePayload`, `SESSION_REQUIRED_ACTIONS`, registri `RBAC_*_ACTIONS`, dan seluruh `src/`/`scripts/`) sebelum dihapus; bukti per rute ada di `gate_cleanup_batchB_evidence.md`.
+- **`create_user`** (DISETUJUI user untuk dihapus): menghapus entri dispatch + `handleCreateUser` + `validateNewUserInput_` + konstanta `CREATE_USER_ALLOWED_ROLES` (hanya dipakai rute ini). Rute ini sepenuhnya terimplementasi tetapi tidak pernah dipanggil layar mana pun — endpoint privilese dormant.
+- **`create_sheet_tab`, `get_headers`, `list_drive_folder`, `sync_users`, `batch_update_transactions`**: menghapus entri dispatch + entri registri (`RBAC_*_ACTIONS`, `SESSION_REQUIRED_ACTIONS`, `readOnlyActions`). Nol referensi frontend (string maupun statis). Catatan: `sync_users` hanya me-loop `handleUpdateUser` yang TETAP ADA (dipakai `update_user` yang hidup); blok `batch_update_transactions` membawa satu pemanggilan notifikasi Feishu yang ikut terhapus — tidak ada dampak karena rute tersebut memang tidak pernah dipanggil frontend.
+- **`migrate_passwords` & `reset_all_passwords`**: hanya entri dispatch HTTP yang dihapus; fungsi `migratePasswords` / `resetAllPasswords` DIPERTAHANKAN karena masih dipakai entry point editor GAS `runMigrationNow` / `runResetAllPasswordsNow` (operasi manual tetap bisa dijalankan dari editor Apps Script).
+- **`revoke_user_session`** (item tambahan): double-grep ulang mengonfirmasi nol pemanggil frontend setelah Batch A menghapus wrapper `revokeUserSessions` di `sessionService.ts` — entri dispatch + registri dihapus. Fungsi `revokeUserSession` DIPERTAHANKAN (masih dipakai `revokeAllUserSessions`, aksi `revoke_all_user_sessions` yang hidup). Satu-satunya sisa sebutan adalah komentar non-fungsional di `src/components/LoginPage.tsx:175` (tidak diubah — bukan referensi fungsional).
+- **Verifikasi**: `node --check` pada `webhook.gs` 0 error; grep seluruh repo atas 9 nama rute = nol hit di kode (kecuali komentar non-fungsional LoginPage.tsx:175 dan entri CHANGELOG ini); patch base = status setelah Batch A (v3.17.11), `git apply --check` bersih.
+- **Versi**: `src/config/version.ts`, header `VERSION:` & `GATE_BACKEND_VERSION` di `webhook.gs` `v3.17.11` → `v3.17.12`; file berubah: `webhook.gs`, `src/config/version.ts`, `CHANGELOG.md`.
+
 ## [v3.17.11] - 2026-11-17
 ### Cleanup Batch A — Zero-Risk Dead Code Removal (user-approved "clean unused", per GATE codebase audit)
 - **Item 1 — 12 unused imports (audit §3.4)**: menghapus import yang tidak terpakai di `src/App.tsx` (`fetchUsersFromGoogleSheet`, `GEOTEKINDO_WARNA_LOGO_BASE64`), `src/components/LoginPage.tsx` (`ShieldCheck`, `Lock`, `GateLogoIcon`), `src/components/PettyCashVoucherCard.tsx` (`Sparkles`), `src/services/autoSyncService.ts` (`getSharedWebhookUrl`, `CANONICAL_WEBHOOK_SECRET`), `src/services/transactionService.ts` (`normalizeToStandardCategory`), `src/services/unifiedSheetSyncService.ts` (`ProjectInfo`, `Transaction`, `UserProfile`).

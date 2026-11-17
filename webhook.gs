@@ -1,7 +1,7 @@
 /**
  * GATE APP - CENTRALIZED GOOGLE WORKSPACE BRIDGE (Webhook.gs)
  * PT. GEOTEKINDO - PETTY CASH SYSTEM
- * VERSION: v3.17.11
+ * VERSION: v3.17.12
  * 
  * =========================================================================
  * DAFTAR PERBAIKAN 10 BUG UTAMA, TAB CASHONHAND & FITUR IDEMPOTENCY WAJIB:
@@ -38,7 +38,7 @@
  * 7. Tempelkan URL tersebut ke aplikasi GATE di menu 'Google Workspace Terpusat'.
  */
 
-var GATE_BACKEND_VERSION = 'v3.17.11';
+var GATE_BACKEND_VERSION = 'v3.17.12';
 
 var TARGET_SPREADSHEET_ID = (function() {
   try {
@@ -244,11 +244,11 @@ function getActorRole(ss, email) {
 /* ==RBAC-PURE-BEGIN== */
 // v3.17.0: RBAC section dibungkus marker PURE agar bisa diuji unit oleh
 // scripts/test_fix_voucher_rbac.cjs (pola sama dengan PS-PURE / PS2-PURE).
-var RBAC_READ_ACTIONS = ['get_headers', 'get_transactions', 'read_transactions', 'read', 'list', 'get_cash_on_hand', 'read_cash_on_hand', 'read_users', 'read_sheet', 'inspect_header_setup', 'list_projects'];
+var RBAC_READ_ACTIONS = ['get_transactions', 'read_transactions', 'read', 'list', 'get_cash_on_hand', 'read_cash_on_hand', 'read_users', 'read_sheet', 'inspect_header_setup', 'list_projects'];
 var RBAC_CREATE_ACTIONS = ['upload_attachment', 'append_transaction', 'batch_append', 'send_approval_reminder'];
 // v3.17.0: 'fix_voucher_numbers' terdaftar di sini sebagai registri kanonik + jaring
 // pengaman (ADMIN-only). Jalur aktifnya adalah cabang khusus di checkRbac di bawah.
-var RBAC_ADMIN_ACTIONS = ['delete_transaction', 'init_cash_on_hand', 'add_cash_on_hand', 'migrate_passwords', 'reset_all_passwords', 'revoke_user_session', 'update_user', 'apply_header_format', 'batch_update_transactions', 'list_drive_folder', 'create_sheet_tab', 'sync_users', 'fix_voucher_numbers', 'get_feishu_admin_data', 'save_feishu_config', 'upsert_feishu_mapping', 'lookup_feishu_open_id', 'test_feishu_notify'];
+var RBAC_ADMIN_ACTIONS = ['delete_transaction', 'init_cash_on_hand', 'add_cash_on_hand', 'update_user', 'apply_header_format', 'fix_voucher_numbers', 'get_feishu_admin_data', 'save_feishu_config', 'upsert_feishu_mapping', 'lookup_feishu_open_id', 'test_feishu_notify'];
 
 function checkRbac(action, role, data) {
   // Login & baca: sudah digerbang authKey/rate-limit sendiri; semua user internal boleh.
@@ -1729,15 +1729,14 @@ function releaseLock_(lockHandle) {
 //   - checkProjectWriteScope_() short-circuits to {allowed:true} before any
 //     extra sheet read (one cheap getSheetByName is the only addition);
 //   - list_projects reports scopingEnabled:false with an empty project list;
-//   - create_project / create_user are brand-new routes no existing client
-//     calls (Super Admin-only; create_user was a PENDING-STEP0 stub in
-//     Phase 1 and is fully implemented in the Phase 2 block below).
+//   - create_project is a brand-new route no existing client calls
+//     (Super Admin-only).
 //
 // Phase 2 follow-up status (updated by the Phase 2 build — see the PS2
 // module header below for the full map):
 //   - Users.Project multi-value validation in update_user (W4) .... DONE (PS2)
-//   - full create_user implementation (W5) ........................ DONE (PS2,
-//       schema-safe; no longer blocked on Step 0)
+//   - the Phase-2 W5 user-creation route ........ REMOVED in v3.17.12 (dead
+//       route — zero client callers; deletion approved by the project owner)
 //   - server-side read filter for scoped users (W9) ............... DONE (PS2:
 //       get_transactions + read_sheet)
 //   - scoped gating for delete/append/batch paths ................. DONE (PS2,
@@ -2118,7 +2117,9 @@ function handleCreateProject(ss, data) {
 }
 
 // ============================================================================
-// PROJECT SCOPING — PHASE 2 (W4 close-out + W5 create_user + W9 read filter).
+// PROJECT SCOPING — PHASE 2 (W4 close-out + W9 read filter).
+// (The Phase-2 W5 user-creation route was removed in v3.17.12 as a dead
+// route — see CHANGELOG.)
 // Build base: v3.16.3 (603904a) + accepted Phase 1 packet. Same switch
 // semantics as Phase 1: PROJECT_SCOPING_ENABLED OFF (default) = byte-identical
 // legacy behaviour on every existing action; every hook short-circuits before
@@ -2130,19 +2131,16 @@ function handleCreateProject(ss, data) {
 //     (new rows: the effective payload project code; idempotent upserts: the
 //     stored row's project) — one violation rejects the whole call, so no
 //     partial write can occur
-//   - batch_update_transactions ... per-item gate (mirror of the W8 gate;
-//     one failing item does not abort the rest, matching the action's design)
 //   - delete_transaction .......... gate on the first matched row (fail-closed)
 //   - fix_voucher_numbers ......... gate on the row's current project AND the
 //     new voucher's prefix (both must lie inside the actor's scope)
 //   - upload_attachment ........... gate on the effective Drive subfolder code
-//   - update_user / sync_users .... W4 validation chain on assignedProject
-//     (sync_users loops handleUpdateUser, so it inherits the chain for free)
+//   - update_user ................. W4 validation chain on assignedProject
 //   - read_sheet on the db tab .... W9 read filter (closes the raw-read bypass)
 //   - get_transactions ............ W9 read filter
 //   Assessed and deliberately NOT project-scoped (no transaction-row target;
-//   remain ADMIN-role-gated): list_drive_folder, create_sheet_tab,
-//   apply_header_format, migrate_passwords. Full assessment in the manifest.
+//   remain ADMIN-role-gated): apply_header_format. Full assessment in the
+//   manifest.
 //   Cash on hand actions (init/get/add) wait for W7 (needs Step 0 sampling ③).
 //   Remaining PENDING-STEP0: voucher numbering scheme per project (W2),
 //   CashOnHand PROJECT column (W7).
@@ -2150,9 +2148,6 @@ function handleCreateProject(ss, data) {
 
 /* ==PS2-PURE-BEGIN== */
 var PROJECT_CODE_REGEX = /^[A-Z0-9_-]{2,20}$/;
-// Mirror of ALLOWED_ROLES inside handleUpdateUser (single source would be
-// nicer but the allowlist lives inline there; kept identical by test).
-var CREATE_USER_ALLOWED_ROLES = ['ADMIN', 'MAKER', 'SITE_MANAGER', 'PROJECT_MANAGER', 'VIEWER', 'OPERATOR'];
 
 /**
  * W4 pure validation chain for Users.Project assignments (multi-value).
@@ -2206,24 +2201,6 @@ function evaluateProjectAssignment_(opts) {
   return { valid: true, canonical: canonical };
 }
 
-/** Pure input validation for create_user: email format, name, role allowlist. */
-function validateNewUserInput_(opts) {
-  var o = opts || {};
-  var email = String(o.email || '').trim().toLowerCase();
-  if (!email) return { valid: false, error: 'email wajib diisi.' };
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    return { valid: false, error: 'Format email tidak valid: "' + email + '".' };
-  }
-  var name = String(o.name || '').trim();
-  if (!name) return { valid: false, error: 'name wajib diisi.' };
-  var role = normalizeRoleForRbac(String(o.role || ''));
-  if (!role) return { valid: false, error: 'role wajib diisi.' };
-  if (CREATE_USER_ALLOWED_ROLES.indexOf(role) === -1) {
-    return { valid: false, error: 'Role tidak valid: "' + role + '". Role yang diizinkan: ' + CREATE_USER_ALLOWED_ROLES.join(', ') + '.' };
-  }
-  return { valid: true, email: email, name: name, role: role };
-}
-
 /**
  * W9 pure read-filter predicate. scope = {filtering:false} (show everything)
  * or {filtering:true, projects:[...]}. Rows whose project cannot be resolved
@@ -2273,110 +2250,6 @@ function getTransactionReadScope_(ss, actorEmail) {
   var canonical = canonicaliseProjectField(info.projectsRaw);
   if (!canonical || canonical === 'ALL') return { filtering: false };
   return { filtering: true, projects: canonical.split(';') };
-}
-
-/**
- * W5 (Phase 2): full create_user — schema-safe by construction, which removes
- * the Step 0 dependency. Columns are resolved by header name using the exact
- * alias rules of handleUpdateUser; EMAIL and ROLE are mandatory-resolvable
- * (otherwise the call aborts and writes nothing); every other field is only
- * written into a resolvable column. Whatever the real Users header looks
- * like, this either maps onto it by name or refuses cleanly — it can never
- * misalign a column. Gate chain (authKey + session + Super-Admin-or-ADMIN)
- * is enforced at the dispatch point.
- */
-function handleCreateUser(ss, data) {
-  var d = data || {};
-  var inputCheck = validateNewUserInput_({
-    email: d.email || d.targetEmail,
-    name: d.name || d.userName,
-    role: d.role
-  });
-  if (!inputCheck.valid) return { success: false, error: inputCheck.error };
-  var email = inputCheck.email;
-  var name = inputCheck.name;
-  var role = inputCheck.role;
-
-  var passwordHash = String(d.newPasswordHash || '').trim().toLowerCase();
-  if (passwordHash && !/^[0-9a-f]{64}$/.test(passwordHash)) {
-    return { success: false, error: 'newPasswordHash harus hex SHA-256 64 karakter.' };
-  }
-
-  // Project assignment is optional. Empty stays empty (= legacy unrestricted
-  // marker). When scoping is ON the value goes through the W4 chain (format
-  // + assigner authority + registry existence); OFF keeps it as typed.
-  var projectRaw = d.assignedProject !== undefined ? d.assignedProject : d.project;
-  var projectValue = String(projectRaw === undefined || projectRaw === null ? '' : projectRaw).trim();
-  if (projectValue && isProjectScopingEnabled_(ss)) {
-    var paCheck = validateProjectAssignment_(ss, projectValue, String(d.actorEmail || ''));
-    if (!paCheck.valid) return { success: false, error: paCheck.error, projectAssignmentRejected: true };
-    projectValue = paCheck.canonical;
-  }
-
-  var out = withScriptLock_(function() {
-    var usersSheet = ss.getSheetByName('Users');
-    if (!usersSheet) return { success: false, error: "Tab 'Users' tidak ditemukan di spreadsheet." };
-    var maxCol = Math.max(1, usersSheet.getLastColumn());
-    var headerRow = usersSheet.getRange(1, 1, 1, maxCol).getValues()[0];
-    // Alias rules copied verbatim from handleUpdateUser (kept in sync by the
-    // shared header-scan pattern used across the scoping module).
-    var emailIdx = -1, nameIdx = -1, roleIdx = -1, projIdx = -1, statusIdx = -1, passIdx = -1, mustIdx = -1;
-    for (var i = 0; i < headerRow.length; i++) {
-      var h = String(headerRow[i] || '').trim().toLowerCase();
-      if (emailIdx === -1 && (h.indexOf('email') !== -1 || h.indexOf('surel') !== -1 || h.indexOf('mail') !== -1)) emailIdx = i;
-      else if (nameIdx === -1 && (h === 'nama' || h === 'name' || h.indexOf('nama lengkap') !== -1)) nameIdx = i;
-      else if (roleIdx === -1 && (h.indexOf('role') !== -1 || h.indexOf('peran') !== -1 || h.indexOf('level') !== -1 || h.indexOf('akses') !== -1)) roleIdx = i;
-      else if (projIdx === -1 && (h.indexOf('proj') !== -1 || h.indexOf('proyek') !== -1)) projIdx = i;
-      else if (statusIdx === -1 && h.indexOf('status') !== -1) statusIdx = i;
-      else if (passIdx === -1 && (h.indexOf('pass') !== -1 || h.indexOf('sandi') !== -1) && h.indexOf('log') === -1 && h.indexOf('update') === -1 && h.indexOf('tanggal') === -1) passIdx = i;
-      else if (mustIdx === -1 && (h.indexOf('must_change') !== -1 || h.indexOf('ganti_password') !== -1 || h.indexOf('ubah_sandi') !== -1 || h.indexOf('force_change') !== -1)) mustIdx = i;
-    }
-    if (emailIdx === -1) return { success: false, error: 'Kolom EMAIL tidak ditemukan di tab Users — create_user dibatalkan tanpa menulis apa pun (fail-safe).' };
-    if (roleIdx === -1) return { success: false, error: 'Kolom ROLE tidak ditemukan di tab Users — create_user dibatalkan tanpa menulis apa pun (fail-safe).' };
-
-    // Duplicate check: case-insensitive trimmed email.
-    var lastRow = usersSheet.getLastRow();
-    if (lastRow >= 2) {
-      var existingEmails = usersSheet.getRange(2, emailIdx + 1, lastRow - 1, 1).getValues();
-      for (var e = 0; e < existingEmails.length; e++) {
-        if (String(existingEmails[e][0] || '').trim().toLowerCase() === email) {
-          return { success: false, error: 'User ' + email + ' sudah terdaftar di tab Users.', duplicate: true };
-        }
-      }
-    }
-
-    var newRow = new Array(headerRow.length).fill('');
-    newRow[emailIdx] = email;
-    newRow[roleIdx] = role;
-    var applied = ['email', 'role'];
-    var skipped = [];
-    if (nameIdx !== -1) { newRow[nameIdx] = name; applied.push('name'); } else { skipped.push('name'); }
-    if (projectValue) {
-      if (projIdx !== -1) { newRow[projIdx] = projectValue; applied.push('assignedProject'); } else { skipped.push('assignedProject'); }
-    }
-    var statusValue = String(d.status || '').trim();
-    if (statusValue) {
-      if (statusIdx !== -1) { newRow[statusIdx] = statusValue; applied.push('status'); } else { skipped.push('status'); }
-    }
-    if (passwordHash) {
-      if (passIdx !== -1) { newRow[passIdx] = passwordHash; applied.push('password'); }
-      else { return { success: false, error: 'Kolom PASSWORD tidak ditemukan di tab Users — tidak bisa menyimpan password hash (fail-safe).' }; }
-    }
-    if (d.mustChangePassword !== undefined && d.mustChangePassword !== null) {
-      if (mustIdx !== -1) { newRow[mustIdx] = Boolean(d.mustChangePassword); applied.push('mustChangePassword'); } else { skipped.push('mustChangePassword'); }
-    }
-
-    usersSheet.appendRow(newRow);
-    return {
-      success: true,
-      email: email,
-      applied: applied,
-      skippedFields: skipped,
-      message: 'User ' + email + ' berhasil dibuat (role: ' + role + ', proyek: ' + (projectValue || '(legacy — belum ditugaskan)') + ').'
-    };
-  }, 10000);
-  if (!out.ok) return { success: false, error: out.error || 'Gagal mengunci server untuk create_user.' };
-  return out.result;
 }
 
 function handleLogin(ss, data) {
@@ -3264,7 +3137,7 @@ function doGet(e) {
 
     // CSRF guard (P1-5 audit): GET hanya boleh aksi baca, TIDAK boleh
     // aksi ubah state (tulis/hapus/upload). Semua perubahan wajib via POST.
-    var readOnlyActions = ['ping', 'test', 'status', 'get_headers', 'get_transactions', 'read_transactions', 'read', 'list', 'inspect_header_setup'];
+    var readOnlyActions = ['ping', 'test', 'status', 'get_transactions', 'read_transactions', 'read', 'list', 'inspect_header_setup'];
     var payload = params.data ? safeParse(params.data) : params;
     var reqAction = (payload && payload.action) || action || '';
     if (readOnlyActions.indexOf(reqAction) === -1) {
@@ -3432,38 +3305,11 @@ function handlePayload(data) {
     return jsonResponse(changeResult);
   }
 
-  // v3.12.0 (bonus): reset_all_passwords sekarang WAJIB authKey + ADMIN role
-  // Sebelumnya: aksi publik (siapa saja bisa reset password semua user = P0-equivalent).
-  if (action === 'reset_all_passwords') {
-    if (!isAuthorized(data)) {
-      return unauthorizedResponse();
-    }
-    // v3.14.4 (MUST-3): admin action — must also come from a live login session.
-    var sessReset = requireValidSession_(data);
-    if (!sessReset.valid) return jsonResponse({ success: false, error: sessReset.error, sessionDenied: true });
-    // ADMIN-only: butuh role dari sheet Users, bukan payload
-    var ssResetAuth = getSpreadsheet(data.spreadsheetId);
-    var rbacResetRole = getActorRole(ssResetAuth, data.actorEmail);
-    if (rbacResetRole !== 'ADMIN') {
-      return jsonResponse({ success: false, error: 'Akses ditolak: hanya ADMIN yang boleh reset semua password.', rbacDenied: true });
-    }
-    // Pakai tryLock agar tidak tabrakan dengan reset bersamaan
-    var resetLock = tryAcquireLock_(5000);
-    if (!resetLock.acquired) {
-      return jsonResponse({ success: false, error: resetLock.error });
-    }
-    try {
-      return jsonResponse(resetAllPasswords(ssResetAuth), reqIdempotencyKey);
-    } finally {
-      releaseLock_(resetLock.lock);
-    }
-  }
-
   // =========================================================================
   // v3.14.0 PAKET 1 — SESSION ACTIONS (validate / revoke / log / list).
   // Ditempatkan SEBELUM gerbang AUTH generik karena aksi-aksi ini tidak butuh
   // sheet DB (data.sheetName / getDbSheet); tiap aksi melakukan isAuthorized +
-  // cek role/self-nya sendiri (pola sama seperti reset_all_passwords).
+  // cek role/self-nya sendiri.
   // =========================================================================
   if (action === 'validate_session') {
     if (!isAuthorized(data)) return unauthorizedResponse();
@@ -3499,22 +3345,6 @@ function handlePayload(data) {
       return jsonResponse({ success: false, error: 'Akses ditolak: hanya bisa logout semua device untuk akun sendiri.', rbacDenied: true });
     }
     return jsonResponse(revokeAllUserSessions(raEmail));
-  }
-
-  if (action === 'revoke_user_session') {
-    if (!isAuthorized(data)) return unauthorizedResponse();
-    // v3.14.4 (MUST-3): admin action — must also come from a live login session.
-    var sessRevoke = requireValidSession_(data);
-    if (!sessRevoke.valid) return jsonResponse({ success: false, error: sessRevoke.error, sessionDenied: true });
-    var targetEmail = String(data.targetEmail || data.email || '').trim().toLowerCase();
-    if (!targetEmail) return jsonResponse({ success: false, error: 'Email target wajib diisi.' });
-    if (!enforceRateLimit(targetEmail)) return rateLimitedResponse();
-    var ssRevoke = getSpreadsheet(data.spreadsheetId);
-    var revokeRole = getActorRole(ssRevoke, data.actorEmail);
-    if (revokeRole !== 'ADMIN') {
-      return jsonResponse({ success: false, error: 'Akses ditolak: hanya ADMIN yang boleh mencabut sesi user lain.', rbacDenied: true });
-    }
-    return jsonResponse(revokeUserSession(targetEmail));
   }
 
   if (action === 'get_login_log') {
@@ -3624,27 +3454,6 @@ function handlePayload(data) {
   }
 
   // =========================================================================
-  // PROJECT SCOPING — create_user route + gate chain.
-  // Phase 1 (W5) added the route; Phase 2 replaces the stub with the full
-  // schema-safe implementation (header-name column resolution, mandatory-
-  // column abort, write-only-resolvable-fields, W4 assignment chain).
-  // Allowed callers: Super Admin, or ADMIN (project-scope of the assigner is
-  // enforced inside validateProjectAssignment_ when scoping is ON).
-  // =========================================================================
-  if (action === 'create_user') {
-    if (!isAuthorized(data)) return unauthorizedResponse();
-    var sessCU = requireValidSession_(data);
-    if (!sessCU.valid) return jsonResponse({ success: false, error: sessCU.error, sessionDenied: true });
-    var ssCU = getSpreadsheet(data.spreadsheetId);
-    var cuIsSuper = isSuperAdmin_(ssCU, data.actorEmail);
-    var cuRole = getActorRole(ssCU, data.actorEmail);
-    if (!cuIsSuper && cuRole !== 'ADMIN') {
-      return jsonResponse({ success: false, error: 'Access denied: only the Super Admin or a project ADMIN may create users.', rbacDenied: true });
-    }
-    return jsonResponse(handleCreateUser(ssCU, data));
-  }
-
-  // =========================================================================
   // AUTH (P0-3): hanya ping/test/status yang publik; sisanya wajib authKey.
   // Cek di sini (sebelum idempotency cache) supaya respons ter-cache pun tidak
   // bocor ke pemanggil tanpa auth.
@@ -3690,12 +3499,10 @@ function handlePayload(data) {
     'append_transaction', 'batch_append',
     'update_transaction', 'delete_transaction',
     'init_cash_on_hand', 'add_cash_on_hand',
-    'migrate_passwords',
     'apply_header_format',
-    // v3.16.0 Phase 2 — ADMIN gap-filling actions (all four fail-closed on
+    // v3.16.0 Phase 2 — ADMIN gap-filling actions (all fail-closed on
     // missing/invalid session, same as the write actions above).
-    'batch_update_transactions', 'sync_users',
-    'create_sheet_tab', 'list_drive_folder',
+    // v3.17.12: 5 dead route entries removed here (Batch B cleanup).
     'get_feishu_admin_data', 'save_feishu_config', 'upsert_feishu_mapping',
     'lookup_feishu_open_id', 'test_feishu_notify', 'send_approval_reminder'
   ];
@@ -3738,15 +3545,6 @@ function handlePayload(data) {
   // today's behaviour without any new UI state.
   if (action === 'list_projects') {
     return jsonResponse(handleListProjects(ss, data), reqIdempotencyKey);
-  }
-
-  // 2. GET HEADERS
-  if (action === 'get_headers') {
-    var headerRow = sheet.getRange(1, 1, 1, Math.max(1, sheet.getLastColumn())).getValues()[0];
-    return jsonResponse({
-      success: true,
-      headers: headerRow.map(function(h) { return String(h || '').trim(); })
-    }, reqIdempotencyKey);
   }
 
   // 2a. READ USERS (v3.9.0): returns all users from Users sheet with RBAC check
@@ -4653,318 +4451,8 @@ function handlePayload(data) {
       return jsonResponse(fixResponse, reqIdempotencyKey);
     }
 
-    // =========================================================================
-    // 6c. BATCH UPDATE TRANSACTIONS — v3.16.0 Phase 2 (gap audit item 1:
-    // bulk approval-status write-back). Item-by-item mirror of the inline
-    // update_transaction logic (section 6): same txId+derivative matching,
-    // self-approval block, status state-machine, server tax recalc and
-    // per-project balance recompute. The copy is deliberate so the existing
-    // update_transaction action stays byte-identical (no behaviour change to
-    // the 31 existing actions). One failing item does NOT abort the rest;
-    // each item result is reported individually.
-    // =========================================================================
-    if (action === 'batch_update_transactions') {
-      var batchItems = Array.isArray(data.items) ? data.items : [];
-      if (batchItems.length === 0) {
-        return jsonResponse({ success: false, error: 'items[] diperlukan untuk batch update' }, reqIdempotencyKey);
-      }
-      var batchResults = [];
-      var batchOk = 0;
-      var batchFail = 0;
-      // W4 close-out (Phase 2): compute the scope context ONCE for the whole
-      // batch (switch -> super -> scope list) and reuse it per item.
-      var bScope = getTransactionReadScope_(ss, (data && data.actorEmail) || '');
-      for (var bi = 0; bi < batchItems.length; bi++) {
-        var bItem = batchItems[bi] || {};
-        var bTxId = String(bItem.txId || '').trim();
-        var bUpdates = bItem.updates || {};
-        if (!bTxId) {
-          batchResults.push({ index: bi, success: false, error: 'txId diperlukan untuk pembaruan' });
-          batchFail++;
-          continue;
-        }
-        // Header re-read per item (mirrors one update_transaction call per
-        // item): a previous item may have appended the TAX_ADJUSTMENTS column.
-        var bHeaderRow = sheet.getRange(1, 1, 1, Math.max(1, sheet.getLastColumn())).getValues()[0];
-        var bTxIdColIdx = matchHeaderIndex(bHeaderRow, 'TX_ID');
-        if (bTxIdColIdx === -1) {
-          batchResults.push({ index: bi, txId: bTxId, success: false, error: 'Kolom TX_ID tidak ditemukan di sheet' });
-          batchFail++;
-          continue;
-        }
-        var bTrueLastRow = findLastDataRow(sheet);
-        if (bTrueLastRow < 2) {
-          batchResults.push({ index: bi, txId: bTxId, success: false, message: 'Tab db has no transaction rows' });
-          batchFail++;
-          continue;
-        }
-        var bIdRangeValues = sheet.getRange(2, bTxIdColIdx + 1, bTrueLastRow - 1, 1).getValues();
-        var bMatchingRows = [];
-        for (var br = 0; br < bIdRangeValues.length; br++) {
-          var bRowId = String(bIdRangeValues[br][0] || '').trim();
-          if (bRowId === bTxId || bRowId.indexOf(bTxId + '_') === 0) {
-            bMatchingRows.push(br + 2);
-          }
-        }
-        if (bMatchingRows.length === 0) {
-          batchResults.push({ index: bi, txId: bTxId, success: false, message: 'Transaction ' + bTxId + ' not found in the sheet' });
-          batchFail++;
-          continue;
-        }
-        // W4 close-out (Phase 2): per-item scope gate on the stored row's
-        // resolved project — same rule as the update_transaction W8 gate
-        // (Phase 1). The batch's continue-on-failure design is preserved:
-        // a denied item is reported as failed and the remaining items run.
-        // Fail-closed: an unresolvable project is outside every scope list.
-        if (bScope.filtering) {
-          var bRowProj = resolveTransactionProjectCode_(sheet, bHeaderRow, bMatchingRows[0]);
-          if (!rowVisibleForScope_(bScope, bRowProj)) {
-            batchResults.push({ index: bi, txId: bTxId, success: false, error: 'Project scope violation: this transaction belongs to project "' + (bRowProj || '(unknown)') + '", outside your assigned scope.', projectScopeDenied: true });
-            batchFail++;
-            continue;
-          }
-        }
-        // Self-approval block + status state-machine (mirror of section 6).
-        var bNewStatus = String(bUpdates.status || '').trim().toUpperCase();
-        var bCurrentStatusRaw = '';
-        var bBlocked = false;
-        if (bNewStatus) {
-          var bSelfCheck = checkSelfApproval(sheet, bTxId, data.actorEmail, bNewStatus);
-          if (!bSelfCheck.allowed) {
-            batchResults.push({ index: bi, txId: bTxId, success: false, error: bSelfCheck.error, selfApprovalBlocked: true });
-            batchFail++;
-            bBlocked = true;
-          }
-          if (!bBlocked) {
-            var bCurrentStatusColIdx = matchHeaderIndex(bHeaderRow, 'STATUS');
-            bCurrentStatusRaw = (bCurrentStatusColIdx >= 0)
-              ? String(sheet.getRange(bMatchingRows[0], bCurrentStatusColIdx + 1).getValue() || '').trim().toUpperCase()
-              : '';
-            var bActorRole = (function() {
-              try { return getActorRole(ss, data.actorEmail) || ''; } catch (eRole) { return ''; }
-            })();
-            var bTransCheck = isValidStatusTransition_(bCurrentStatusRaw, bNewStatus, bActorRole);
-            if (!bTransCheck.allowed) {
-              batchResults.push({ index: bi, txId: bTxId, success: false, error: bTransCheck.reason, invalidTransition: true });
-              batchFail++;
-              bBlocked = true;
-            }
-          }
-        }
-        if (bBlocked) continue;
-        // Server-side tax recalc (mirror of section 6, only when money/tax
-        // fields are part of this item's updates).
-        if (bUpdates.receivedIdr !== undefined || bUpdates.paidIdr !== undefined || bUpdates.ppn !== undefined || bUpdates.wht !== undefined) {
-          var bTaxRowIdx = bMatchingRows[0];
-          var bTaxCols = Math.max(1, sheet.getLastColumn());
-          var bTaxRowArr = sheet.getRange(bTaxRowIdx, 1, 1, bTaxCols).getValues()[0];
-          var bTaxHdr = sheet.getRange(1, 1, 1, bTaxCols).getValues()[0];
-          var bSyntheticTx = {};
-          for (var bti = 0; bti < bTaxHdr.length; bti++) {
-            bSyntheticTx[String(bTaxHdr[bti] || '').trim()] = bTaxRowArr[bti];
-          }
-          if (bUpdates.receivedIdr !== undefined) bSyntheticTx.receivedIdr = bUpdates.receivedIdr;
-          if (bUpdates.paidIdr !== undefined) bSyntheticTx.paidIdr = bUpdates.paidIdr;
-          if (bUpdates.ppn !== undefined) bSyntheticTx.ppn = bUpdates.ppn;
-          if (bUpdates.wht !== undefined) bSyntheticTx.wht = bUpdates.wht;
-          if (bUpdates.hasPpn !== undefined) bSyntheticTx.hasPpn = bUpdates.hasPpn;
-          if (bUpdates.pphType !== undefined) bSyntheticTx.pphType = bUpdates.pphType;
-          if (bUpdates.simplifiedCategory !== undefined) bSyntheticTx.simplifiedCategory = bUpdates.simplifiedCategory;
-          var bTaxResult = recalculateTaxes_(ss, bSyntheticTx);
-          bUpdates.ppn = bTaxResult.ppn;
-          bUpdates.wht = bTaxResult.wht;
-          if (bTaxResult.adjustments && bTaxResult.adjustments.length > 0) {
-            try {
-              var bAdjColIdx = matchHeaderIndex(bHeaderRow, 'TAX_ADJUSTMENTS');
-              if (bAdjColIdx === -1) {
-                var bNewColNum = bTaxCols + 1;
-                sheet.getRange(1, bNewColNum).setValue('TAX_ADJUSTMENTS');
-                bAdjColIdx = bTaxCols;
-              }
-              sheet.getRange(bTaxRowIdx, bAdjColIdx + 1).setValue(JSON.stringify(bTaxResult.adjustments));
-            } catch (bAdjErr) {}
-          }
-        }
-        // Write updates to every matched row (induk + pajak derivatives).
-        for (var bm = 0; bm < bMatchingRows.length; bm++) {
-          var bTargetRow = bMatchingRows[bm];
-          for (var bKey in bUpdates) {
-            var bColIdx = matchHeaderIndex(bHeaderRow, bKey);
-            if (bColIdx !== -1) {
-              var bVal = bUpdates[bKey];
-              sheet.getRange(bTargetRow, bColIdx + 1).setValue(bVal === undefined || bVal === null ? '' : bVal);
-            }
-          }
-        }
-        // Recompute running balance per project (mirror of section 6).
-        try {
-          var bPrjColIdx = matchHeaderIndex(bHeaderRow, 'PROJECT_CODE');
-          var bAffectedProject = bPrjColIdx >= 0 && bMatchingRows.length > 0
-            ? String(sheet.getRange(bMatchingRows[0], bPrjColIdx + 1).getValue() || '').trim()
-            : '';
-          if (bAffectedProject) recomputeBalance(sheet, bAffectedProject);
-        } catch (bBalErr) {}
-        // FEISHU + INTERNAL EMAIL notify for batch status updates (approve/reject)
-        try {
-          if (bNewStatus && bMatchingRows.length > 0) {
-            feNotifyApprovalEvent_(ss, sheet, bHeaderRow, bMatchingRows[0], bCurrentStatusRaw, bNewStatus, {
-              actorEmail: data.actorEmail,
-              updates: bUpdates
-            });
-          }
-        } catch (bFeErr) {}
-        batchResults.push({ index: bi, txId: bTxId, success: true, updatedCount: bMatchingRows.length, updatedRows: bMatchingRows });
-        batchOk++;
-      }
-      return jsonResponse({
-        success: batchFail === 0,
-        idempotent: true,
-        total: batchItems.length,
-        succeeded: batchOk,
-        failed: batchFail,
-        results: batchResults,
-        message: batchOk + ' of ' + batchItems.length + ' transactions updated successfully' + (batchFail > 0 ? ' (' + batchFail + ' failed — details in results)' : '')
-      }, reqIdempotencyKey);
-    }
-
-    // =========================================================================
-    // 6d. LIST DRIVE FOLDER — v3.16.0 Phase 2 (gap audit item 4: enumerate a
-    // Drive folder from the app). Read-only metadata, ADMIN-only via RBAC +
-    // session gate. Error handling mirrors upload_attachment's getFolderById.
-    // W4 assessment (Phase 2): NOT scoping-applicable — the target is an
-    // arbitrary folderId (no transaction row, no project identity to gate);
-    // its ADMIN-only RBAC + session gate remains the control. Assessed, not
-    // silently skipped.
-    // =========================================================================
-    if (action === 'list_drive_folder') {
-      var listFolderId = String(data.folderId || '').trim();
-      if (!listFolderId) {
-        return jsonResponse({ success: false, error: 'folderId diperlukan untuk membaca isi folder.' }, reqIdempotencyKey);
-      }
-      var listFolder;
-      try {
-        listFolder = DriveApp.getFolderById(listFolderId);
-      } catch (fListErr) {
-        return jsonResponse({
-          success: false,
-          error: 'Folder Google Drive ID "' + listFolderId + '" tidak ditemukan atau tidak memiliki izin akses: ' + fListErr.message
-        }, reqIdempotencyKey);
-      }
-      var fileIter = listFolder.getFiles();
-      var fileList = [];
-      while (fileIter.hasNext()) {
-        var fItem = fileIter.next();
-        var fCreated = '';
-        try {
-          fCreated = Utilities.formatDate(fItem.getDateCreated(), 'Asia/Jakarta', 'yyyy-MM-dd HH:mm:ss');
-        } catch (fDateErr) {}
-        fileList.push({
-          id: fItem.getId(),
-          name: fItem.getName(),
-          mimeType: fItem.getMimeType(),
-          size: fItem.getSize(),
-          created: fCreated
-        });
-      }
-      return jsonResponse({
-        success: true,
-        folderId: listFolderId,
-        folderName: listFolder.getName(),
-        count: fileList.length,
-        files: fileList
-      }, reqIdempotencyKey);
-    }
-
-    // =========================================================================
-    // 6e. CREATE SHEET TAB — v3.16.0 Phase 2 (gap audit item: create Projects
-    // / Users / custom tabs from the app). Idempotent: existing tab returns
-    // success + alreadyExists instead of an error (init_cash_on_hand pattern).
-    // W4 assessment (Phase 2): NOT scoping-applicable — creating a tab is a
-    // spreadsheet-structure operation with no transaction-row / project
-    // target; ADMIN-only RBAC + session gate remains the control. Assessed,
-    // not silently skipped.
-    // =========================================================================
-    if (action === 'create_sheet_tab') {
-      var newTabName = String(data.tabName || '').trim();
-      if (!newTabName) {
-        return jsonResponse({ success: false, error: 'tabName diperlukan untuk membuat tab baru.' }, reqIdempotencyKey);
-      }
-      var existingTab = ss.getSheetByName(newTabName);
-      if (existingTab) {
-        return jsonResponse({
-          success: true,
-          idempotent: true,
-          alreadyExists: true,
-          tabName: newTabName,
-          message: "Tab '" + newTabName + "' already exists in the spreadsheet (Idempotent: not created twice)."
-        }, reqIdempotencyKey);
-      }
-      ss.insertSheet(newTabName);
-      return jsonResponse({
-        success: true,
-        idempotent: true,
-        alreadyExists: false,
-        tabName: newTabName,
-        message: "Tab '" + newTabName + "' created successfully."
-      }, reqIdempotencyKey);
-    }
-
-    // =========================================================================
-    // 6f. SYNC USERS — v3.16.0 Phase 2 (gap audit item: bulk write Users tab).
-    // Loops handleUpdateUser (the exact update_user write path) over
-    // data.users = [{email, updates}, ...] so ALL existing validation applies
-    // per row (role allowlist, SHA-256 hash format, header scan). Per-row
-    // results; one failing row does not abort the rest. New-user creation is
-    // intentionally OUT of scope — no create-user action exists today.
-    // W4 close-out (Phase 2): because every row flows through
-    // handleUpdateUser WITH actorEmail, the assignedProject W4 validation
-    // chain (format + assigner authority + registry) applies per row
-    // automatically — no separate hook needed here. A denied row is reported
-    // as a failed row; the rest continue.
-    // =========================================================================
-    if (action === 'sync_users') {
-      var userList = Array.isArray(data.users) ? data.users : [];
-      if (userList.length === 0) {
-        return jsonResponse({ success: false, error: 'users[] diperlukan untuk sinkronisasi Users.' }, reqIdempotencyKey);
-      }
-      var syncResults = [];
-      var syncOk = 0;
-      var syncFail = 0;
-      for (var su = 0; su < userList.length; su++) {
-        var uItem = userList[su] || {};
-        var uEmail = String(uItem.email || uItem.targetEmail || '').trim().toLowerCase();
-        if (!uEmail) {
-          syncResults.push({ index: su, success: false, error: 'email wajib diisi.' });
-          syncFail++;
-          continue;
-        }
-        var uRes = handleUpdateUser(ss, {
-          targetEmail: uEmail,
-          updates: uItem.updates || {},
-          actorEmail: data.actorEmail
-        });
-        uRes.index = su;
-        uRes.email = uEmail;
-        syncResults.push(uRes);
-        if (uRes.success) syncOk++; else syncFail++;
-      }
-      return jsonResponse({
-        success: syncFail === 0,
-        idempotent: true,
-        total: userList.length,
-        succeeded: syncOk,
-        failed: syncFail,
-        results: syncResults,
-        message: syncOk + ' of ' + userList.length + ' users synced successfully to the Users tab.' + (syncFail > 0 ? ' (' + syncFail + ' failed — details in results)' : '')
-      }, reqIdempotencyKey);
-    }
-
     // 7. DELETE TRANSACTION
     // PERBAIKAN 10: Mengembalikan 'deletedCount' dan 'softDeletedCount' agar respon dapat dibaca aplikasi
-    if (action === 'migrate_passwords') {
-      return jsonResponse(migratePasswords(ss), reqIdempotencyKey);
-    }
-
     if (action === 'delete_transaction') {
       var txId = String(data.txId || '').trim();
       if (!txId) {
