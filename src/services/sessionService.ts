@@ -338,27 +338,3 @@ export async function getLoginLog(email: string, limit = 50): Promise<any[]> {
   if (!data || !data.success || !Array.isArray(data.entries)) return [];
   return data.entries as any[];
 }
-
-// ---------------------------------------------------------------------------
-// Revoke sesi user lain (ADMIN — untuk audit / manajemen user)
-// ---------------------------------------------------------------------------
-
-export async function revokeUserSessions(targetEmail: string): Promise<{ success: boolean; message: string; revoked?: number }> {
-  const normEmail = String(targetEmail || '').trim().toLowerCase();
-  if (!normEmail) return { success: false, message: 'Email target kosong.' };
-  const data = await postWebhook({
-    action: 'revoke_user_session',
-    targetEmail: normEmail,
-    actorEmail: getActorEmail(),
-    // v3.14.4 (MUST-3): admin action — server requires a live session token.
-    sessionToken: getSessionTokenForWebhook()
-  });
-  if (data && data.success) {
-    return {
-      success: true,
-      message: `Sesi ${normEmail} berhasil dicabut (${data.revoked || 0} sesi).`,
-      revoked: typeof data.revoked === 'number' ? data.revoked : 0
-    };
-  }
-  return { success: false, message: data?.error || 'Gagal mencabut sesi user.' };
-}

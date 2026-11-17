@@ -1,5 +1,5 @@
 import { ROOT_ATTACHMENT_FOLDER_ID } from './driveService';
-import { getSharedWebhookUrl, saveSharedWebhookUrl } from './auth';
+import { saveSharedWebhookUrl } from './auth';
 import { Transaction } from '../types';
 import { CONTAINER_SPREADSHEET_ID, fetchSheetWithRetry, fetchSheetViaGviz } from './sheetInspector';
 import { fetchSheetViaWebhook } from './webhookReadService';
@@ -9,16 +9,7 @@ import { formatToDmy } from '../utils/formatters';
 // the server rejects money actions without a valid one.
 import { getSessionTokenForWebhook } from './sessionService';
 
-export interface AutoSyncStatus {
-  isConnected: boolean;
-  connectedEmail: string | null;
-  lastSyncTime: string | null;
-  isSyncing: boolean;
-  syncedCount: number;
-  lastError: string | null;
-}
-
-import { CANONICAL_WEBHOOK_URL, CANONICAL_WEBHOOK_SECRET, getResolvedWebhookEndpoint, assertCanonicalWebhookUrl } from '../config/webhookConfig';
+import { CANONICAL_WEBHOOK_URL, getResolvedWebhookEndpoint, assertCanonicalWebhookUrl } from '../config/webhookConfig';
 
 const SYNC_META_KEY = 'gate_auto_sync_metadata_v1';
 const WEBHOOK_URL_KEY = 'gate_shared_drive_webhook_v1';

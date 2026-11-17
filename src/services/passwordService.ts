@@ -17,7 +17,6 @@ import { UserProfile, AppRole } from '../types';
 
 const PASSWORD_STORAGE_KEY = 'gate_user_passwords_v1';
 const MANAGED_USERS_KEY = 'gate_managed_users_v1';
-const PWD_MIGRATED_KEY = 'gate_pwd_hashed_v1';
 
 export const DEFAULT_INITIAL_PASSWORD = 'GEOTEKINDO!';
 
@@ -461,44 +460,6 @@ export async function changePasswordViaWebhook(
       sheetSynced: false
     };
   }
-}
-
-/** Tandai sesi browser ini sudah pernah migrasi hash (sekali saja). */
-export function markPasswordMigrated() {
-  try {
-    localStorage.setItem(PWD_MIGRATED_KEY, new Date().toISOString());
-  } catch {}
-}
-
-export function isPasswordMigrated(): boolean {
-  try {
-    return Boolean(localStorage.getItem(PWD_MIGRATED_KEY));
-  } catch {
-    return false;
-  }
-}
-
-/** Hash satu password (untuk admin sheet & uji manual). Format = webhook.gs. */
-export function hashGatePassword(email: string, password: string): Promise<string> {
-  return gateHashPassword(email, password);
-}
-
-/**
- * [DEPRECATED] Verify lama berbasis plaintext-localStorage. Dipertahankan
- * hanya sebagai fallback offline (webhook tidak terjangkau): mencocokkan
- * password yang tersimpan lokal, tanpa menyentuh sheet.
- */
-export function verifyUserPassword(email: string, inputPass: string): boolean {
-  const normEmail = email.trim().toLowerCase();
-  const pass = (inputPass || '').trim();
-  if (!pass) return false;
-  const expected = getUserPassword(normEmail);
-  if (pass === expected) return true;
-  // v3.12.3: super admin fallback mengakui '1sampai8' (case-insensitive).
-  if (normEmail === 'finance.geotekindo@gmail.com' && pass.toLowerCase() === '1sampai8') {
-    return true;
-  }
-  return false;
 }
 
 /**

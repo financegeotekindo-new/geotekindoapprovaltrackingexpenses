@@ -69,13 +69,6 @@ export async function handleFirestoreQuotaExceeded(minutes = 60): Promise<void> 
   }
 }
 
-/**
- * Marks Firestore quota as exhausted for a given number of minutes.
- */
-export function markFirestoreQuotaExhausted(minutes = 60): void {
-  handleFirestoreQuotaExceeded(minutes).catch(() => {});
-}
-
 // Initialize Firestore only if not on quota cooldown
 if (!isFirestoreQuotaExhausted()) {
   try {
@@ -280,58 +273,6 @@ export function subscribeToSharedWorkspace(
  */
 export async function saveTransactionsToCloud(_txs: Transaction[], _immediate = false): Promise<void> {
   return;
-}
-
-/**
- * Subscribes to real-time transactions updates across all devices.
- */
-export function subscribeToCloudTransactions(
-  onUpdate: (txs: Transaction[]) => void
-): Unsubscribe | null {
-  if (!db || isFirestoreQuotaExhausted()) return null;
-  let unsub: Unsubscribe | null = null;
-  try {
-    const ref = doc(db, 'system_config', 'transactions_snapshot');
-    unsub = onSnapshot(
-      ref,
-      snapshot => {
-        if (snapshot.exists()) {
-          const data = snapshot.data();
-          if (Array.isArray(data?.transactions)) {
-            onUpdate(data.transactions);
-          }
-        }
-      },
-      (err: any) => {
-        if (
-          err?.code === 'resource-exhausted' ||
-          err?.message?.includes('Quota exceeded') ||
-          err?.message?.includes('resource-exhausted')
-        ) {
-          handleFirestoreQuotaExceeded(60);
-          return;
-        }
-      }
-    );
-    if (unsub) {
-      activeUnsubscribers.add(unsub);
-    }
-    return () => {
-      if (unsub) {
-        activeUnsubscribers.delete(unsub);
-        try { unsub(); } catch {}
-      }
-    };
-  } catch (err: any) {
-    if (
-      err?.code === 'resource-exhausted' ||
-      err?.message?.includes('Quota exceeded') ||
-      err?.message?.includes('resource-exhausted')
-    ) {
-      handleFirestoreQuotaExceeded(60);
-    }
-    return null;
-  }
 }
 
 /**

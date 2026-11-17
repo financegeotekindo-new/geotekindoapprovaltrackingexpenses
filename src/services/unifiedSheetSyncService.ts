@@ -1,6 +1,6 @@
 import { CONTAINER_SPREADSHEET_ID, inspectLiveGoogleSheet, clearSheetInspectionCache } from './sheetInspector';
 import { fetchCashOnHandFromSheet } from './cashOnHandService';
-import { fetchProjectsFromGoogleSheet, ProjectInfo } from './projectService';
+import { fetchProjectsFromGoogleSheet } from './projectService';
 import { fetchUsersFromGoogleSheet } from './passwordService';
 import { pushPendingTransactionsToSheets } from './autoSyncService';
 import {
@@ -11,7 +11,6 @@ import {
   mergeSheetWithLocalPending
 } from './transactionService';
 import { saveTransactionsToCloud, fetchTransactionsFromCloud } from './firestoreService';
-import { Transaction, UserProfile } from '../types';
 
 export interface SheetSyncSummary {
   timestamp: number;

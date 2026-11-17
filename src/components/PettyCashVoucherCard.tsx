@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Printer, QrCode, Sparkles } from 'lucide-react';
+import { Printer, QrCode } from 'lucide-react';
 import { Transaction } from '../types';
 import { GEOTEKINDO_WARNA_LOGO_BASE64 } from '../constants/logoData';
 import { formatRupiah, formatVoucherDateEn } from '../utils/formatters';

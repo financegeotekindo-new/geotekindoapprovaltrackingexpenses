@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { Eye, EyeOff, AlertCircle, Mail, ShieldCheck, Lock, ChevronRight, KeyRound, CheckCircle2, RefreshCw, RotateCcw } from 'lucide-react';
+import { Eye, EyeOff, AlertCircle, Mail, ChevronRight, KeyRound, CheckCircle2, RefreshCw, RotateCcw } from 'lucide-react';
 import { UserProfile } from '../types';
 import { useLanguage, LanguageSwitcher, googleAuthErrorText, adminVerifyErrorText } from '../utils/i18n';
-import { GateLogoIcon, GeotekindoPolosLogo, GeoharbourPolosLogo } from './BrandLogos';
+import { GeotekindoPolosLogo, GeoharbourPolosLogo } from './BrandLogos';
 import { GATE_LOGO_BASE64 } from '../constants/logoData';
 import { verifyUserPasswordViaWebhook, changePasswordViaWebhook } from '../services/passwordService';
 import { storeLocalSession } from '../services/sessionService';

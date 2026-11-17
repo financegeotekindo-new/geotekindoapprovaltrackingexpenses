@@ -269,16 +269,6 @@ export function formatToYmd(val: any): string {
 }
 
 /**
- * Normalizes any date value into ISO YYYY-MM-DD string for reliable date range comparisons.
- */
-export function normalizeDateToYmd(val: any): string {
-  if (!val) return '';
-  const ymd = formatToYmd(val);
-  if (/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return ymd;
-  return String(val || '').trim();
-}
-
-/**
  * Formats a number to Indonesian thousand separator without currency prefix
  * Example: 1500000 -> "1.500.000"
  */

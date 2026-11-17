@@ -1,6 +1,18 @@
 # Changelog
 All notable changes to this project will be documented in this file.
 
+## [v3.17.11] - 2026-11-17
+### Cleanup Batch A — Zero-Risk Dead Code Removal (user-approved "clean unused", per GATE codebase audit)
+- **Item 1 — 12 unused imports (audit §3.4)**: menghapus import yang tidak terpakai di `src/App.tsx` (`fetchUsersFromGoogleSheet`, `GEOTEKINDO_WARNA_LOGO_BASE64`), `src/components/LoginPage.tsx` (`ShieldCheck`, `Lock`, `GateLogoIcon`), `src/components/PettyCashVoucherCard.tsx` (`Sparkles`), `src/services/autoSyncService.ts` (`getSharedWebhookUrl`, `CANONICAL_WEBHOOK_SECRET`), `src/services/transactionService.ts` (`normalizeToStandardCategory`), `src/services/unifiedSheetSyncService.ts` (`ProjectInfo`, `Transaction`, `UserProfile`).
+- **Item 2 — 15 dead service exports (audit §3.2)**: menghapus `markFirestoreQuotaExhausted` & `subscribeToCloudTransactions` (firestoreService), `markPasswordMigrated`/`isPasswordMigrated`/`hashGatePassword`/`verifyUserPassword` + konstanta yatim `PWD_MIGRATED_KEY` (passwordService), `revokeUserSessions` (sessionService), `updateTransactionAttachmentIds` (transactionService), `getSavedGoogleUserMeta`/`saveGoogleUserMeta` (auth), `normalizeDateToYmd` (formatters), `STANDARD_CATEGORIES` (sheetInspector), `isAdminRole`/`isProjectAdminUser` (projectScopingService), interface `AutoSyncStatus` (autoSyncService). Semua 0 referensi statis & string (double-grep per audit §2/§9).
+- **Item 3 — 3 dead logo exports (audit §3.5)**: menghapus `GateLogoFull`, `GeotekindoColorLogo`, `GeoharbourColorLogo` dari `src/components/BrandLogos.tsx` beserta import Base64 warna yang menjadi yatim.
+- **Item 4 — 3 dead files (audit §3.3)**: menghapus `src/hooks/useAutoSync.ts`, `src/hooks/useLiveCache.ts` (folder `src/hooks/` menjadi kosong), `src/services/geotekindoWarnaLogoData.ts`, plus blok penulis file terakhir pada `scripts/generate_all_pngs.py` beserta `import base64` yang menjadi yatim.
+- **Item 5 — webhook.gs**: menghapus `setSystemConfigValue_` (digantikan batch-write sejak v3.17.8) helper `ensureSystemConfigSheet_` DIPERTAHANKAN (masih dipanggil `handleSaveFeishuConfig_`); catatan: action backend `revoke_user_session` kini tanpa pemanggil frontend (frontend wrapper dihapus di Item 2).
+- **Item 6 — driveService.ts**: menghapus `getOrCreateProjectFolder` (0 call site).
+- **Item 7 — Housekeeping (CX-06/CX-07)**: menghapus 4 dependensi npm tak terpakai (`@google/genai`, `dotenv`, `motion`, `vite-plugin-pwa`) dari `package.json` + `bun.lock` disinkronkan (427 entri orphan dihapus; termasuk perbaikan desync lama `express`/`@types/express` yang tersisa di lockfile); `firebase-blueprint.json` disinkronkan ke pemakaian Firestore nyata (entitas `Transaction` + path `/transactions/{txId}` dihapus, hanya `system_config` yang dipakai kode).
+- **Verifikasi**: `tsc --noEmit` 0 error; `vite build` sukses (termasuk rewrite header versi `webhook.gs` oleh `generateVersionJson` — perilaku build normal); `verify-hf-parity.ts` & `verify-dana-masuk-fix.ts` PASS; `bun install --frozen-lockfile` konsisten.
+- **Versi**: `src/config/version.ts` `v3.17.10` → `v3.17.11`; file berubah: lihat diff `gate_cleanup_batchA.diff`.
+
 ## [v3.17.10] - 2026-11-16
 ### Cakupan Penuh UI/UX & Tombol Trilingual (Indonesia / English / 中文) di Seluruh Komponen Aplikasi
 - **Item 1 — Ekspansi Kamus `i18n.tsx` (117+ Kunci Trilingual Baru, `src/utils/i18n.tsx`)**: menambahkan kunci terjemahan lengkap dengan paritas 100% pada `TRANSLATIONS.id`, `TRANSLATIONS.en`, dan `TRANSLATIONS.zh` untuk seluruh fitur v3.17.7–v3.17.10 (`feishu*`, `approval*`, `feishuQuick*`, `verFreshBackend*`, `submitConfirm*`, `detailModal*`, `pdfModal*`, `settings*`).

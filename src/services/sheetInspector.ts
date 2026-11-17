@@ -31,9 +31,6 @@ export interface SheetAuditReport {
   };
 }
 
-// 9 Official Standard Categories in GEOTEKINDO (synced with coaEngine & 03_Laporan.gs)
-export const STANDARD_CATEGORIES = CATEGORIES;
-
 export function normalizeSheetCategory(rawCat: string, rawDesc: string, rawCostCode = ''): string {
   return normalizeToStandardCategory(rawCat, rawDesc, rawCostCode);
 }

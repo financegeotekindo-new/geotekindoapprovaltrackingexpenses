@@ -1,5 +1,5 @@
 import { Transaction, NewTransactionPayload, UserProfile, SystemSettings } from '../types';
-import { mapCategoryToCoa, normalizeToStandardCategory } from './coaEngine';
+import { mapCategoryToCoa } from './coaEngine';
 import { parseCurrency, formatRupiah, parseSheetDate } from '../utils/formatters';
 import { saveTransactionsToCloud } from './firestoreService';
 
@@ -1380,22 +1380,6 @@ export function updateTransactionAttachment(txId: string, attachmentUrl: string,
       if (attachmentIds !== undefined && attachmentIds !== '') {
         t.attachmentIds = attachmentIds;
       }
-      found = true;
-    }
-  });
-  if (found) {
-    saveTransactions([...all]);
-    return true;
-  }
-  return false;
-}
-
-export function updateTransactionAttachmentIds(txId: string, attachmentIds: string): boolean {
-  const all = getTransactions();
-  let found = false;
-  all.forEach(t => {
-    if (t.txId === txId || t.txId.startsWith(`${txId}_`)) {
-      t.attachmentIds = attachmentIds;
       found = true;
     }
   });

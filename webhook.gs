@@ -1,7 +1,7 @@
 /**
  * GATE APP - CENTRALIZED GOOGLE WORKSPACE BRIDGE (Webhook.gs)
  * PT. GEOTEKINDO - PETTY CASH SYSTEM
- * VERSION: v3.17.10
+ * VERSION: v3.17.11
  * 
  * =========================================================================
  * DAFTAR PERBAIKAN 10 BUG UTAMA, TAB CASHONHAND & FITUR IDEMPOTENCY WAJIB:
@@ -38,7 +38,7 @@
  * 7. Tempelkan URL tersebut ke aplikasi GATE di menu 'Google Workspace Terpusat'.
  */
 
-var GATE_BACKEND_VERSION = 'v3.17.10';
+var GATE_BACKEND_VERSION = 'v3.17.11';
 
 var TARGET_SPREADSHEET_ID = (function() {
   try {
@@ -5258,48 +5258,6 @@ function ensureSystemConfigSheet_(ss) {
     cfg.setFrozenRows(1);
   }
   return cfg;
-}
-
-function setSystemConfigValue_(ss, key, val, actorEmail) {
-  try {
-    var cfg = ensureSystemConfigSheet_(ss);
-    var lastRow = cfg.getLastRow();
-    var maxCol = Math.max(4, cfg.getLastColumn());
-    var headerRow = cfg.getRange(1, 1, 1, maxCol).getValues()[0];
-    var keyIdx = 0, valIdx = 1, updAtIdx = 2, updByIdx = 3;
-    for (var i = 0; i < headerRow.length; i++) {
-      var h = String(headerRow[i] || '').trim().toUpperCase();
-      if (h === 'KEY') keyIdx = i;
-      else if (h === 'VALUE' || h === 'NILAI') valIdx = i;
-      else if (h === 'UPDATED_AT') updAtIdx = i;
-      else if (h === 'UPDATED_BY') updByIdx = i;
-    }
-    var wanted = String(key || '').trim().toUpperCase();
-    var nowStr = feNowWib_();
-    if (lastRow >= 2) {
-      var vals = cfg.getRange(2, 1, lastRow - 1, maxCol).getValues();
-      for (var r = 0; r < vals.length; r++) {
-        if (String(vals[r][keyIdx] || '').trim().toUpperCase() === wanted) {
-          var rowNum = r + 2;
-          cfg.getRange(rowNum, valIdx + 1).setValue(String(val === undefined || val === null ? '' : val));
-          if (updAtIdx < maxCol) cfg.getRange(rowNum, updAtIdx + 1).setValue(nowStr);
-          if (updByIdx < maxCol && actorEmail) cfg.getRange(rowNum, updByIdx + 1).setValue(String(actorEmail));
-          return true;
-        }
-      }
-    }
-    var newRow = new Array(maxCol);
-    for (var c = 0; c < maxCol; c++) newRow[c] = '';
-    newRow[keyIdx] = wanted;
-    newRow[valIdx] = String(val === undefined || val === null ? '' : val);
-    if (updAtIdx < maxCol) newRow[updAtIdx] = nowStr;
-    if (updByIdx < maxCol) newRow[updByIdx] = String(actorEmail || '');
-    cfg.appendRow(newRow);
-    return true;
-  } catch (e) {
-    Logger.log('FEISHU config write error: ' + e);
-    return false;
-  }
 }
 
 function feNotifyEnabled_(ss) {

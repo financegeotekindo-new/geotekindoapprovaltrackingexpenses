@@ -144,23 +144,6 @@ export function isSuperAdminEmail(email: string | undefined | null): boolean {
   return String(email || '').trim().toLowerCase() === SUPER_ADMIN_EMAIL;
 }
 
-/** Admin-or-above: role ADMIN (Super Admin also carries role ADMIN). */
-export function isAdminRole(user: UserProfile | null | undefined): boolean {
-  return !!user && user.role === 'ADMIN';
-}
-
-/**
- * Project Admin = role ADMIN + NOT the Super Admin email + assigned to one
- * specific project (not 'ALL' / empty). Per the locked role model this needs
- * no new role enum.
- */
-export function isProjectAdminUser(user: UserProfile | null | undefined): boolean {
-  if (!user || user.role !== 'ADMIN') return false;
-  if (isSuperAdminEmail(user.email)) return false;
-  const p = String(user.assignedProject || '').trim().toUpperCase();
-  return p !== '' && p !== 'ALL';
-}
-
 /* ------------------------------------------------------------------ */
 /* Phase 2 real data layer (replaces the Phase 1 MOCK_* constants)     */
 /* ------------------------------------------------------------------ */

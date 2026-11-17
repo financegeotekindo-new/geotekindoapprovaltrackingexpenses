@@ -133,7 +133,6 @@ import {
 } from './services/auth';
 // v3.16.0 Phase 2 — ADMIN verification for the Google Drive OAuth popup.
 import { verifyGoogleEmailIsAdmin } from './services/webhookReadService';
-import { fetchUsersFromGoogleSheet } from './services/passwordService';
 import {
   subscribeToSharedWorkspace,
   fetchSharedWorkspaceFromCloud,
@@ -224,7 +223,7 @@ import {
   parseSheetDate
 } from './utils/formatters';
 import { GateLogoIcon } from './components/BrandLogos';
-import { GEOTEKINDO_WARNA_LOGO_BASE64, GATE_LOGO_BASE64 } from './constants/logoData';
+import { GATE_LOGO_BASE64 } from './constants/logoData';
 
 const FALLBACK_EMPTY_USER: UserProfile = {
   email: '',

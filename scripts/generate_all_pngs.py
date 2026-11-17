@@ -1,6 +1,5 @@
 import subprocess
 import os
-import base64
 
 os.makedirs('public', exist_ok=True)
 
@@ -39,14 +38,6 @@ with open('public/geotekindowarna.svg', 'w') as f:
 
 subprocess.run(['rsvg-convert', '-f', 'png', '-w', '1200', '-h', '300', 'public/geotekindowarna.svg', '-o', 'public/geotekindowarna.png'], check=True)
 print("Created public/geotekindowarna.png")
-
-# Also generate a Base64 data URL file so pdfService.ts can load it directly without network lag
-with open('public/geotekindowarna.png', 'rb') as f:
-    b64 = base64.b64encode(f.read()).decode('utf-8')
-    data_uri = f"data:image/png;base64,{b64}"
-    with open('src/services/geotekindoWarnaLogoData.ts', 'w') as out:
-        out.write(f'export const GEOTEKINDO_WARNA_LOGO_BASE64 = "{data_uri}";\n')
-print("Created src/services/geotekindoWarnaLogoData.ts")
 
 # 2. GEOTEKINDO POLOS (Monochrome White for Dark Luxury Login)
 svg_geotekindopolos = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 150" width="1200" height="300">

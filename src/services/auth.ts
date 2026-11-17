@@ -43,25 +43,6 @@ export const clearSharedWebhookUrl = () => {
   } catch {}
 };
 
-export const getSavedGoogleUserMeta = (): { email: string; displayName: string; photoURL?: string } | null => {
-  try {
-    const raw = localStorage.getItem(USER_META_KEY) || localStorage.getItem(SHARED_DRIVE_META_KEY);
-    if (!raw) return null;
-    return JSON.parse(raw);
-  } catch {
-    return null;
-  }
-};
-
-export const saveGoogleUserMeta = (meta: { email: string; displayName: string; photoURL?: string }) => {
-  try {
-    localStorage.setItem(USER_META_KEY, JSON.stringify(meta));
-    localStorage.setItem(SHARED_DRIVE_META_KEY, JSON.stringify(meta));
-  } catch (e) {
-    console.error('Failed to save Google user metadata:', e);
-  }
-};
-
 export const clearGoogleUserMeta = () => {
   try {
     localStorage.removeItem(USER_META_KEY);
