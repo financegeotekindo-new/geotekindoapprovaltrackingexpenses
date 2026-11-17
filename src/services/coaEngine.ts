@@ -12,63 +12,6 @@ export const CATEGORIES = [
   '9. Permits, Taxes & Bank Fees'
 ];
 
-export const DESC_SUGGEST_TEMPLATES: Record<string, string[]> = {
-  '1': [
-    'Procurement of 50 sacks Portland cement for site foundation',
-    'Steel rebar & threaded rod supply for bore piling',
-    'Sand and gravel delivery freight for site pad',
-    'Auxiliary construction materials and hardware accessories'
-  ],
-  '2': [
-    'Excavator hydraulic seal kit & alternator replacement',
-    'Heavy machinery monthly rental fee — CAT Excavator',
-    'Crawler drilling rig spare parts and replacement hoses',
-    'Engine maintenance & filter overhaul for site machinery'
-  ],
-  '3': [
-    'Diesel fuel 200 Liters for site generator (Genset)',
-    'Hydraulic oil ISO VG 68 1 drum for drilling rig',
-    'Engine lubricant oil & heavy duty grease replenishment',
-    'Solar fuel top-up for on-site heavy equipment'
-  ],
-  '4': [
-    'Catering & staff lunch boxes for site engineering team',
-    'Refill 20 gallons drinking water for site camp',
-    'Meeting consumption & welfare supplies for project crew',
-    'First aid kit, emergency medicines & staff health supplies'
-  ],
-  '5': [
-    'Operational vehicle refuel (Pertamax/Dexlite) — Site Car',
-    'Highway toll card top-up (e-Toll) for site logistical mobilization',
-    'Vehicle periodic service, oil change, and tire inspection',
-    'Online transport and site mobility reimbursements (Grab/Taxi)'
-  ],
-  '6': [
-    'Safety shoes, hard hats & high-visibility vests for workers',
-    'Heavy-duty cotton work gloves & N95 protective dust masks',
-    'Measuring tape (50m), claw hammer, utility cutter & tool kit',
-    'Full body safety harness & fall protection equipment'
-  ],
-  '7': [
-    'Site office prepaid electricity token (PLN Token)',
-    'Monthly high-speed 4G/Wi-Fi internet data package for site office',
-    'Office stationary, A4 copy paper & printer ink cartridges',
-    'Cleaning supplies, trash bags & site sanitation maintenance'
-  ],
-  '8': [
-    'Subcontractor progress billing payment — Civil Works Phase 1',
-    'Geotechnical soil investigation & boring test laboratory fees',
-    'Equipment calibration & third-party inspection testing',
-    'Specialist welding contractor services for steel frame'
-  ],
-  '9': [
-    'Bank transfer administration fee and virtual account charge',
-    'Site local environmental & community coordination permit',
-    'Document stamp duty (Materai 10,000) for official contract',
-    'Petty cash rounding & banking financial services fee'
-  ]
-};
-
 export const SEED_COA_RULES = [
   { coa: '540101 +  IN-2-04 Daily necessities 日用品', kw: ['water supply', 'refill galoons', 'clean water', 'daily necessities'], cat: '4. Meals & Staff Welfare' },
   { coa: '540101 +  IN-2-09 labour protection appliance 劳保用品', kw: ['safety line'], cat: '6. PPE & Small Hand Tools' },
@@ -90,15 +33,27 @@ export const SEED_COA_RULES = [
 
 export function mapCategoryToCoa(category: string, description: string): string {
   const descLower = description.toLowerCase();
+  // v3.17.14 (addendum, user directive): modul input Expense Category dihapus →
+  // transaksi baru selalu berkategori kosong. Saat kategori KOSONG, pencocokan keyword
+  // SEED_COA_RULES berjalan LINTAS seluruh aturan (filter `rule.cat === category`
+  // dilewati), sehingga COA parent diperoleh dari pembacaan keyword deskripsi.
+  // Semantik pencocokan: case-insensitive SUBSTRING — description.toLowerCase().includes(kw),
+  // keyword di tabel sudah lowercase. Bila beberapa aturan cocok, aturan PERTAMA dalam
+  // urutan tabel SEED_COA_RULES yang menang (sama seperti perilaku dalam-kategori lama).
+  // Fallback tanpa kecocokan: 'PENDING_AI_MAPPING' — TIDAK pernah menebak akun;
+  // baris ditandai untuk dituntaskan manual oleh accounting.
+  // Kategori terisi (baris lama / EditTransactionModal) → perilaku identik v3.17.13.
+  const catTrim = (category || '').trim();
+  const blankCategory = !catTrim;
   for (const rule of SEED_COA_RULES) {
-    if (rule.cat === category) {
+    if (blankCategory || rule.cat === category) {
       if (rule.kw.some(k => descLower.includes(k))) {
         return rule.coa;
       }
     }
   }
-  // Default based on category number
-  const num = category.trim().charAt(0);
+  // Default based on category number (kategori kosong tanpa keyword → PENDING_AI_MAPPING)
+  const num = catTrim.charAt(0);
   switch (num) {
     case '1': return '540101 + IN-2-15 Auxiliary Material辅材';
     case '2': return '54010301 Cost-Machinery-Rental Expenses';

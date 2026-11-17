@@ -117,7 +117,7 @@ import {
   initializeProjectsSheet,
   ProjectInfo
 } from './services/projectService';
-import { CATEGORIES, DESC_SUGGEST_TEMPLATES, mapCategoryToCoa, normalizeToStandardCategory } from './services/coaEngine';
+import { CATEGORIES, normalizeToStandardCategory } from './services/coaEngine';
 import { printVoucherNative, printBulkVouchersNative } from './services/pdfService';
 import {
   logoutGoogle,
@@ -484,7 +484,7 @@ export default function App() {
   // Input Form State
   const [formProject, setFormProject] = useState('26IN04');
   const [formDate, setFormDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [formCategory, setFormCategory] = useState(CATEGORIES[0]);
+
   const [formVendor, setFormVendor] = useState('');
   const [formDesc, setFormDesc] = useState('');
   const [formDept, setFormDept] = useState(user.department);
@@ -1509,7 +1509,11 @@ export default function App() {
       const payload: NewTransactionPayload = {
         PROJECT_CODE: formProject,
         TX_DATE: formDate,
-        SIMPLIFIED_CATEGORY: formCategory,
+        // v3.17.14: modul input Expense Category dihapus untuk semua user.
+        // Transaksi baru disimpan dengan kategori kosong (blank) — tidak ada
+        // default category yang dipalsukan. Kolom SIMPLIFIED_CATEGORY di sheet
+        // tetap ada; baris lama tidak disentuh.
+        SIMPLIFIED_CATEGORY: '',
         VENDOR: formVendor,
         DESCRIPTION: formDesc,
         DEPT: user.department || formDept,
@@ -4225,19 +4229,6 @@ export default function App() {
                       required
                       className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs text-[#00204A] outline-none focus:border-[#0F9E8E] focus:bg-white"
                     />
-                    <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                      <span className="text-[10px] text-slate-400">{t.exampleLabel}</span>
-                      {(DESC_SUGGEST_TEMPLATES[formCategory.charAt(0)] || []).slice(0, 3).map((tpl, i) => (
-                        <button
-                          type="button"
-                          key={i}
-                          onClick={() => setFormDesc(tpl)}
-                          className="text-[10px] px-2 py-0.5 rounded bg-slate-100 hover:bg-teal-50 text-slate-600 hover:text-teal-800 transition truncate max-w-[200px]"
-                        >
-                          + {tpl}
-                        </button>
-                      ))}
-                    </div>
                   </div>
 
                   <div>
@@ -4252,15 +4243,12 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* STEP 2: Proyek, Tanggal & Kategori */}
+                {/* STEP 2: Proyek & Tanggal (v3.17.14: modul input Expense Category dihapus — kategori disimpan kosong) */}
                 <div className="space-y-3.5 pt-2 border-t border-slate-100">
                   <div className="flex items-center justify-between border-b border-slate-100 pb-2">
                     <span className="text-xs font-bold text-[#00204A] flex items-center gap-2">
                       <span className="w-5 h-5 rounded-md bg-[#00204A] text-teal-300 font-mono text-[11px] flex items-center justify-center">2</span>
                       <span>{t.step2Title}</span>
-                    </span>
-                    <span className="text-[10px] text-slate-400 font-mono">
-                      COA: {mapCategoryToCoa(formCategory, formDesc)}
                     </span>
                   </div>
 
@@ -4289,39 +4277,6 @@ export default function App() {
                         required
                         className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs text-[#00204A] outline-none focus:border-[#0F9E8E] focus:bg-white"
                       />
-                    </div>
-                  </div>
-
-                  {/* Clean 3x3 Category Grid */}
-                  <div>
-                    <label className="text-xs font-semibold text-slate-700 block mb-1.5">
-                      {t.selectCategoryLabel}
-                    </label>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
-                      {CATEGORIES.map(cat => {
-                        const isSel = formCategory === cat;
-                        const num = cat.charAt(0);
-                        const labelText = cat.replace(/^\d+\.\s*/, '');
-                        return (
-                          <button
-                            type="button"
-                            key={cat}
-                            onClick={() => setFormCategory(cat)}
-                            className={`text-left px-2.5 py-2 rounded-lg border text-xs transition flex items-center gap-2 ${
-                              isSel
-                                ? 'bg-teal-50/90 border-[#0F9E8E] text-[#00204A] font-semibold shadow-2xs'
-                                : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                            }`}
-                          >
-                            <span className={`w-4 h-4 rounded text-[10px] font-mono font-bold flex items-center justify-center flex-shrink-0 ${
-                              isSel ? 'bg-[#0F9E8E] text-white' : 'bg-slate-100 text-slate-500'
-                            }`}>
-                              {num}
-                            </span>
-                            <span className="truncate">{labelText}</span>
-                          </button>
-                        );
-                      })}
                     </div>
                   </div>
                 </div>

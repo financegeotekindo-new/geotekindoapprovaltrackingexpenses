@@ -135,12 +135,10 @@ export interface Translations {
   projectCode: string;
   txDate: string;
   category: string;
-  selectCategoryLabel: string;
   vendorName: string;
   vendorPlaceholder: string;
   description: string;
   descPlaceholder: string;
-  exampleLabel: string;
   quickAmountLabel: string;
   dept: string;
   pic: string;
@@ -1114,17 +1112,15 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     formTitle: 'Input Pengeluaran',
     formSub: '',
     step1Title: 'Proyek, Tanggal & Nominal',
-    step2Title: 'Kategori & Detail Pengeluaran',
+    step2Title: 'Proyek & Tanggal',
     step3Title: 'Bukti Nota & Opsi Pajak',
     projectCode: 'Proyek',
     txDate: 'Tanggal Transaksi',
     category: 'Kategori',
-    selectCategoryLabel: 'Pilih Kategori Biaya (1–9)',
     vendorName: 'Vendor / Toko',
     vendorPlaceholder: 'Nama toko / penerima',
     description: 'Uraian Pengeluaran',
     descPlaceholder: 'Contoh: Pembelian BBM solar genset...',
-    exampleLabel: 'Contoh:',
     quickAmountLabel: 'Nominal Cepat:',
     dept: 'Departemen',
     pic: 'PIC',
@@ -2081,17 +2077,15 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     formTitle: 'New Expense',
     formSub: '',
     step1Title: 'Project, Date & Amount',
-    step2Title: 'Category & Expense Details',
+    step2Title: 'Project & Date',
     step3Title: 'Receipt Attachment & Tax Options',
     projectCode: 'Project',
     txDate: 'Transaction Date',
     category: 'Category',
-    selectCategoryLabel: 'Select Expense Category (1–9)',
     vendorName: 'Vendor / Store',
     vendorPlaceholder: 'Store or payee name',
     description: 'Expense Description',
     descPlaceholder: 'Example: Purchase of generator diesel fuel...',
-    exampleLabel: 'Example:',
     quickAmountLabel: 'Quick Amount:',
     dept: 'Department',
     pic: 'PIC',
@@ -3048,17 +3042,15 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     formTitle: '新增支出',
     formSub: '',
     step1Title: '项目、日期与金额',
-    step2Title: '费用类别与明细',
+    step2Title: '项目与日期',
     step3Title: '单据附件与税费选项',
     projectCode: '项目',
     txDate: '交易日期',
     category: '类别',
-    selectCategoryLabel: '选择费用类别 (1–9)',
     vendorName: '收款方 / 商户',
     vendorPlaceholder: '商户或收款人名称',
     description: '支出说明',
     descPlaceholder: '例如：购买发电机柴油...',
-    exampleLabel: '示例：',
     quickAmountLabel: '快捷金额：',
     dept: '部门',
     pic: '责任人',
