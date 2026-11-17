@@ -42,6 +42,12 @@ import { CANONICAL_WEBHOOK_URL, resetAllLocalCacheAndReload } from '../config/we
 import { compareVersions, FORCE_VERSION_CHECK_EVENT } from './VersionCheckBanner';
 import { getPendingSyncTransactions } from '../services/transactionService';
 import { useLanguage, TranslationFunction } from '../utils/i18n';
+// v3.17.13 (Batch C DL-03): fetchVersionMeta + parseVersionMeta moved to the
+// shared src/utils/versionMeta.ts (also used by VersionCheckBanner). The
+// re-export below keeps the existing import path
+// (scripts/verify-dana-masuk-fix.ts §11) working unchanged.
+import { fetchVersionMeta } from '../utils/versionMeta';
+export { parseVersionMeta } from '../utils/versionMeta';
 import ResetCacheConfirmModal from './ResetCacheConfirmModal';
 
 /** localStorage key where unifiedSheetSyncService ALREADY persists the last
@@ -86,14 +92,9 @@ export function parseStoredSyncSummary(raw: string | null): { timestamp: number 
   }
 }
 
-/** Validate a /version.json payload: needs a non-empty version string. */
-export function parseVersionMeta(raw: unknown): { version: string; buildTime: string } | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const obj = raw as Record<string, unknown>;
-  const version = typeof obj.version === 'string' ? obj.version.trim() : '';
-  if (!version) return null;
-  return { version, buildTime: typeof obj.buildTime === 'string' ? obj.buildTime : '' };
-}
+/** Validate a /version.json payload: needs a non-empty version string.
+ * v3.17.13 (Batch C DL-03): implementation moved to src/utils/versionMeta.ts;
+ * re-exported above for backward compatibility. */
 
 export interface DataSourceInfo {
   label: string;
@@ -141,15 +142,8 @@ function safePendingCount(): number {
   }
 }
 
-async function fetchVersionMeta(): Promise<{ version: string; buildTime: string } | null> {
-  try {
-    const res = await fetch('/version.json', { cache: 'no-store' });
-    if (!res.ok) return null;
-    return parseVersionMeta(await res.json());
-  } catch {
-    return null;
-  }
-}
+// v3.17.13 (Batch C DL-03): fetchVersionMeta moved to src/utils/versionMeta.ts
+// (shared with VersionCheckBanner); re-exported above for backward compat.
 
 async function fetchBackendWebhookVersion(): Promise<string | null> {
   try {

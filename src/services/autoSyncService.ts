@@ -8,6 +8,9 @@ import { formatToDmy } from '../utils/formatters';
 // v3.14.4 (MUST-3): every WRITE request must carry the user's session token;
 // the server rejects money actions without a valid one.
 import { getSessionTokenForWebhook } from './sessionService';
+// v3.17.13 (Batch C DL-02): all webhook POST sites funnel through this shared
+// helper (previously 7 raw fetch sites in this file).
+import { postWebhookJson } from './webhookClient';
 
 import { CANONICAL_WEBHOOK_URL, getResolvedWebhookEndpoint, assertCanonicalWebhookUrl } from '../config/webhookConfig';
 
@@ -413,20 +416,16 @@ export async function autoSyncTransactionToWorkspace(
             if (!item.blob) return null;
             try {
               const base64Data = await blobToBase64(item.blob);
-              const upRes = await fetch(webhookUrl, {
-                method: 'POST',
-                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                body: JSON.stringify({
-                  action: 'upload_attachment',
-                  authKey: getWebhookAuthKey(),
-                  actorEmail: getActorEmail(),
-                  sessionToken: getSessionTokenForWebhook(), // v3.14.4 (MUST-3)
-                  folderId: parentFolder,
-                  projectCode: primaryTx.projectCode || '26IN04',
-                  fileName: item.name,
-                  mimeType: item.name.endsWith('.pdf') ? 'application/pdf' : 'image/jpeg',
-                  base64Data
-                })
+              const upRes = await postWebhookJson(webhookUrl, {
+                action: 'upload_attachment',
+                authKey: getWebhookAuthKey(),
+                actorEmail: getActorEmail(),
+                sessionToken: getSessionTokenForWebhook(), // v3.14.4 (MUST-3)
+                folderId: parentFolder,
+                projectCode: primaryTx.projectCode || '26IN04',
+                fileName: item.name,
+                mimeType: item.name.endsWith('.pdf') ? 'application/pdf' : 'image/jpeg',
+                base64Data
               });
               if (upRes.ok) {
                 const upData = await upRes.json();
@@ -450,21 +449,17 @@ export async function autoSyncTransactionToWorkspace(
       const driveUrlStr = uploadedUrls.join(', ');
       const rowsValues = txList.map(t => buildRowValuesFromHeaders(t, dbHeaders, driveUrlStr));
 
-      const appendRes = await fetch(webhookUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({
-          action: 'batch_append',
-          authKey: getWebhookAuthKey(),
-          actorEmail: getActorEmail(),
-          sessionToken: getSessionTokenForWebhook(), // v3.14.4 (MUST-3)
-          idempotencyKey: primaryTx.txId,
-          rows: rowsValues,
-          transactions: txList.map(t => ({
-            ...t,
-            attachmentUrls: driveUrlStr || t.attachmentUrls || ''
-          }))
-        })
+      const appendRes = await postWebhookJson(webhookUrl, {
+        action: 'batch_append',
+        authKey: getWebhookAuthKey(),
+        actorEmail: getActorEmail(),
+        sessionToken: getSessionTokenForWebhook(), // v3.14.4 (MUST-3)
+        idempotencyKey: primaryTx.txId,
+        rows: rowsValues,
+        transactions: txList.map(t => ({
+          ...t,
+          attachmentUrls: driveUrlStr || t.attachmentUrls || ''
+        }))
       });
 
       if (appendRes.ok) {
@@ -539,18 +534,14 @@ export async function pushPendingTransactionsToSheets(
       const dbHeaders = await getDbHeaders(null, ssId);
       const rowsValues = pending.map(tx => buildRowValuesFromHeaders(tx, dbHeaders));
 
-      const appendRes = await fetch(webhookUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({
-          action: 'batch_append',
-          authKey: getWebhookAuthKey(),
-          actorEmail: getActorEmail(),
-          sessionToken: getSessionTokenForWebhook(), // v3.14.4 (MUST-3)
-          idempotencyKey: 'BATCH_' + pending.map(t => t.txId).join('_'),
-          rows: rowsValues,
-          transactions: pending
-        })
+      const appendRes = await postWebhookJson(webhookUrl, {
+        action: 'batch_append',
+        authKey: getWebhookAuthKey(),
+        actorEmail: getActorEmail(),
+        sessionToken: getSessionTokenForWebhook(), // v3.14.4 (MUST-3)
+        idempotencyKey: 'BATCH_' + pending.map(t => t.txId).join('_'),
+        rows: rowsValues,
+        transactions: pending
       });
 
       if (appendRes.ok) {
@@ -613,20 +604,16 @@ export async function uploadAttachmentsForTransaction(
     if (item.blob) {
       try {
         const base64Data = await blobToBase64(item.blob);
-        const upRes = await fetch(webhookUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({
-            action: 'upload_attachment',
-            authKey: getWebhookAuthKey(),
-            actorEmail: getActorEmail(),
-            sessionToken: getSessionTokenForWebhook(),
-            folderId: parentFolder,
-            projectCode: tx.projectCode || '26IN04',
-            fileName: item.name,
-            mimeType: item.blob.type || (item.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg'),
-            base64Data
-          })
+        const upRes = await postWebhookJson(webhookUrl, {
+          action: 'upload_attachment',
+          authKey: getWebhookAuthKey(),
+          actorEmail: getActorEmail(),
+          sessionToken: getSessionTokenForWebhook(),
+          folderId: parentFolder,
+          projectCode: tx.projectCode || '26IN04',
+          fileName: item.name,
+          mimeType: item.blob.type || (item.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg'),
+          base64Data
         });
         if (upRes.ok) {
           const upData = await upRes.json();
@@ -682,17 +669,13 @@ export async function syncApprovalStatusToWorkspace(
       }
       if (updates.flow !== undefined) normalizedUpdates.FLOW = updates.flow;
 
-      const res = await fetch(webhookUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({
-          action: 'update_transaction',
-          authKey: getWebhookAuthKey(),
-          actorEmail: getActorEmail(),
-          sessionToken: getSessionTokenForWebhook(), // v3.14.4 (MUST-3)
-          txId,
-          updates: normalizedUpdates
-        })
+      const res = await postWebhookJson(webhookUrl, {
+        action: 'update_transaction',
+        authKey: getWebhookAuthKey(),
+        actorEmail: getActorEmail(),
+        sessionToken: getSessionTokenForWebhook(), // v3.14.4 (MUST-3)
+        txId,
+        updates: normalizedUpdates
       });
       if (res.ok) {
         const data = await res.json();
@@ -724,16 +707,12 @@ export async function batchFixVoucherNumbersViaWebhook(
     return { success: false, updatedRows: 0, message: 'URL Webhook belum dikonfigurasi.' };
   }
   try {
-    const res = await fetch(webhookUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({
-        action: 'fix_voucher_numbers',
-        authKey: getWebhookAuthKey(),
-        actorEmail: getActorEmail() || 'finance.geotekindo@gmail.com',
-        sessionToken: getSessionTokenForWebhook(),
-        items
-      })
+    const res = await postWebhookJson(webhookUrl, {
+      action: 'fix_voucher_numbers',
+      authKey: getWebhookAuthKey(),
+      actorEmail: getActorEmail() || 'finance.geotekindo@gmail.com',
+      sessionToken: getSessionTokenForWebhook(),
+      items
     });
     if (res.ok) {
       const data = await res.json();
@@ -768,16 +747,12 @@ export async function deleteTransactionFromWorkspace(
   const webhookUrl = getWebhookUrl();
   if (webhookUrl) {
     try {
-      const res = await fetch(webhookUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({
-          action: 'delete_transaction',
-          authKey: getWebhookAuthKey(),
-          actorEmail: getActorEmail(),
-          sessionToken: getSessionTokenForWebhook(), // v3.14.4 (MUST-3)
-          txId
-        })
+      const res = await postWebhookJson(webhookUrl, {
+        action: 'delete_transaction',
+        authKey: getWebhookAuthKey(),
+        actorEmail: getActorEmail(),
+        sessionToken: getSessionTokenForWebhook(), // v3.14.4 (MUST-3)
+        txId
       });
       if (res.ok) {
         const data = await res.json();

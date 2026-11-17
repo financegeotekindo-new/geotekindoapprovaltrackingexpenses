@@ -222,6 +222,9 @@ import {
   formatToYmd,
   parseSheetDate
 } from './utils/formatters';
+// v3.17.13 (Batch C DL-01): voucher tax math extracted from the two duplicated
+// inline blocks (expense-form preview panel + submit-warning voucher table).
+import { computeVoucherTaxes } from './utils/computeVoucherTaxes';
 import { GateLogoIcon } from './components/BrandLogos';
 import { GATE_LOGO_BASE64 } from './constants/logoData';
 
@@ -4592,26 +4595,21 @@ export default function App() {
                             </div>
 
                             {hasActiveTaxOrFee && (() => {
-                              const dpp = Number(formAmount.replace(/\D/g, '')) || 0;
-                              const ppnAmt = formHasPpn ? Math.round(dpp * (formPpnPct / 100)) : 0;
-                              const rawBc = parseCurrency(formBankCharge) || 0;
-                              let whtAmt = 0;
-                              let whtArticle = '';
-                              let effWhtPct = 0;
-                              if (formHasPph23) {
-                                effWhtPct = formTanpaNpwp ? formPph23Pct * 2 : formPph23Pct;
-                                whtAmt = Math.round(dpp * (effWhtPct / 100));
-                                whtArticle = 'PPh 23';
-                              } else if (formHasPph21) {
-                                effWhtPct = formTanpaNpwp ? formPph21Pct * 2 : formPph21Pct;
-                                whtAmt = Math.round(dpp * (effWhtPct / 100));
-                                whtArticle = 'PPh 21';
-                              } else if (formHasPph42) {
-                                effWhtPct = formTanpaNpwp ? formPph42Pct * 2 : formPph42Pct;
-                                whtAmt = Math.round(dpp * (effWhtPct / 100));
-                                whtArticle = 'PPh 4(2)';
-                              }
-                              const netVoucher = Math.max(0, (dpp + ppnAmt - whtAmt) + rawBc);
+                              // v3.17.13 (Batch C DL-01): extracted pure function
+                              // (was a verbatim duplicate of the voucher-print site below).
+                              const { dpp, ppnAmt, rawBc, whtAmt, whtArticle, effWhtPct, netVoucher } = computeVoucherTaxes({
+                                amountText: formAmount,
+                                hasPpn: formHasPpn,
+                                ppnPct: formPpnPct,
+                                hasPph23: formHasPph23,
+                                pph23Pct: formPph23Pct,
+                                hasPph21: formHasPph21,
+                                pph21Pct: formPph21Pct,
+                                hasPph42: formHasPph42,
+                                pph42Pct: formPph42Pct,
+                                tanpaNpwp: formTanpaNpwp,
+                                bankChargeText: formBankCharge
+                              });
                               return (
                                 <div className="space-y-1.5 text-xs bg-white p-3 rounded-lg border border-teal-200">
                                   <div className="flex items-center justify-between text-slate-700">
@@ -7519,26 +7517,21 @@ export default function App() {
                   formHasPph21 ||
                   formHasPph42 ||
                   Boolean(formBankCharge && parseCurrency(formBankCharge) > 0);
-                const dpp = Number(formAmount.replace(/\D/g, '')) || 0;
-                const ppnAmt = formHasPpn ? Math.round(dpp * (formPpnPct / 100)) : 0;
-                const rawBc = parseCurrency(formBankCharge) || 0;
-                let whtAmt = 0;
-                let whtArticle = '';
-                let effWhtPct = 0;
-                if (formHasPph23) {
-                  effWhtPct = formTanpaNpwp ? formPph23Pct * 2 : formPph23Pct;
-                  whtAmt = Math.round(dpp * (effWhtPct / 100));
-                  whtArticle = 'PPh 23';
-                } else if (formHasPph21) {
-                  effWhtPct = formTanpaNpwp ? formPph21Pct * 2 : formPph21Pct;
-                  whtAmt = Math.round(dpp * (effWhtPct / 100));
-                  whtArticle = 'PPh 21';
-                } else if (formHasPph42) {
-                  effWhtPct = formTanpaNpwp ? formPph42Pct * 2 : formPph42Pct;
-                  whtAmt = Math.round(dpp * (effWhtPct / 100));
-                  whtArticle = 'PPh 4(2)';
-                }
-                const netVoucher = Math.max(0, (dpp + ppnAmt - whtAmt) + rawBc);
+                // v3.17.13 (Batch C DL-01): extracted pure function
+                // (was a verbatim duplicate of the preview-panel site above).
+                const { dpp, ppnAmt, rawBc, whtAmt, whtArticle, effWhtPct, netVoucher } = computeVoucherTaxes({
+                  amountText: formAmount,
+                  hasPpn: formHasPpn,
+                  ppnPct: formPpnPct,
+                  hasPph23: formHasPph23,
+                  pph23Pct: formPph23Pct,
+                  hasPph21: formHasPph21,
+                  pph21Pct: formPph21Pct,
+                  hasPph42: formHasPph42,
+                  pph42Pct: formPph42Pct,
+                  tanpaNpwp: formTanpaNpwp,
+                  bankChargeText: formBankCharge
+                });
                 return (
                   <>
                     <div className="flex justify-between items-center py-1 border-b border-slate-200">

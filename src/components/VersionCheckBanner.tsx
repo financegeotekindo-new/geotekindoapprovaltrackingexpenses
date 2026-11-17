@@ -3,6 +3,9 @@ import { RefreshCw, Sparkles, X } from 'lucide-react';
 import { VERSION } from '../config/version';
 import { reloadWithCacheBypass } from '../config/webhookConfig';
 import { useLanguage } from '../utils/i18n';
+// v3.17.13 (Batch C DL-03): shared /version.json fetch+validation (previously
+// duplicated inline here and in VersionFreshnessPanel).
+import { fetchVersionMeta } from '../utils/versionMeta';
 
 /**
  * GATE v3.14.3 — P1-4 Data Freshness Indicator
@@ -140,11 +143,12 @@ export const VersionCheckBanner: React.FC = () => {
     lastCheckRef.current = now;
 
     try {
-      const res = await fetch('/version.json', { cache: 'no-store' });
-      if (!res.ok) return;
-      const data = await res.json();
-      const remote = String(data?.version || '').trim();
-      if (!remote) return;
+      // v3.17.13 (Batch C DL-03): shared fetch+validate — identical semantics
+      // to the previous inline fetch (!ok → silent skip; empty version →
+      // silent skip; fetch/parse error → silent skip).
+      const meta = await fetchVersionMeta();
+      if (!meta) return;
+      const remote = meta.version;
 
       // v3.15.8 FIX-4: auto-force-refresh when a newer build is deployed.
       const action = decideVersionAction(remote, VERSION, readAutoReloadGuard(remote));

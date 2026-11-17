@@ -3,6 +3,9 @@ import { getWebhookUrl, getWebhookAuthKey, getActorEmail } from './autoSyncServi
 // v3.14.4 (MUST-3): cash-on-hand writes are money actions — the server now
 // requires a valid session token on every write request.
 import { getSessionTokenForWebhook } from './sessionService';
+// v3.17.13 (Batch C DL-02): all webhook POST sites funnel through this shared
+// helper (previously 3 raw fetch sites in this file).
+import { postWebhookJson } from './webhookClient';
 import { fetchSheetViaWebhook } from './webhookReadService';
 import { parseCurrency, formatToYmd } from '../utils/formatters';
 import { Transaction } from '../types';
@@ -337,18 +340,14 @@ export async function initializeCashOnHandSheet(
   }
 
   try {
-    const res = await fetch(webhookUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({
-        action: 'init_cash_on_hand',
-        authKey: getWebhookAuthKey(),
-        actorEmail: getActorEmail(),
-        sessionToken: getSessionTokenForWebhook(), // v3.14.4 (MUST-3)
-        spreadsheetId: ssId,
-        sheetName: CASH_ON_HAND_SHEET_NAME,
-        headers: CASH_ON_HAND_HEADERS
-      })
+    const res = await postWebhookJson(webhookUrl, {
+      action: 'init_cash_on_hand',
+      authKey: getWebhookAuthKey(),
+      actorEmail: getActorEmail(),
+      sessionToken: getSessionTokenForWebhook(), // v3.14.4 (MUST-3)
+      spreadsheetId: ssId,
+      sheetName: CASH_ON_HAND_SHEET_NAME,
+      headers: CASH_ON_HAND_HEADERS
     });
     const data = await res.json().catch(() => null);
     if (data && data.success) {
@@ -519,19 +518,14 @@ export async function fetchCashOnHandFromSheet(
   // Path 2: Call dedicated 'get_cash_on_hand' webhook action with cache: 'no-store'
   if (webhookUrl) {
     try {
-      const res = await fetch(webhookUrl, {
-        method: 'POST',
-        cache: 'no-store',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({
-          action: 'get_cash_on_hand',
-          authKey: getWebhookAuthKey(),
-          actorEmail: getActorEmail(),
-          spreadsheetId: ssId,
-          sheetName: CASH_ON_HAND_SHEET_NAME,
-          _ts: Date.now()
-        })
-      });
+      const res = await postWebhookJson(webhookUrl, {
+        action: 'get_cash_on_hand',
+        authKey: getWebhookAuthKey(),
+        actorEmail: getActorEmail(),
+        spreadsheetId: ssId,
+        sheetName: CASH_ON_HAND_SHEET_NAME,
+        _ts: Date.now()
+      }, { cache: 'no-store' });
       const data = await res.json().catch(() => null);
       if (data && data.success && Array.isArray(data.entries)) {
         webhookEntries = data.entries.map((e: any, idx: number) => ({
@@ -638,30 +632,26 @@ export async function addCashOnHandEntry(
   const webhookUrl = getWebhookUrl();
   if (webhookUrl) {
     try {
-      const res = await fetch(webhookUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({
-          action: 'add_cash_on_hand',
-          authKey: getWebhookAuthKey(),
-          actorEmail: getActorEmail(),
-          sessionToken: getSessionTokenForWebhook(), // v3.14.4 (MUST-3)
-          idempotencyKey: entry.noOrder || fullEntry.id,
-          spreadsheetId: ssId,
-          sheetName: CASH_ON_HAND_SHEET_NAME,
-          entry: {
-            SOURCE: entry.source,
-            DEPARTMENT: entry.department,
-            TRANSFER: entry.transfer,
-            EXPENSE: entry.expense,
-            Date: entry.date,
-            MONTH: entry.month,
-            Year: entry.year,
-            DETAIL: entry.detail,
-            PIC: entry.pic,
-            NO_ORDER: entry.noOrder
-          }
-        })
+      const res = await postWebhookJson(webhookUrl, {
+        action: 'add_cash_on_hand',
+        authKey: getWebhookAuthKey(),
+        actorEmail: getActorEmail(),
+        sessionToken: getSessionTokenForWebhook(), // v3.14.4 (MUST-3)
+        idempotencyKey: entry.noOrder || fullEntry.id,
+        spreadsheetId: ssId,
+        sheetName: CASH_ON_HAND_SHEET_NAME,
+        entry: {
+          SOURCE: entry.source,
+          DEPARTMENT: entry.department,
+          TRANSFER: entry.transfer,
+          EXPENSE: entry.expense,
+          Date: entry.date,
+          MONTH: entry.month,
+          Year: entry.year,
+          DETAIL: entry.detail,
+          PIC: entry.pic,
+          NO_ORDER: entry.noOrder
+        }
       });
       const data = await res.json();
       if (data && data.success) {
