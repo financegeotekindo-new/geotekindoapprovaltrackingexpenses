@@ -5769,7 +5769,9 @@ export default function App() {
                                   <span>
                                     {isSuperAdmin
                                       ? (txItem.status === 'PENDING_SM' ? t.approveBothBtn : t.approveFinalBtn)
-                                      : (txItem.status === 'PENDING_SM' ? t.approveSmBtn : t.approvePmBtn)}
+                                      : (txItem.status === 'PENDING_SM'
+                                        ? ((user.role === 'PROJECT_MANAGER' || user.role === 'APPROVER_L2') ? t.approvePmAutoSmBtn : t.approveSmBtn)
+                                        : t.approvePmBtn)}
                                   </span>
                                 </button>
                               </>
@@ -7338,7 +7340,9 @@ export default function App() {
                       <span>
                         {isSuperAdmin
                           ? (selectedTx.status === 'PENDING_SM' ? t.approveBothBtn : t.approveFinalBtn)
-                          : (selectedTx.status === 'PENDING_SM' ? t.approveSmBtn : t.approvePmBtn)}
+                          : (selectedTx.status === 'PENDING_SM'
+                            ? ((user.role === 'PROJECT_MANAGER' || user.role === 'APPROVER_L2') ? t.approvePmAutoSmBtn : t.approveSmBtn)
+                            : t.approvePmBtn)}
                       </span>
                     </button>
                   </>

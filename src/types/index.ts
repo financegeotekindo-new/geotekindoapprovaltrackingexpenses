@@ -25,6 +25,8 @@ export interface Transaction {
   pmEmail?: string;
   smEmail?: string;
   pmApproveTime?: string;
+  /** v3.17.15: true when PM directly approved at stage 1 (SM auto-approved). Scan-log only. */
+  smBypassed?: boolean;
   smApproveTime?: string;
   flow: 'IN' | 'OUT';
   wht?: number;

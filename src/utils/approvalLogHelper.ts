@@ -46,6 +46,14 @@ export function buildApprovalLogQrUrl(tx: Transaction): string {
   if (tx.pic) params.set('pic', tx.pic.slice(0, 18));
   if (tx.smApproveTime) params.set('smt', tx.smApproveTime.replace('T', ' ').slice(0, 16));
   if (tx.pmApproveTime) params.set('pmt', tx.pmApproveTime.replace('T', ' ').slice(0, 16));
+  // v3.17.15: PM direct-approve dari PENDING_SM -> SM stage auto-approved.
+  // Derived detection (no schema change): same approver name + identical timestamp
+  // on both stages => encode a short `bp=1` flag so the scan log can show the
+  // bypass note. The paper voucher keeps a clean name (no marker words).
+  if (tx.approvalSm && tx.approvalPm && tx.smApproveTime && tx.pmApproveTime &&
+      tx.approvalSm === tx.approvalPm && tx.smApproveTime === tx.pmApproveTime) {
+    params.set('bp', '1');
+  }
   if (tx.attachmentUrls) params.set('att', tx.attachmentUrls);
   // att= encodes a single Drive URL string. The ApprovalLogModal parses
   // it back via getEmbedPreviewUrl() / extractDriveFileId() in formatters.ts
@@ -95,6 +103,8 @@ export function parseApprovalLogFromUrl(): {
   smApproveTime?: string;
   pmApproveTime?: string;
   attachmentUrls?: string;
+  /** v3.17.15: true when the PM directly approved at stage 1 (SM auto-approved). */
+  smBypassed?: boolean;
 } | null {
   if (typeof window === 'undefined' || !window.location.search) return null;
 
@@ -116,6 +126,7 @@ export function parseApprovalLogFromUrl(): {
     pic: params.get('pic') || 'Site Team',
     smApproveTime: params.get('smt') || undefined,
     pmApproveTime: params.get('pmt') || undefined,
-    attachmentUrls: params.get('att') || undefined
+    attachmentUrls: params.get('att') || undefined,
+    smBypassed: params.get('bp') === '1'
   };
 }

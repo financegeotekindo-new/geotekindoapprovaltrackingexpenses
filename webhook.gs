@@ -1,7 +1,7 @@
 /**
  * GATE APP - CENTRALIZED GOOGLE WORKSPACE BRIDGE (Webhook.gs)
  * PT. GEOTEKINDO - PETTY CASH SYSTEM
- * VERSION: v3.17.14
+ * VERSION: v3.17.15
  * 
  * =========================================================================
  * DAFTAR PERBAIKAN 10 BUG UTAMA, TAB CASHONHAND & FITUR IDEMPOTENCY WAJIB:
@@ -38,7 +38,7 @@
  * 7. Tempelkan URL tersebut ke aplikasi GATE di menu 'Google Workspace Terpusat'.
  */
 
-var GATE_BACKEND_VERSION = 'v3.17.14';
+var GATE_BACKEND_VERSION = 'v3.17.15';
 
 var TARGET_SPREADSHEET_ID = (function() {
   try {
@@ -327,8 +327,9 @@ function checkUpdateRbac(role, data) {
     return { allowed: false, error: 'Akses ditolak: hanya PM (Project Manager) yang boleh approve level 2 (status ' + status + ').' };
   }
   if (status === 'PENDING_PM') {
-    if (role === 'SITE_MANAGER') return { allowed: true };
-    return { allowed: false, error: 'Akses ditolak: hanya SM (Site Manager) yang boleh approve level 1 (status PENDING_PM).' };
+    // v3.17.15: PM (jabatan tertinggi) juga boleh approve level 1 — SM otomatis ikut disetujui.
+    if (role === 'SITE_MANAGER' || role === 'PROJECT_MANAGER') return { allowed: true };
+    return { allowed: false, error: 'Akses ditolak: hanya SM / PM yang boleh approve level 1 (status PENDING_PM).' };
   }
   if (status.indexOf('REJECT') !== -1 || status.indexOf('TOLAK') !== -1) {
     if (status.indexOf('PM') !== -1 || status.indexOf('L2') !== -1) {
@@ -1635,7 +1636,7 @@ function recalculateTaxes_(ss, tx) {
 // =========================================================================
 var STATUS_TRANSITIONS_ = {
   'DRAFT': ['PENDING_SM'],
-  'PENDING_SM': ['PENDING_PM', 'REJECT_SM', 'CANCELLED'],
+  'PENDING_SM': ['PENDING_PM', 'APPROVED', 'REJECT_SM', 'CANCELLED'],
   'PENDING_PM': ['APPROVED', 'REJECT_PM', 'CANCELLED'],
   'APPROVED': ['PAID', 'REIMBURSED', 'CANCELLED'],
   'REJECT_SM': ['PENDING_SM'],
@@ -1675,6 +1676,14 @@ function isValidStatusTransition_(from, to, role) {
     return { allowed: false, reason: 'Transaksi yang sudah dihapus tidak bisa diubah (DELETED adalah terminal).' };
   }
   var allowed = STATUS_TRANSITIONS_[fromN] || [];
+  // v3.17.15: PENDING_SM -> APPROVED adalah jalan pintas PM (SM auto-approve);
+  // hanya PROJECT_MANAGER yang boleh menempuhnya (ADMIN lewat override di bawah).
+  if (fromN === 'PENDING_SM' && toN === 'APPROVED' && role !== 'PROJECT_MANAGER' && role !== 'ADMIN') {
+    return {
+      allowed: false,
+      reason: 'Transisi status "' + from + '" → "' + to + '" tidak diizinkan untuk role ini. Dari PENDING_SM, APPROVED hanya dapat dilakukan oleh PROJECT_MANAGER (SM otomatis ikut disetujui).'
+    };
+  }
   if (allowed.indexOf(toN) !== -1) return { allowed: true, reason: 'valid transition' };
   // ADMIN boleh override (warning log)
   if (role === 'ADMIN') {
@@ -5563,7 +5572,10 @@ function feNotifyApprovalEvent_(ss, sheet, headerRow, rowNumber, currentStatus, 
     newStatus = String(newStatus).trim().toUpperCase();
     currentStatus = String(currentStatus || '').trim().toUpperCase();
     var isSmApproved = (currentStatus === 'PENDING_SM' && newStatus === 'PENDING_PM');
-    var isPmApproved = (currentStatus === 'PENDING_PM' && newStatus === 'APPROVED');
+    // v3.17.15: PM direct-approve dari PENDING_SM (SM auto) -> kirim notifikasi
+    // "sudah disetujui" (isPmApproved), BUKAN kartu "Menunggu Persetujuan PM".
+    var isPmApproved = (currentStatus === 'PENDING_PM' && newStatus === 'APPROVED')
+      || (currentStatus === 'PENDING_SM' && newStatus === 'APPROVED');
     var isRejected = (newStatus === 'REJECT_SM' || newStatus === 'REJECT_PM');
     if (!isSmApproved && !isPmApproved && !isRejected) return;
 

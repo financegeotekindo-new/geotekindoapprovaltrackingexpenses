@@ -1098,8 +1098,10 @@ export function processApproval(
   };
 
   if (target.status === 'PENDING_SM') {
-    if (!isAdmin && !isSiteMgr) {
-      return { success: false, message: 'Tahap 1 hanya dapat disetujui atau ditolak oleh Site Manager.', newStatus: target.status };
+    // v3.17.15: PM sebagai jabatan tertinggi boleh langsung approve (SM auto-approve);
+    // role lain di luar ADMIN/SM/PM tetap ditolak.
+    if (!isAdmin && !isSiteMgr && !isProjMgr) {
+      return { success: false, message: 'Tahap 1 hanya dapat disetujui atau ditolak oleh Site Manager atau Project Manager.', newStatus: target.status };
     }
     if (action === 'approve') {
       if (isAdmin) {
@@ -1107,6 +1109,15 @@ export function processApproval(
         newStatus = 'APPROVED';
         target.approvalSm = target.approvalSm || `${user.name || user.email} (Admin Bypass)`;
         target.smApproveTime = target.smApproveTime || dateFmt;
+        target.approvalPm = user.name || user.email;
+        target.pmApproveTime = dateFmt;
+        finalizeVoucherAndChildren();
+      } else if (isProjMgr) {
+        // v3.17.15 PM DIRECT APPROVE: lompat SM -> APPROVED. SM column = nama PM
+        // (clean text, no marker on the voucher; jejak bypass hanya di log scan).
+        newStatus = 'APPROVED';
+        target.approvalSm = user.name || user.email;
+        target.smApproveTime = dateFmt;
         target.approvalPm = user.name || user.email;
         target.pmApproveTime = dateFmt;
         finalizeVoucherAndChildren();
@@ -1159,7 +1170,9 @@ export function processApproval(
     if (newStatus === 'APPROVED') {
       msg = isAdmin
         ? 'Disetujui langsung (Site Manager & Project Manager) oleh Administrator (APPROVED). Nomor voucher resmi diterbitkan.'
-        : 'Disetujui penuh oleh Project Manager (APPROVED). Nomor voucher resmi diterbitkan.';
+        : (isProjMgr && target.smApproveTime === target.pmApproveTime
+          ? 'Disetujui penuh oleh Project Manager (SM otomatis ikut disetujui) (APPROVED). Nomor voucher resmi diterbitkan.'
+          : 'Disetujui penuh oleh Project Manager (APPROVED). Nomor voucher resmi diterbitkan.');
     } else {
       msg = 'Disetujui oleh Site Manager & diteruskan ke antrean Project Manager.';
     }
@@ -1252,8 +1265,9 @@ export function processBulkApproval(
     }
 
     // Check authority per target status
+    // v3.17.15: PM boleh bulk-approve PENDING_SM (SM auto) — real processed, bukan silent skip
     if (target.status === 'PENDING_SM') {
-      if (!isAdmin && !isSiteMgr) {
+      if (!isAdmin && !isSiteMgr && !isProjMgr) {
         skippedCount++;
         return;
       }
@@ -1263,6 +1277,31 @@ export function processBulkApproval(
           target.status = 'APPROVED';
           target.approvalSm = target.approvalSm || `${user.name || user.email} (Admin Direct)`;
           target.smApproveTime = target.smApproveTime || dateFmt;
+          target.approvalPm = user.name || user.email;
+          target.pmApproveTime = dateFmt;
+          target.voucherNo = realVoucher;
+
+          all.filter(c => c.txId.startsWith(id + '_')).forEach(child => {
+            if (child.txId.endsWith('_PPN') || child.txId.includes('_PPN')) {
+              child.voucherNo = `${realVoucher}_VAT`;
+            } else if (child.txId.endsWith('_WHT') || child.txId.includes('_WHT')) {
+              child.voucherNo = `${realVoucher}_WHT`;
+            } else if (child.txId.endsWith('_BC') || child.txId.includes('_BC')) {
+              child.voucherNo = `${realVoucher}_BC`;
+            } else {
+              child.voucherNo = realVoucher;
+            }
+            child.status = 'APPROVED';
+            child.approvalSm = target.approvalSm;
+            child.smApproveTime = target.smApproveTime;
+            child.approvalPm = target.approvalPm;
+            child.pmApproveTime = target.pmApproveTime;
+          });
+        } else if (isProjMgr) {
+          // v3.17.15 PM DIRECT APPROVE (bulk): PENDING_SM -> APPROVED, SM auto
+          target.status = 'APPROVED';
+          target.approvalSm = user.name || user.email;
+          target.smApproveTime = dateFmt;
           target.approvalPm = user.name || user.email;
           target.pmApproveTime = dateFmt;
           target.voucherNo = realVoucher;

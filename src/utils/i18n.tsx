@@ -268,6 +268,7 @@ export interface Translations {
 
   // Statuses
   statusApproved: string;
+  smBypassNote: string;
   statusPendingSm: string;
   statusPendingPm: string;
   statusRejected: string;
@@ -382,6 +383,7 @@ export interface Translations {
   approveFinalBtn: string;
   approveSmBtn: string;
   approvePmBtn: string;
+  approvePmAutoSmBtn: string;
   waitingSiteManager: string;
   waitingProjectManager: string;
   printPdfA5: string;
@@ -1244,6 +1246,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     createSheetTabBtn: 'Buat Tab di Sheet',
 
     statusApproved: 'Disetujui',
+    smBypassNote: 'Disetujui otomatis oleh PM (tahap SM dilewati) — {time}',
     statusPendingSm: 'Site Manager',
     statusPendingPm: 'Project Manager',
     statusRejected: 'Ditolak',
@@ -1355,6 +1358,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     approveFinalBtn: 'Setujui Final (Project Manager)',
     approveSmBtn: 'Setujui Site Manager',
     approvePmBtn: 'Setujui Project Manager',
+    approvePmAutoSmBtn: 'Setujui (SM otomatis)',
     waitingSiteManager: 'Menunggu Site Manager',
     waitingProjectManager: 'Menunggu Project Manager',
     printPdfA5: 'Cetak / PDF A5',
@@ -2209,6 +2213,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     createSheetTabBtn: 'Init Sheet Tab',
 
     statusApproved: 'Approved',
+    smBypassNote: 'Auto-approved by PM (SM stage bypassed) — {time}',
     statusPendingSm: 'Site Manager',
     statusPendingPm: 'Project Manager',
     statusRejected: 'Rejected',
@@ -2320,6 +2325,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     approveFinalBtn: 'Final Approve (Project Manager)',
     approveSmBtn: 'Approve Site Manager',
     approvePmBtn: 'Approve Project Manager',
+    approvePmAutoSmBtn: 'Approve (SM auto)',
     waitingSiteManager: 'Waiting Site Manager',
     waitingProjectManager: 'Waiting Project Manager',
     printPdfA5: 'Print / PDF A5',
@@ -3174,6 +3180,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     createSheetTabBtn: '初始化工作表',
 
     statusApproved: '已批',
+    smBypassNote: '由 PM 自动通过（SM 阶段已跳过）— {time}',
     statusPendingSm: 'Site Manager',
     statusPendingPm: 'Project Manager',
     statusRejected: '驳回',
@@ -3285,6 +3292,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     approveFinalBtn: '最终批准 (Project Manager)',
     approveSmBtn: '批准 Site Manager',
     approvePmBtn: '批准 Project Manager',
+    approvePmAutoSmBtn: '批准 (SM 自动)',
     waitingSiteManager: '等待 Site Manager',
     waitingProjectManager: '等待 Project Manager',
     printPdfA5: '打印 / PDF A5',

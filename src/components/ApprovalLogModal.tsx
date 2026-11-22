@@ -28,6 +28,8 @@ interface ApprovalLogModalProps {
     smApproveTime?: string;
     pmApproveTime?: string;
     attachmentUrls?: string;
+    /** v3.17.15: PM direct-approved at stage 1 (SM auto-approved) — shown only on scan page. */
+    smBypassed?: boolean;
   };
   onClose?: () => void;
   isStandalonePage?: boolean;
@@ -134,6 +136,14 @@ export const ApprovalLogModal: React.FC<ApprovalLogModalProps> = ({
               {t.statusApproved}
             </span>
           </div>
+
+          {/* v3.17.15: jejak bypass hanya di halaman scan (isStandalonePage), tidak pernah di voucher kertas */}
+          {isStandalonePage && tx.smBypassed === true && (
+            <div className="px-2 py-1 rounded-lg bg-amber-50 border border-amber-200 text-[9.5px] text-amber-800 flex items-center gap-1.5">
+              <Clock className="w-3 h-3 flex-shrink-0" />
+              <span>{t.smBypassNote.replace('{time}', tx.smApproveTime || '-')}</span>
+            </div>
+          )}
 
           {/* Project Manager */}
           <div className="p-2 rounded-lg border border-emerald-200 bg-emerald-50/70 flex items-center justify-between gap-2 text-xs">
