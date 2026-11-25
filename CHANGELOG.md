@@ -1,6 +1,12 @@
 # Changelog
 All notable changes to this project will be documented in this file.
 
+## [v3.17.17] - 2026-11-25
+### Penghapusan Tombol Nominal Cepat (Quick Amount +50K/+100K/+250K/+500K) pada Panel Input Transaksi
+- **Frontend (`src/App.tsx`)**: menghapus deretan tombol nominal cepat (`+50K`, `+100K`, `+250K`, `+500K`) di bawah kolom input `Nominal Pengeluaran / DPP (IDR)` agar tampilan form lebih ringkas dan memudahkan pengguna berpindah antar-kolom saat mengetik nominal secara langsung.
+- **Verifikasi**: `tsc --noEmit` 0 error; `vite build` sukses.
+- **Versi**: `src/config/version.ts`, `public/version.json`, & `webhook.gs` `v3.17.16` → `v3.17.17`; file berubah: `src/App.tsx`, `src/config/version.ts`, `public/version.json`, `webhook.gs`, `CHANGELOG.md`.
+
 ## [v3.17.16] - 2026-11-25
 ### Kotak "PPh Tax Base (DPP)" Opsional — PPh hanya memotong bagian tertentu (mis. hanya ongkos kerja), PPN tetap dari DPP penuh
 Menjawab laporan user verbatim: *"terkadang ada DPP yang tidak langsung tarik pph 2% dari situ ... jadi seharusnya pph23 2% nya hanya memotong ongkos kerja tapi sistem sekarang langsung potong 2% dari total biaya dpp pada vocher modal print"*. Menambahkan satu kotak input opsional **"PPh Tax Base (DPP)"** di bawah checkbox pajak: **dikosongkan = perilaku lama byte-per-byte identik** (PPh tetap dari DPP penuh — aman untuk seluruh transaksi lama & user yang tidak membutuhkannya); diisi angka → PPh dihitung hanya dari angka itu, **PPN tetap dari jumlah penuh** (PPN mengikuti keseluruhan invoice). Voucher kini mencetak baris terpisah `Tax Base (DPP)` (penuh) + `PPh Base : 788.000` + `WHT (PPh 23) 2% : 15.760`, sehingga siapa pun yang memegang kertasnya paham mengapa 2% hanya 15.760, bukan 124.488.

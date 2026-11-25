@@ -1,7 +1,7 @@
 /**
  * GATE APP - CENTRALIZED GOOGLE WORKSPACE BRIDGE (Webhook.gs)
  * PT. GEOTEKINDO - PETTY CASH SYSTEM
- * VERSION: v3.17.16
+ * VERSION: v3.17.17
  * 
  * =========================================================================
  * DAFTAR PERBAIKAN 10 BUG UTAMA, TAB CASHONHAND & FITUR IDEMPOTENCY WAJIB:
@@ -38,7 +38,7 @@
  * 7. Tempelkan URL tersebut ke aplikasi GATE di menu 'Google Workspace Terpusat'.
  */
 
-var GATE_BACKEND_VERSION = 'v3.17.16';
+var GATE_BACKEND_VERSION = 'v3.17.17';
 
 var TARGET_SPREADSHEET_ID = (function() {
   try {

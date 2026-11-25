@@ -4223,22 +4223,6 @@ export default function App() {
                         </button>
                       )}
                     </div>
-                    <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                      <span className="text-[10px] text-slate-400 mr-0.5">{t.quickAmountLabel}</span>
-                      {[50000, 100000, 250000, 500000].map(val => (
-                        <button
-                          type="button"
-                          key={val}
-                          onClick={() => {
-                            const cur = Number(formAmount.replace(/\D/g, '')) || 0;
-                            setFormAmount(formatNumberID(cur + val));
-                          }}
-                          className="text-[11px] px-2.5 py-0.5 rounded-md bg-slate-100 hover:bg-teal-50 text-slate-700 hover:text-teal-800 font-mono font-semibold transition border border-slate-200/80"
-                        >
-                          +{val / 1000}K
-                        </button>
-                      ))}
-                    </div>
                   </div>
 
                   <div>
