@@ -310,6 +310,18 @@ export const DB_STANDARD_FIELDS: StandardFieldDefinition[] = [
     numberFormatPattern: '#,##0',
     description: 'Nominal PPN / VAT (anak transaksi PPN mengurangi kas/paid)',
     isRequired: false
+  },
+  {
+    key: 'WHT_BASE',
+    standardTitle: 'WHT_BASE',
+    aliases: [
+      'WHT_BASE', 'PPH_BASE', 'DPP_PPH', 'WHT_DPP', 'TAX_BASE_PPH',
+      'DASAR_PPH', 'DASAR_PPH23', 'PPH23_BASE'
+    ],
+    formatType: 'NUMBER',
+    numberFormatPattern: '#,##0',
+    description: 'v3.17.16: Dasar PPh opsional — bila diisi, PPh dihitung dari angka ini (bukan DPP penuh); PPN tetap dari DPP penuh. Kolom baru hanya ditambahkan di posisi paling belakang bila belum ada.',
+    isRequired: false
   }
 ];
 

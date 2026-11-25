@@ -60,6 +60,12 @@ export const PettyCashVoucherCard: React.FC<PettyCashVoucherCardProps> = ({
 
   // Strictly identify WHT tax article ("PPh 23", "PPh 21", "PPh 4(2)") without
   // false-matching random numbers ("tgl 21", "4 galon") in tx.description.
+  // v3.17.16: optional smaller PPh base (e.g. only ongkos kerja). Falls back
+  // to the full amount so the legacy path renders exactly like before.
+  const whtBaseCard = (tx.whtBase && tx.whtBase > 0)
+    ? tx.whtBase
+    : ((childWht?.whtBase && childWht.whtBase > 0) ? childWht.whtBase : baseAmount);
+
   const cleanWhtArticle = detectWhtArticleName({
     whtTaxName: tx.whtTaxName,
     childWhtTaxName: childWht?.whtTaxName,
@@ -68,11 +74,11 @@ export const PettyCashVoucherCard: React.FC<PettyCashVoucherCardProps> = ({
     childCategory: childWht?.simplifiedCategory,
     parentDescription: tx.description,
     whtAmount: effWht,
-    dppAmount: baseAmount
+    dppAmount: whtBaseCard
   });
 
   const ppnPct = resolveTaxPercentage(effPpn, baseAmount, childPpn?.description, [11, 12, 1.1, 1.2], '11');
-  const whtPct = resolveTaxPercentage(effWht, baseAmount, childWht?.description, [2, 2.5, 4, 5, 10, 20], '2');
+  const whtPct = resolveTaxPercentage(effWht, whtBaseCard, childWht?.description, [2, 2.5, 4, 5, 10, 20], '2');
 
   const pmName = tx.approvalPm || 'Sun Songkang';
   const smName = tx.approvalSm || 'Adhitya Mahaputera';
@@ -185,6 +191,9 @@ export const PettyCashVoucherCard: React.FC<PettyCashVoucherCardProps> = ({
                   )}
                   {effPpn > 0 && (
                     <div>VAT {ppnPct}% : {formatRupiah(effPpn)}</div>
+                  )}
+                  {effWht > 0 && whtBaseCard > 0 && whtBaseCard !== baseAmount && (
+                    <div>PPh Base : {formatRupiah(whtBaseCard)}</div>
                   )}
                   {effWht > 0 && (
                     <div>WHT ({cleanWhtArticle}) {whtPct}% : {formatRupiah(effWht)}</div>

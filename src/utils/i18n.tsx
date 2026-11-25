@@ -146,6 +146,9 @@ export interface Translations {
   amountIdr: string;
   taxSection: string;
   taxSectionSub: string;
+  whtBaseLabel: string;
+  whtBasePlaceholder: string;
+  whtBaseExceeds: string;
   hasPpn: string;
   hasPph23: string;
   submitTxBtn: string;
@@ -1130,6 +1133,9 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     amountIdr: 'Nominal Pengeluaran / DPP (IDR)',
     taxSection: 'Pajak & Biaya Transfer (PPN / WHT / Bank Charge)',
     taxSectionSub: '',
+    whtBaseLabel: 'Dasar PPh (DPP)',
+    whtBasePlaceholder: 'Kosongkan = pakai jumlah penuh',
+    whtBaseExceeds: 'Dasar PPh tidak boleh melebihi jumlah kotor',
     hasPpn: 'PPN',
     hasPph23: 'PPh 23',
     submitTxBtn: 'SUBMIT',
@@ -2097,6 +2103,9 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     amountIdr: 'Expense Amount / Tax Base (IDR)',
     taxSection: 'Tax & Transfer Fee (VAT / WHT / Bank Charge)',
     taxSectionSub: '',
+    whtBaseLabel: 'PPh Tax Base (DPP)',
+    whtBasePlaceholder: 'Leave empty = full amount',
+    whtBaseExceeds: 'PPh base cannot exceed the gross amount',
     hasPpn: 'VAT',
     hasPph23: 'PPh 23',
     submitTxBtn: 'Submit',
@@ -3064,6 +3073,9 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     amountIdr: '支出金额 / 税前金额 (IDR)',
     taxSection: '税费与转账手续费 (VAT / WHT / Bank Charge)',
     taxSectionSub: '',
+    whtBaseLabel: 'PPh 计税基数 (DPP)',
+    whtBasePlaceholder: '留空 = 按全额计税',
+    whtBaseExceeds: '计税基数不能超过毛额',
     hasPpn: 'PPN',
     hasPph23: 'PPh 23',
     submitTxBtn: '提交',

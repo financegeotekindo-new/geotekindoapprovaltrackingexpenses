@@ -1,7 +1,7 @@
 /**
  * GATE APP - CENTRALIZED GOOGLE WORKSPACE BRIDGE (Webhook.gs)
  * PT. GEOTEKINDO - PETTY CASH SYSTEM
- * VERSION: v3.17.15
+ * VERSION: v3.17.16
  * 
  * =========================================================================
  * DAFTAR PERBAIKAN 10 BUG UTAMA, TAB CASHONHAND & FITUR IDEMPOTENCY WAJIB:
@@ -38,7 +38,7 @@
  * 7. Tempelkan URL tersebut ke aplikasi GATE di menu 'Google Workspace Terpusat'.
  */
 
-var GATE_BACKEND_VERSION = 'v3.17.15';
+var GATE_BACKEND_VERSION = 'v3.17.16';
 
 var TARGET_SPREADSHEET_ID = (function() {
   try {
@@ -712,6 +712,18 @@ var HF_DB_STANDARD_FIELDS = [
     numberFormatPattern: '#,##0',
     description: 'Nominal PPN / VAT (anak transaksi PPN mengurangi kas/paid)',
     isRequired: false
+  },
+  {
+    key: 'WHT_BASE',
+    standardTitle: 'WHT_BASE',
+    aliases: [
+      'WHT_BASE', 'PPH_BASE', 'DPP_PPH', 'WHT_DPP', 'TAX_BASE_PPH',
+      'DASAR_PPH', 'DASAR_PPH23', 'PPH23_BASE'
+    ],
+    formatType: 'NUMBER',
+    numberFormatPattern: '#,##0',
+    description: 'v3.17.16: Dasar PPh opsional — bila diisi, PPh dihitung dari angka ini (bukan DPP penuh); PPN tetap dari DPP penuh. Kolom baru hanya ditambahkan di posisi paling belakang bila belum ada.',
+    isRequired: false
   }
 ];
 
@@ -1284,7 +1296,9 @@ var HEADER_ALIASES = {
   'FLOW': ['FLOW', 'ARUS', 'ARUSKAS', 'TYPEFLOW', 'CASHFLOW', 'INOUT'],
   'SIMPLIFIED_CATEGORY': ['SIMPLIFIEDCATEGORY', 'KATEGORI', 'CATEGORY'],
   'WHT': ['WHT', 'WHTNUMBER', 'POTONGANWHT', 'WHTNO', 'NOMINALWHT', 'PPH', 'WHTAMOUNT'],
-  'PPN': ['PPN', 'PPNNUMBER', 'VAT', 'PPNNO', 'NOMINALPPN', 'PPNAMOUNT', 'VATNUMBER']
+  'PPN': ['PPN', 'PPNNUMBER', 'VAT', 'PPNNO', 'NOMINALPPN', 'PPNAMOUNT', 'VATNUMBER'],
+  // v3.17.16: dasar PPh opsional (kotak "PPh Tax Base (DPP)")
+  'WHT_BASE': ['WHTBASE', 'PPHBASE', 'DPPPPH', 'WHTDPP', 'TAXBASEPPH', 'DASARPPH', 'DASARPPH23', 'PPH23BASE']
 };
 
 // PERBAIKAN 2: Prioritaskan nama lengkap persis terlebih dahulu di seluruh kolom sebelum alias
@@ -1314,6 +1328,43 @@ function matchHeaderIndex(headerRow, targetKey) {
     }
   }
   return -1;
+}
+
+// =========================================================================
+// v3.17.16 (pre-check fix): ensureWhtBaseColumn_ — pastikan kolom standar
+// WHT_BASE ada di tab db SEBELUM baris transaksi dipetakan / ditulis.
+// Tanpa ini matchHeaderIndex('WHT_BASE') = -1 membuat setIfFound() ter-skip
+// diam-diam: whtBase hilang beberapa detik setelah submit saat auto-sync
+// pull (mergeSheetWithLocalPending rebuild dari sheet) dan voucher kembali
+// ke 0.3% — persis bug yang dilaporkan.
+//   - APPEND-ONLY di getLastColumn()+1: tidak pernah insert / delete / move
+//     kolom yang sudah ada (PIC tetap di posisi M, kolom kustom aman).
+//   - Idempotent: no-op bila kolom sudah ada (HEADER_ALIASES juga mengenali
+//     varian ejaan lama seperti WHTBASE / PPHBASE), tidak pernah dobel.
+//   - Judul + number format (#,##0) mengikuti HF_DB_STANDARD_FIELDS.
+//   - Dipanggil dari batch_append / update_transaction di luar semua loop
+//     (aturan batch GAS: 1 baca header + maksimal 1 tulis header + 1
+//     setNumberFormat per request). Gagal menulis header -> jalankan seperti
+//     sebelumnya (tidak throw, legacy path tetap hidup).
+// =========================================================================
+function ensureWhtBaseColumn_(sheet, headerRow) {
+  if (matchHeaderIndex(headerRow, 'WHT_BASE') !== -1) return headerRow;
+  var lastCol = Math.max(1, sheet.getLastColumn());
+  try {
+    sheet.getRange(1, lastCol + 1).setValue('WHT_BASE');
+  } catch (eHdr) {
+    return headerRow;
+  }
+  try {
+    var fmtRows = Math.max(0, Math.min(4999, sheet.getMaxRows() - 1));
+    if (fmtRows > 0) {
+      sheet.getRange(2, lastCol + 1, fmtRows, 1).setNumberFormat('#,##0');
+    }
+  } catch (eFmt) {}
+  // Re-read header agar panjang headerRow (dan semua matchHeaderIndex
+  // berikutnya, termasuk mapTxToRowArray / setIfFound) mencakup kolom baru.
+  var newLen = Math.max(headerRow.length, lastCol + 1);
+  return sheet.getRange(1, 1, 1, newLen).getValues()[0];
 }
 
 // PERBAIKAN 3: Parser ribuan Indonesia (1.250.000 menjadi 1250000, bukan 1.25)
@@ -1605,8 +1656,14 @@ function recalculateTaxes_(ss, tx) {
   var hasPpn = tx.hasPpn === true || tx.hasPpn === 'true' || tx.hasPpn === 1;
   var hasPph = whtRate > 0;
 
+  // v3.17.16: optional smaller PPh base (e.g. only ongkos kerja). Legacy path
+  // (no whtBase / 0) keeps computing PPh on the full DPP — byte-identical.
+  // PPN always stays on the full dpp (PPN applies to the whole invoice).
+  var whtBase = parseIdrNumber(tx.whtBase);
+  if (!(whtBase > 0)) whtBase = dpp;
+
   var computedPpn = hasPpn ? Math.round(dpp * rates.ppn / 100) : 0;
-  var computedWht = hasPph ? Math.round(dpp * whtRate / 100) : 0;
+  var computedWht = hasPph ? Math.round(whtBase * whtRate / 100) : 0;
 
   // Audit: catat selisih antara nilai client vs server
   var adjustments = [];
@@ -1625,6 +1682,7 @@ function recalculateTaxes_(ss, tx) {
     wht: computedWht,
     ppnRate: hasPpn ? rates.ppn : 0,
     whtRate: whtRate,
+    whtBase: whtBase,
     adjustments: adjustments
   };
 }
@@ -3718,6 +3776,8 @@ function handlePayload(data) {
     var catIdx = matchHeaderIndex(headerRow, 'SIMPLIFIED_CATEGORY');
     var whtIdx = matchHeaderIndex(headerRow, 'WHT');
     var ppnIdx = matchHeaderIndex(headerRow, 'PPN');
+    // v3.17.16: optional PPh base column read-back
+    var whtBaseIdx = matchHeaderIndex(headerRow, 'WHT_BASE');
 
     for (var r = 0; r < dataRows.length; r++) {
       var row = dataRows[r];
@@ -3806,6 +3866,7 @@ function handlePayload(data) {
         simplifiedCategory: catIdx >= 0 ? String(row[catIdx] || '').trim() : '',
         wht: whtIdx >= 0 ? parseIdrNumber(row[whtIdx]) : 0,
         ppn: ppnIdx >= 0 ? parseIdrNumber(row[ppnIdx]) : 0,
+        whtBase: whtBaseIdx >= 0 ? (parseIdrNumber(row[whtBaseIdx]) > 0 ? parseIdrNumber(row[whtBaseIdx]) : undefined) : undefined,
         syncStatus: 'synced'
       });
       txResolvedProjects.push(resolvedProjForScope);
@@ -3922,6 +3983,11 @@ function handlePayload(data) {
     if (action === 'append_transaction' || action === 'batch_append') {
       var headerColsCount = Math.max(1, sheet.getLastColumn());
       var headerRow = sheet.getRange(1, 1, 1, headerColsCount).getValues()[0];
+      // v3.17.16 (pre-check fix): pastikan kolom standar WHT_BASE ada SEBELUM
+      // baris dipetakan — append-only di paling kanan, idempotent, di luar
+      // semua loop. Tanpa ini whtBase ter-skip diam-diam dan hilang saat
+      // auto-sync pull beberapa detik setelah submit.
+      headerRow = ensureWhtBaseColumn_(sheet, headerRow);
       var trueLastRow = findLastDataRow(sheet);
       var noUrutIdx = matchHeaderIndex(headerRow, 'NO_URUT');
       var txIdColIdx = matchHeaderIndex(headerRow, 'TX_ID');
@@ -3989,6 +4055,7 @@ function handlePayload(data) {
         setIfFound('SIMPLIFIED_CATEGORY', tx.simplifiedCategory || '');
         setIfFound('WHT', parseIdrNumber(tx.wht));
         setIfFound('PPN', parseIdrNumber(tx.ppn));
+        setIfFound('WHT_BASE', parseIdrNumber(tx.whtBase));
         return rowArr;
       }
 
@@ -4251,6 +4318,10 @@ function handlePayload(data) {
       // self-approval & tax-recalc → var hoisting membuat keduanya undefined
       // saat dipakai pertama kali → crash pada setiap approve/reject.
       var headerRow = sheet.getRange(1, 1, 1, Math.max(1, sheet.getLastColumn())).getValues()[0];
+      // v3.17.16 (pre-check fix): pastikan kolom standar WHT_BASE ada sebelum
+      // header dipakai (write updates / tax-recalc backfill) — append-only di
+      // paling kanan, idempotent, di luar semua loop.
+      headerRow = ensureWhtBaseColumn_(sheet, headerRow);
       var txIdColIdx = matchHeaderIndex(headerRow, 'TX_ID');
       if (txIdColIdx === -1) {
         return jsonResponse({ success: false, error: 'Kolom TX_ID tidak ditemukan di sheet' });
@@ -4305,7 +4376,7 @@ function handlePayload(data) {
         }
       }
       // v3.12.0 P1-1: Server-side tax recalc (jika update menyertakan receivedIdr/paidIdr/ppn/wht)
-      if (updates.receivedIdr !== undefined || updates.paidIdr !== undefined || updates.ppn !== undefined || updates.wht !== undefined) {
+      if (updates.receivedIdr !== undefined || updates.paidIdr !== undefined || updates.ppn !== undefined || updates.wht !== undefined || updates.whtBase !== undefined || updates.WHT_BASE !== undefined) {
         // Bangun objek tx sintetis dari row saat ini + updates
         var taxRowIdx = matchingRows[0];
         var taxCols = Math.max(1, sheet.getLastColumn());
@@ -4322,6 +4393,17 @@ function handlePayload(data) {
         if (updates.hasPpn !== undefined) syntheticTx.hasPpn = updates.hasPpn;
         if (updates.pphType !== undefined) syntheticTx.pphType = updates.pphType;
         if (updates.simplifiedCategory !== undefined) syntheticTx.simplifiedCategory = updates.simplifiedCategory;
+        // v3.17.16: PPh base — ambil dari updates bila ada (camelCase dari
+        // client internal ATAU WHT_BASE dari autoSyncService), selain itu
+        // backfill dari kolom WHT_BASE row saat ini.
+        if (updates.whtBase !== undefined) {
+          syntheticTx.whtBase = updates.whtBase;
+        } else if (updates.WHT_BASE !== undefined) {
+          syntheticTx.whtBase = updates.WHT_BASE;
+        } else {
+          var wbIdx = matchHeaderIndex(taxHdr, 'WHT_BASE');
+          if (wbIdx !== -1) syntheticTx.whtBase = parseIdrNumber(taxRowArr[wbIdx]);
+        }
         var taxResult = recalculateTaxes_(ss, syntheticTx);
         // Override nilai tax dengan hasil server
         updates.ppn = taxResult.ppn;

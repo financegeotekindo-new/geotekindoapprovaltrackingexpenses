@@ -453,6 +453,10 @@ export function normalizeProjectMonthlyVouchers(transactions: Transaction[]): Tr
     const effWht = t.wht || (whtChild ? whtChild.receivedIdr || whtChild.paidIdr || whtChild.wht || 0 : 0);
     const effBc = t.bankCharge || (bcChild ? bcChild.paidIdr || bcChild.receivedIdr || bcChild.bankCharge || 0 : 0);
     const dppAmt = t.paidIdr || 0;
+    // v3.17.16: rate inference must use the PPh base when present, else a
+    // smaller WHT (15.760 on base 788.000) reads as 0.25% of full DPP and
+    // detectWhtArticleName misclassifies it as a non-standard rate.
+    const whtDenom = (t.whtBase && t.whtBase > 0) ? t.whtBase : dppAmt;
     const effWhtName =
       effWht > 0
         ? detectWhtArticleName({
@@ -463,13 +467,13 @@ export function normalizeProjectMonthlyVouchers(transactions: Transaction[]): Tr
             childCategory: whtChild?.simplifiedCategory,
             parentDescription: t.description,
             whtAmount: effWht,
-            dppAmount: dppAmt
+            dppAmount: whtDenom
           })
         : t.whtTaxName;
 
     let inferred2xNpwp: boolean | undefined = undefined;
-    if (effWht > 0 && dppAmt > 0) {
-      const pct = (effWht / dppAmt) * 100;
+    if (effWht > 0 && whtDenom > 0) {
+      const pct = (effWht / whtDenom) * 100;
       if (
         (effWhtName === 'PPh 23' && Math.abs(pct - 4) <= 0.15) ||
         (effWhtName === 'PPh 21' && Math.abs(pct - 5) <= 0.15) ||
@@ -869,6 +873,10 @@ export function submitTransaction(
   const costCode = mapCategoryToCoa(payload.SIMPLIFIED_CATEGORY, payload.DESCRIPTION);
 
   const cleanAmount = parseCurrency(payload.AMOUNT);
+  // v3.17.16: optional smaller PPh base from the "PPh Tax Base (DPP)" input.
+  // Empty/unparseable -> 0 -> all PPh branches keep using the full cleanAmount.
+  const whtBaseAmt = Math.max(0, parseCurrency((payload as any).WHT_BASE) || 0);
+  const whtBase = whtBaseAmt > 0 ? whtBaseAmt : cleanAmount;
   const mainRow: Transaction = {
     txId: baseTxId,
     voucherNo: officialVoucherNo,
@@ -926,17 +934,17 @@ export function submitTransaction(
   if (payload.HAS_PPH23 || (hasGenericPph && (pphType === 'PPH23' || !pphType))) {
     whtTaxName = 'PPh 23';
     whtPct = payload.PPH23_PCT || (payload as any).PPH_PCT || 2;
-    whtAmt = Math.round(cleanAmount * (whtPct / 100));
+    whtAmt = Math.round(whtBase * (whtPct / 100));
     coaWht = settings.COA_PPH23;
   } else if (payload.HAS_PPH21 || (hasGenericPph && pphType === 'PPH21')) {
     whtTaxName = 'PPh 21';
     whtPct = payload.PPH21_PCT || (payload as any).PPH_PCT || 2.5;
-    whtAmt = Math.round(cleanAmount * (whtPct / 100));
+    whtAmt = Math.round(whtBase * (whtPct / 100));
     coaWht = settings.COA_PPH21;
   } else if (payload.HAS_PPH42 || (hasGenericPph && (pphType === 'PPH42' || pphType === 'PPH4(2)'))) {
     whtTaxName = 'PPh 4(2)';
     whtPct = payload.PPH42_PCT || (payload as any).PPH_PCT || 10;
-    whtAmt = Math.round(cleanAmount * (whtPct / 100));
+    whtAmt = Math.round(whtBase * (whtPct / 100));
     coaWht = settings.COA_PPH42;
   }
 
@@ -947,6 +955,7 @@ export function submitTransaction(
   mainRow.ppn = ppnAmt;
   mainRow.bankCharge = bankChargeAmt;
   mainRow.tanpaNpwp = !!payload.TANPA_NPWP;
+  mainRow.whtBase = whtBaseAmt > 0 ? whtBaseAmt : undefined;
 
   const newRows: Transaction[] = [mainRow];
   let currentUrut = nextNoUrut;
@@ -1600,13 +1609,18 @@ export function updateTransactionData(
     (updates.receivedIdr !== undefined && Number(updates.receivedIdr) !== Number(current.receivedIdr || 0)) ||
     (updates.ppn !== undefined && Number(updates.ppn) !== Number(current.ppn || 0)) ||
     (updates.wht !== undefined && Number(updates.wht) !== Number(current.wht || 0)) ||
-    (updates.bankCharge !== undefined && Number(updates.bankCharge) !== Number(current.bankCharge || 0));
+    (updates.bankCharge !== undefined && Number(updates.bankCharge) !== Number(current.bankCharge || 0)) ||
+    // v3.17.16: shrinking/clearing the PPh base changes the withheld amount
+    (updates.whtBase !== undefined && Number(updates.whtBase) !== Number(current.whtBase || 0));
 
   const updated: Transaction = {
     ...current,
     ...updates,
     syncStatus: 'pending_sync'
   };
+  // v3.17.16: normalize the PPh base — empty/0/invalid clears back to the
+  // legacy full-DPP behaviour (whtBase undefined).
+  updated.whtBase = Number(updated.whtBase) > 0 ? Number(updated.whtBase) : undefined;
   all[idx] = updated;
 
   // Reset to PENDING_SM only if a non-pending transaction had its financial amounts modified
@@ -1687,6 +1701,11 @@ export function updateTransactionData(
 
   // Parent paidIdr IS ALREADY the DPP (Tax Base)
   const parentDpp = Math.max(1, Number(updates.paidIdr ?? current.paidIdr ?? 0));
+  // v3.17.16: effective PPh base for this update (updates win over stored),
+  // falling back to the full DPP. Used ONLY for PPh rate/article inference —
+  // PPN keeps parentDpp.
+  const effWhtBase = (updates.whtBase !== undefined ? Number(updates.whtBase) : Number(current.whtBase)) || 0;
+  const whtDenom = effWhtBase > 0 ? effWhtBase : parentDpp;
 
   if (newPpn > 0 && ppnChildIdx >= 0) {
     // Update existing _PPN child in place
@@ -1747,8 +1766,14 @@ export function updateTransactionData(
   if (updates.wht !== undefined) {
     newWht = Number(updates.wht) || 0;
   } else if (updates.paidIdr !== undefined && updates.paidIdr !== current.paidIdr && oldWht > 0) {
-    const pct = Math.round(((oldWht / (current.paidIdr || 1)) * 1000)) / 10 || 2;
-    newWht = Math.round(Number(updates.paidIdr) * (pct / 100));
+    // v3.17.16: keep the rate denominator base-aware — when a whtBase is
+    // stored, WHT scales with the base, not with the full paidIdr.
+    const oldDenom = (current.whtBase && current.whtBase > 0) ? current.whtBase : (current.paidIdr || 1);
+    const pct = Math.round(((oldWht / oldDenom) * 1000)) / 10 || 2;
+    const nextBase = (updates.whtBase !== undefined && Number(updates.whtBase) > 0)
+      ? Number(updates.whtBase)
+      : (current.whtBase && current.whtBase > 0 ? current.whtBase : Number(updates.paidIdr));
+    newWht = Math.round(nextBase * (pct / 100));
     all[idx].wht = newWht;
     updated.wht = newWht;
   } else {
@@ -1761,7 +1786,7 @@ export function updateTransactionData(
         ? detectWhtArticleName({
             whtTaxName: updates.whtTaxName,
             whtAmount: newWht,
-            dppAmount: parentDpp
+            dppAmount: whtDenom
           })
         : detectWhtArticleName({
             whtTaxName: current.whtTaxName,
@@ -1771,7 +1796,7 @@ export function updateTransactionData(
             childCategory: existingWhtChild?.simplifiedCategory,
             parentDescription: updates.description ?? current.description,
             whtAmount: newWht,
-            dppAmount: parentDpp
+            dppAmount: whtDenom
           })
       : '';
   const newTanpaNpwp = updates.tanpaNpwp !== undefined ? !!updates.tanpaNpwp : !!current.tanpaNpwp;
@@ -1811,7 +1836,8 @@ export function updateTransactionData(
       whtTaxName: newWhtTaxName,
       tanpaNpwp: newTanpaNpwp,
       costCode: whtCoaForName(newWhtTaxName),
-      description: whtDescription(newWhtTaxName, newWht, parentDpp),
+      description: whtDescription(newWhtTaxName, newWht, whtDenom),
+      whtBase: updated.whtBase,
       voucherNo: updated.voucherNo ? `${updated.voucherNo}_WHT` : cur.voucherNo,
       syncStatus: 'pending_sync'
     };
@@ -1824,7 +1850,7 @@ export function updateTransactionData(
       txId: `${txId}_WHT`,
       voucherNo: updated.voucherNo ? `${updated.voucherNo}_WHT` : '',
       costCode: whtCoaForName(newWhtTaxName),
-      description: whtDescription(newWhtTaxName, newWht, parentDpp),
+      description: whtDescription(newWhtTaxName, newWht, whtDenom),
       flow: 'IN',
       receivedIdr: newWht,
       paidIdr: 0,

@@ -171,6 +171,14 @@ export function renderVoucherPage(doc: jsPDF, tx: Transaction, preparedByName = 
   if (hasTaxOrCost) {
     // v3.13.2+: Each component on its own line (Tax Base / VAT / WHT / Bank Charge) in
     // italic, with a non-italic "(amount on voucher is net)" note for OUT.
+    // v3.17.16: PPh base for the voucher print — parent tx.whtBase, else the
+    // _WHT child row's same-named field, else the full amount. Used ONLY for
+    // PPh article/percentage resolution; the 'Tax Base (DPP)' line below stays
+    // the FULL amount and PPN keeps resolving on the full amount.
+    const whtBasePdf = (tx.whtBase && tx.whtBase > 0)
+      ? tx.whtBase
+      : ((whtChild?.whtBase && whtChild.whtBase > 0) ? whtChild.whtBase : baseAmount);
+
     const cleanWhtArticlePdf = detectWhtArticleName({
       whtTaxName: effectiveWhtName,
       childWhtTaxName: whtChild?.whtTaxName,
@@ -179,11 +187,11 @@ export function renderVoucherPage(doc: jsPDF, tx: Transaction, preparedByName = 
       childCategory: whtChild?.simplifiedCategory,
       parentDescription: tx.description,
       whtAmount: effectiveWht,
-      dppAmount: baseAmount
+      dppAmount: whtBasePdf
     });
 
     const ppnPctPdf = resolveTaxPercentage(effectivePpn, baseAmount, ppnChild?.description, [11, 12, 1.1, 1.2], '11');
-    const whtPctPdf = resolveTaxPercentage(effectiveWht, baseAmount, whtChild?.description, [2, 2.5, 4, 5, 10, 20], '2');
+    const whtPctPdf = resolveTaxPercentage(effectiveWht, whtBasePdf, whtChild?.description, [2, 2.5, 4, 5, 10, 20], '2');
 
     doc.setFont('helvetica', 'italic');
     doc.setFontSize(8);
@@ -197,6 +205,9 @@ export function renderVoucherPage(doc: jsPDF, tx: Transaction, preparedByName = 
       taxLines.push(`VAT ${ppnPctPdf}% : ${formatRupiah(effectivePpn)}`);
     }
     if (effectiveWht > 0) {
+      if (whtBasePdf > 0 && whtBasePdf !== baseAmount) {
+        taxLines.push(`PPh Base : ${formatRupiah(whtBasePdf)}`);
+      }
       taxLines.push(`WHT (${cleanWhtArticlePdf}) ${whtPctPdf}% : ${formatRupiah(effectiveWht)}`);
     }
     if (effectiveBc > 0) {

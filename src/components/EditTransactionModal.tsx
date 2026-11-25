@@ -173,10 +173,19 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
   };
   const effectiveWhtRate = tanpaNpwp ? getBaseWhtRate(whtType) * 2 : getBaseWhtRate(whtType);
 
+  // v3.17.16: optional smaller PPh base — prefilled from the stored whtBase.
+  const [whtBaseText, setWhtBaseText] = useState<string>(
+    tx.whtBase && tx.whtBase > 0 ? String(tx.whtBase) : ''
+  );
+  const whtBaseVal = parseCurrency(whtBaseText) || 0;
+
   // Dynamic calculation based on DPP:
   const currentDpp = parseCurrency(amount) || 0;
+  // v3.17.16: PPh uses the smaller base when set; PPN keeps the full DPP.
+  const whtDenom = whtBaseVal > 0 ? whtBaseVal : currentDpp;
+  const whtBaseExceeds = hasWhtFlag && whtBaseVal > 0 && currentDpp > 0 && whtBaseVal > currentDpp;
   const calcPpn = hasPpnFlag ? Math.round(currentDpp * (ppnRate / 100)) : 0;
-  const calcWht = hasWhtFlag ? Math.round(currentDpp * (effectiveWhtRate / 100)) : 0;
+  const calcWht = hasWhtFlag ? Math.round(whtDenom * (effectiveWhtRate / 100)) : 0;
   const calcBankCharge = parseCurrency(bankCharge) || 0;
   const netVoucherAmount = Math.max(0, (currentDpp + calcPpn - calcWht) + calcBankCharge);
 
@@ -215,6 +224,10 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
     if (!category || !category.trim()) validationErrors.category = t.editTxErrCategory;
     const amt = parseCurrency(amount);
     if (!amount || isNaN(amt) || amt <= 0) validationErrors.amount = t.editTxErrAmount;
+    // v3.17.16: the PPh base may shrink, never exceed the gross DPP
+    if (hasWhtFlag && whtBaseVal > 0 && amt > 0 && whtBaseVal > amt) {
+      validationErrors.whtBase = t.whtBaseExceeds;
+    }
 
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors);
@@ -248,6 +261,8 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
       updates.tanpaNpwp = hasWhtFlag ? tanpaNpwp : false;
       updates.vendorNpwp = vendorNpwp.trim();
       updates.bankCharge = calcBankCharge;
+      // v3.17.16: 0/absent clears the base back to full-DPP behaviour
+      updates.whtBase = hasWhtFlag && whtBaseVal > 0 ? whtBaseVal : 0;
     }
 
     setIsSaving(true);
@@ -726,6 +741,31 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                         <span className="font-mono font-bold text-rose-700 text-xs">
                           - {formatRupiah(calcWht)}
                         </span>
+                      </div>
+                    )}
+
+                    {/* v3.17.16: optional smaller PPh base — only meaningful when a PPh is on */}
+                    {hasWhtFlag && (
+                      <div className="mt-1.5 pt-1.5 border-t border-slate-100 flex flex-col gap-1">
+                        <label className="flex items-center gap-2">
+                          <span className="text-[10px] text-slate-500">{t.whtBaseLabel}</span>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            value={whtBaseText}
+                            onChange={e => setWhtBaseText(e.target.value)}
+                            placeholder={t.whtBasePlaceholder}
+                            className={`flex-1 min-w-0 bg-white border rounded-md px-2 py-1 text-slate-800 font-mono text-[11px] focus:outline-none ${whtBaseExceeds ? 'border-red-400 focus:border-red-500' : 'border-slate-200 focus:border-teal-500'}`}
+                          />
+                        </label>
+                        {whtBaseExceeds && (
+                          <span className="text-red-600 font-semibold text-[10px]">{t.whtBaseExceeds}</span>
+                        )}
+                        {whtBaseVal > 0 && !whtBaseExceeds && (
+                          <span className="text-[10px] text-slate-500">
+                            PPh = {formatRupiah(whtBaseVal)} × {effectiveWhtRate}% = {formatRupiah(calcWht)}
+                          </span>
+                        )}
                       </div>
                     )}
                   </div>

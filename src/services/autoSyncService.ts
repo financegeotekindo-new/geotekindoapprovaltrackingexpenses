@@ -251,6 +251,9 @@ export function buildRowValuesFromHeaders(
       row[idx] = tx.wht || (tx.txId.endsWith('_WHT') ? tx.receivedIdr : 0);
     } else if (norm === 'PPN_NUMBER' || norm === 'PPN' || norm === 'VAT' || norm === 'PPN_NO' || norm === 'NOMINAL_PPN' || norm === 'PPN_AMOUNT' || norm === 'VAT_NUMBER') {
       row[idx] = tx.ppn || (tx.txId.endsWith('_PPN') ? tx.paidIdr : 0);
+    } else if (norm === 'WHT_BASE' || norm === 'PPH_BASE' || norm === 'DPP_PPH' || norm === 'WHT_DPP' || norm === 'TAX_BASE_PPH') {
+      // v3.17.16: optional PPh base; absent -> empty cell -> full-DPP behaviour
+      row[idx] = (tx.whtBase && tx.whtBase > 0) ? tx.whtBase : '';
     } else if (norm.includes('CATEGORY') || norm.includes('KATEGORI') || norm.includes('KLASIFIKASI')) {
       row[idx] = tx.simplifiedCategory || '';
     }
@@ -661,6 +664,9 @@ export async function syncApprovalStatusToWorkspace(
       if (updates.receivedIdr !== undefined) normalizedUpdates.RECEIVED_IDR = updates.receivedIdr;
       if (updates.ppn !== undefined) normalizedUpdates.PPN = updates.ppn;
       if (updates.wht !== undefined) normalizedUpdates.WHT = updates.wht;
+      // v3.17.16: PPh base travels as WHT_BASE (matches the sheet column);
+      // cleared base travels as '' so the server recalc falls back to full DPP.
+      if (updates.whtBase !== undefined) normalizedUpdates.WHT_BASE = (Number(updates.whtBase) > 0 ? Number(updates.whtBase) : '');
       if (updates.costCode !== undefined) normalizedUpdates.COST_CODE = updates.costCode;
       if (updates.voucherNo !== undefined) normalizedUpdates.VOUCHER_NO = updates.voucherNo;
       if (updates.projectCode !== undefined) {

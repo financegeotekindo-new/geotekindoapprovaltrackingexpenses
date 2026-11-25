@@ -517,6 +517,8 @@ export default function App() {
   // v3.12.15: Bank charge / transfer fee state (nominal rupiah).
   // Not subject to PPh withholding. Creates a _BC child row.
   const [formBankCharge, setFormBankCharge] = useState<string>('');
+  // v3.17.16: optional PPh taxable base (raw text). Empty -> full-DPP legacy path.
+  const [formWhtBase, setFormWhtBase] = useState<string>('');
   const [showFormTaxSection, setShowFormTaxSection] = useState(false);
   const [formFiles, setFormFiles] = useState<{
     name: string;
@@ -1486,6 +1488,14 @@ export default function App() {
       showToast('Keterangan / Uraian pengeluaran wajib diisi', 'err');
       return;
     }
+    // v3.17.16: PPh base must not exceed the gross amount
+    if (formHasPph23 || formHasPph21 || formHasPph42) {
+      const whtBaseVal = parseCurrency(formWhtBase) || 0;
+      if (whtBaseVal > 0 && whtBaseVal > rawAmt) {
+        showToast(t.whtBaseExceeds, 'err');
+        return;
+      }
+    }
 
     // Munculkan warning modal sebelum submit
     setShowSubmitWarningModal(true);
@@ -1499,6 +1509,15 @@ export default function App() {
       showToast('Nominal harus lebih besar dari 0', 'err');
       setShowSubmitWarningModal(false);
       return;
+    }
+    // v3.17.16: PPh base must not exceed the gross amount (same guard as the form gate)
+    if (formHasPph23 || formHasPph21 || formHasPph42) {
+      const whtBaseVal = parseCurrency(formWhtBase) || 0;
+      if (whtBaseVal > 0 && whtBaseVal > rawAmt) {
+        showToast(t.whtBaseExceeds, 'err');
+        setShowSubmitWarningModal(false);
+        return;
+      }
     }
 
     setIsSubmittingForm(true);
@@ -1545,6 +1564,8 @@ export default function App() {
         TANPA_NPWP: formTanpaNpwp,
         // v3.12.15: Bank charge / transfer fee nominal (tidak dipotong PPh)
         BANK_CHARGE: parseCurrency(formBankCharge) || 0,
+        // v3.17.16: optional PPh base (raw text; empty -> full-DPP legacy path).
+        WHT_BASE: formWhtBase.trim(),
         ATTACHMENT_IDS: formFiles.map(f => f.name).join(', '),
         idempotencyKey: formIdempotencyKey
       };
@@ -1666,6 +1687,7 @@ export default function App() {
         setFormVendor('');
         setFormInv('');
         setFormBankCharge('');
+        setFormWhtBase('');
         setFormHasPpn(false);
         setFormHasPph23(false);
         setFormHasPph21(false);
@@ -4549,6 +4571,38 @@ export default function App() {
                               </label>
                             </div>
 
+                            {/* v3.17.16: optional smaller PPh base — shown only when a PPh checkbox is on */}
+                            {(formHasPph23 || formHasPph21 || formHasPph42) && (() => {
+                              const grossAmt = parseCurrency(formAmount) || 0;
+                              const whtBaseVal = parseCurrency(formWhtBase) || 0;
+                              const exceeds = whtBaseVal > 0 && grossAmt > 0 && whtBaseVal > grossAmt;
+                              const basePct = formHasPph23 ? formPph23Pct : (formHasPph21 ? formPph21Pct : formPph42Pct);
+                              const effPct = formTanpaNpwp ? basePct * 2 : basePct;
+                              return (
+                                <div className="flex flex-col gap-1 text-xs">
+                                  <label className="flex flex-col gap-1">
+                                    <span className="font-semibold text-slate-700">{t.whtBaseLabel}</span>
+                                    <input
+                                      type="text"
+                                      inputMode="numeric"
+                                      value={formWhtBase}
+                                      onChange={e => setFormWhtBase(e.target.value)}
+                                      placeholder={t.whtBasePlaceholder}
+                                      className={`w-full bg-white border rounded-lg px-2.5 py-1.5 text-slate-800 font-mono text-xs focus:outline-none ${exceeds ? 'border-red-400 focus:border-red-500' : 'border-slate-300 focus:border-[#0F9E8E]'}`}
+                                    />
+                                  </label>
+                                  {exceeds && (
+                                    <span className="text-red-600 font-semibold">{t.whtBaseExceeds}</span>
+                                  )}
+                                  {whtBaseVal > 0 && !exceeds && (
+                                    <span className="text-slate-500">
+                                      PPh = {formatRupiah(whtBaseVal)} × {effPct}% = {formatRupiah(Math.round(whtBaseVal * (effPct / 100)))}
+                                    </span>
+                                  )}
+                                </div>
+                              );
+                            })()}
+
                             {hasActiveTaxOrFee && (() => {
                               // v3.17.13 (Batch C DL-01): extracted pure function
                               // (was a verbatim duplicate of the voucher-print site below).
@@ -4563,7 +4617,8 @@ export default function App() {
                                 hasPph42: formHasPph42,
                                 pph42Pct: formPph42Pct,
                                 tanpaNpwp: formTanpaNpwp,
-                                bankChargeText: formBankCharge
+                                bankChargeText: formBankCharge,
+                                whtBaseText: formWhtBase
                               });
                               return (
                                 <div className="space-y-1.5 text-xs bg-white p-3 rounded-lg border border-teal-200">
@@ -7489,7 +7544,8 @@ export default function App() {
                   hasPph42: formHasPph42,
                   pph42Pct: formPph42Pct,
                   tanpaNpwp: formTanpaNpwp,
-                  bankChargeText: formBankCharge
+                  bankChargeText: formBankCharge,
+                  whtBaseText: formWhtBase
                 });
                 return (
                   <>

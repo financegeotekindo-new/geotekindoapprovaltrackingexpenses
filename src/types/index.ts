@@ -41,6 +41,10 @@ export interface Transaction {
   vendorNpwp?: string;
   // v3.12.7 / v3.12.12: flag indicating vendor does not have NPWP (doubles WHT rate)
   tanpaNpwp?: boolean;
+  // v3.17.16: optional smaller PPh taxable base (e.g. only ongkos kerja).
+  // Absent/0 -> PPh is computed on the full DPP (legacy behaviour).
+  // PPN is ALWAYS computed on the full DPP, never on this base.
+  whtBase?: number;
   attachmentUrls?: string;
   createdAt?: string;
   updatedAt?: string;
@@ -129,6 +133,9 @@ export interface NewTransactionPayload {
   // v3.12.15: Bank charge / biaya admin bank (nominal rupiah). Not subject to PPh withholding.
   // Added to net voucher amount and creates a _BC child row.
   BANK_CHARGE?: number;
+  // v3.17.16: optional PPh taxable base, raw text (e.g. '788.000'). Empty/0/absent
+  // -> PPh is computed on the full DPP exactly like before. PPN never uses it.
+  WHT_BASE?: string;
   ATTACHMENT_IDS?: string;
   idempotencyKey?: string;
 }
