@@ -1,7 +1,7 @@
 /**
  * GATE APP - CENTRALIZED GOOGLE WORKSPACE BRIDGE (Webhook.gs)
  * PT. GEOTEKINDO - PETTY CASH SYSTEM
- * VERSION: v3.17.18
+ * VERSION: v3.17.19
  * 
  * =========================================================================
  * DAFTAR PERBAIKAN 10 BUG UTAMA, TAB CASHONHAND & FITUR IDEMPOTENCY WAJIB:
@@ -38,7 +38,7 @@
  * 7. Tempelkan URL tersebut ke aplikasi GATE di menu 'Google Workspace Terpusat'.
  */
 
-var GATE_BACKEND_VERSION = 'v3.17.18';
+var GATE_BACKEND_VERSION = 'v3.17.19';
 
 var TARGET_SPREADSHEET_ID = (function() {
   try {
@@ -4212,7 +4212,17 @@ function handlePayload(data) {
             var targetExistingRow = existingTxMap[curTxId];
             for (var colI = 0; colI < headerRow.length; colI++) {
               var cellVal = rowArr[colI];
-              if (cellVal !== undefined && cellVal !== null && cellVal !== '') {
+              // v3.17.19 (F4): WHT_TAX_NAME boleh ditulis sebagai string kosong.
+              // Tanpa ini nama pasal usang tidak pernah bisa dibersihkan lewat
+              // jalur UPSERT (mis. sync mengirim '' karena WHT dimatikan) — cell
+              // lama bertahan diam-diam. Perhatikan: mapTxToRowArray mengisi
+              // WHT_TAX_NAME via setIfFound hanya bila belum terisi oleh pemetaan
+              // field langsung, jadi payload yang tidak membawa whtTaxName sama
+              // sekali sudah terisi '' oleh setIfFound dan AKAN menimpa cell —
+              // konsisten dengan jalur update_transaction (F3).
+              var colHeaderName = String(headerRow[colI] || '');
+              var allowEmptyWrite = cleanKey(colHeaderName) === 'WHTTAXNAME';
+              if (cellVal !== undefined && cellVal !== null && (cellVal !== '' || allowEmptyWrite)) {
                 sheet.getRange(targetExistingRow, colI + 1).setValue(cellVal);
               }
             }
@@ -4450,11 +4460,12 @@ function handlePayload(data) {
           var wbIdx = matchHeaderIndex(taxHdr, 'WHT_BASE');
           if (wbIdx !== -1) syntheticTx.whtBase = parseIdrNumber(taxRowArr[wbIdx]);
         }
-        // v3.17.18: nama pasal PPh — ambil dari updates bila ada (camelCase
-        // dari client internal ATAU WHT_TAX_NAME dari autoSyncService),
-        // selain itu backfill dari kolom WHT_TAX_NAME row saat ini. Tanpa
-        // backfill ini, update yang tidak menyentuh pajak akan menimpa
-        // nama pasal menjadi kosong (half-write).
+        // v3.17.18/v3.17.19 (F2): nama pasal PPh — SELALU ditentukan per baris
+        // ini (dari updates bila dikirim — camelCase dari client internal ATAU
+        // WHT_TAX_NAME dari autoSyncService — selain itu dari kolom
+        // WHT_TAX_NAME row saat ini), lalu dibackfill ke updates di bawah.
+        // recalculateTaxes_ tidak membaca field ini; tujuannya murni menjaga
+        // update non-pajak tidak menghapus nama pasal tersimpan (half-write).
         if (updates.whtTaxName !== undefined) {
           syntheticTx.whtTaxName = updates.whtTaxName;
         } else if (updates.WHT_TAX_NAME !== undefined) {
@@ -4467,6 +4478,15 @@ function handlePayload(data) {
         // Override nilai tax dengan hasil server
         updates.ppn = taxResult.ppn;
         updates.wht = taxResult.wht;
+        // v3.17.19 (F2): backfill nama pasal ke dalam updates. recalculateTaxes_
+        // TIDAK membaca whtTaxName (rate-nya murni dari pphType/simplifiedCategory),
+        // jadi syntheticTx.whtTaxName hanya dipakai di sini — memastikan update
+        // yang tidak menyentuh pajak TIDAK menghapus nama pasal tersimpan
+        // (parent + _WHT). Nilai '' berarti WHT dimatikan -> parent DAN child
+        // _WHT ikut dibersihkan (lihat filter per-tipe baris di bawah).
+        if (updates.whtTaxName === undefined && updates.WHT_TAX_NAME === undefined && syntheticTx.whtTaxName !== undefined) {
+          updates.whtTaxName = syntheticTx.whtTaxName;
+        }
         // Catat audit trail di kolom taxAdjustments jika ada
         if (taxResult.adjustments && taxResult.adjustments.length > 0) {
           try {
@@ -4487,10 +4507,20 @@ function handlePayload(data) {
 
       for (var m = 0; m < matchingRows.length; m++) {
         var targetRow = matchingRows[m];
+        // v3.17.19 (F3): identitas baris per row — nama pasal hanya bermakna
+        // di parent + child _WHT. Child _PPN / _BC harus konsisten '' (sama
+        // dengan jalur append v3.17.18 yang menulis whtTaxName:'' untuk
+        // child non-WHT). Tanpa filter ini updates.whtTaxName tertulis ke
+        // SEMUA baris yang cocok, berlawanan dengan jalur append.
+        var targetRowId = String(sheet.getRange(targetRow, txIdColIdx + 1).getValue() || '').trim();
+        var isWhtRow = targetRowId === txId || targetRowId.indexOf('_WHT') !== -1;
         for (var key in updates) {
           var colIdx = matchHeaderIndex(headerRow, key);
           if (colIdx !== -1) {
             var val = updates[key];
+            if (key === 'whtTaxName' || key === 'WHT_TAX_NAME') {
+              val = isWhtRow ? (val === undefined || val === null ? '' : val) : '';
+            }
             sheet.getRange(targetRow, colIdx + 1).setValue(val === undefined || val === null ? '' : val);
           }
         }

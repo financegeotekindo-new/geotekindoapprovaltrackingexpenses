@@ -166,12 +166,25 @@ export function renderVoucherPage(doc: jsPDF, tx: Transaction, preparedByName = 
       taxLines.push(`VAT ${ppnPctPdf}% : ${formatRupiah(effectivePpn)}`);
     }
     if (effectiveWht > 0) {
-      // v3.17.18: unconditional — any voucher with PPh shows its PPh Base row
-      // (user comment 2: "deskripsi pph base juga wajib muncul di voucher print").
-      if (whtBasePdf > 0) {
+      // v3.17.19 (F6): PPh Base row shows ONLY when the user actually entered a
+      // base (whtBaseIsUserInput) — v3.17.18's unconditional print showed the
+      // silent full-DPP fallback as "PPh Base", which the user rejected
+      // (2026-12-01: "PPh Base appear if only they input the number on pph
+      // base, if not then not appear on print voucher modal"). The whtBase
+      // fallback itself stays — whtPct still needs a denominator. Same gate as
+      // PettyCashVoucherCard — print and screen must never diverge.
+      if (whtMeta.whtBaseIsUserInput) {
         taxLines.push(`PPh Base : ${formatRupiah(whtBasePdf)}`);
       }
-      taxLines.push(`WHT (${cleanWhtArticlePdf}) ${whtPctPdf}% : ${formatRupiah(effectiveWht)}`);
+      taxLines.push(
+        `WHT (${cleanWhtArticlePdf}) ${whtPctPdf}% : ${formatRupiah(effectiveWht)}` +
+        // v3.17.19 (F1): persisted article kept as-is, but a ratio conflict
+        // must also print — plain ASCII marker because the bundled helvetica
+        // font has no ⚠ glyph.
+        (whtMeta.whtAnomaly === 'rate_mismatch'
+          ? ` [WARNING: rate mismatch - expected ${whtMeta.whtExpectedArticle} ${whtMeta.whtExpectedPct}%]`
+          : '')
+      );
     }
     if (effectiveBc > 0) {
       taxLines.push(`Bank Charge : ${formatRupiah(effectiveBc)}`);

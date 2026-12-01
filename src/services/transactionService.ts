@@ -280,10 +280,26 @@ export interface EffectiveWhtMeta {
   baseAmount: number;
   whtBase: number;
   whtBaseFellBackToDpp: boolean;
+  // v3.17.19 (F6): explicit "did the user actually fill a PPh base?" flag.
+  // whtBase itself still falls back to full DPP (needed as whtPct denominator
+  // — that math is correct and unchanged); ONLY the display gate uses this.
+  // Reuses the existing whtBaseFellBackToDpp (zero consumers elsewhere) —
+  // no duplicate logic. User 2026-12-01: PPh Base row shows ONLY when a real
+  // base was entered (parent tx.whtBase > 0 or child _WHT row whtBase > 0).
+  whtBaseIsUserInput: boolean;
   persistedWhtTaxName: string;
   whtTaxName: string;
   whtPct: string;
   ppnPct: string;
+  // v3.17.19 (F1): anomaly flag — set when the PERSISTED article name is kept
+  // as display truth but contradicts the ratio-implied article from the
+  // WHT-to-base percentage. Renderers (voucher card + PDF) MUST surface a
+  // visible "rate mismatch" note when this is set; the persisted name itself
+  // is NOT overridden (per user decision 2026-12-01: keep persisted name +
+  // visibly flag the anomaly, never silently coerce by rate).
+  whtAnomaly: 'rate_mismatch' | null;
+  whtExpectedArticle: string; // ratio-implied article ('PPh 21'|'PPh 23'|'PPh 4(2)') when anomaly set
+  whtExpectedPct: string;     // canonical normal rate of the expected article
 }
 
 export function resolveEffectiveWhtMeta(
@@ -345,7 +361,40 @@ export function resolveEffectiveWhtMeta(
   const whtPct = resolveTaxPercentage(effWht, whtBase, whtChild?.description, [2, 2.5, 4, 5, 10, 20], '2');
   const ppnPct = resolveTaxPercentage(effPpn, baseAmount, ppnChild?.description, [11, 12, 1.1, 1.2], '11');
 
-  return { effPpn, effWht, effBankCharge, baseAmount, whtBase, whtBaseFellBackToDpp, persistedWhtTaxName, whtTaxName, whtPct, ppnPct };
+  // v3.17.19 (F1): anomaly detection at the helper layer — detectWhtArticleName
+  // internals stay untouched (twice audited). When a persisted article name is
+  // kept as display truth, check it against the ratio-implied article from the
+  // WHT-to-base percentage using the SAME rate table and tolerances as
+  // detectWhtArticleName. On conflict we keep the persisted name (user
+  // decision) and set whtAnomaly so renderers can flag it visibly.
+  let whtAnomaly: 'rate_mismatch' | null = null;
+  let whtExpectedArticle = '';
+  let whtExpectedPct = '';
+  if (effWht > 0 && whtBase > 0 && persistedWhtTaxName) {
+    const pctNum = (effWht / whtBase) * 100;
+    const rateImplied: 'PPh 21' | 'PPh 23' | 'PPh 4(2)' | null =
+      Math.abs(pctNum - 2.5) <= 0.15 || Math.abs(pctNum - 5) <= 0.15
+        ? 'PPh 21'
+        : Math.abs(pctNum - 2) <= 0.15 || Math.abs(pctNum - 4) <= 0.15
+          ? 'PPh 23'
+          : Math.abs(pctNum - 10) <= 0.25 || Math.abs(pctNum - 20) <= 0.25
+            ? 'PPh 4(2)'
+            : null;
+    // parseArticle mirror of detectWhtArticleName's parser (substring rules).
+    const s = persistedWhtTaxName;
+    const persistedArticle: 'PPh 21' | 'PPh 23' | 'PPh 4(2)' | null =
+      /21/.test(s) ? 'PPh 21'
+        : /4\s*\(\s*2\s*\)|pph\s*(?:pasal\s*)?4\s*(?:\(\s*2\s*\)|2)\b|42/i.test(s) ? 'PPh 4(2)'
+          : /23/.test(s) ? 'PPh 23'
+            : null;
+    if (rateImplied && persistedArticle && persistedArticle !== rateImplied) {
+      whtAnomaly = 'rate_mismatch';
+      whtExpectedArticle = rateImplied;
+      whtExpectedPct = rateImplied === 'PPh 21' ? '2.5' : rateImplied === 'PPh 23' ? '2' : '10';
+    }
+  }
+
+  return { effPpn, effWht, effBankCharge, baseAmount, whtBase, whtBaseFellBackToDpp, whtBaseIsUserInput: !whtBaseFellBackToDpp, persistedWhtTaxName, whtTaxName, whtPct, ppnPct, whtAnomaly, whtExpectedArticle, whtExpectedPct };
 }
 
 /**

@@ -184,9 +184,15 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
   const effectiveWhtRate = tanpaNpwp ? getBaseWhtRate(whtType) * 2 : getBaseWhtRate(whtType);
 
   // v3.17.16: optional smaller PPh base — prefilled from the stored whtBase.
-  const [whtBaseText, setWhtBaseText] = useState<string>(
-    tx.whtBase && tx.whtBase > 0 ? String(tx.whtBase) : ''
-  );
+  // v3.17.19 (F5): initial value must align with initWhtDenom — when the base
+  // lives only on the child _WHT row, prefill from childWht?.whtBase. Previously
+  // the text started empty while initWhtDenom used the child base, so the modal
+  // displayed wht/whtBase consistency but saving recomputed from the full DPP and
+  // wrote updates.whtBase = 0, silently clearing the child-stored base.
+  const initWhtBaseText = (tx.whtBase && tx.whtBase > 0)
+    ? String(tx.whtBase)
+    : ((childWht?.whtBase && childWht.whtBase > 0) ? String(childWht.whtBase) : '');
+  const [whtBaseText, setWhtBaseText] = useState<string>(initWhtBaseText);
   const whtBaseVal = parseCurrency(whtBaseText) || 0;
 
   // Dynamic calculation based on DPP:

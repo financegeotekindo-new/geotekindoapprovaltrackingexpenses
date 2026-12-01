@@ -179,11 +179,23 @@ export const PettyCashVoucherCard: React.FC<PettyCashVoucherCardProps> = ({
                   {effPpn > 0 && (
                     <div>VAT {ppnPct}% : {formatRupiah(effPpn)}</div>
                   )}
-                  {effWht > 0 && whtBaseCard > 0 && (
+                  {/* v3.17.19 (F6): PPh Base row shows ONLY when the user actually
+                      entered a base — never the silent full-DPP fallback. whtBaseCard
+                      itself stays (WHT line percentage denominator). */}
+                  {effWht > 0 && whtMeta.whtBaseIsUserInput && (
                     <div>PPh Base : {formatRupiah(whtBaseCard)}</div>
                   )}
                   {effWht > 0 && (
-                    <div>WHT ({cleanWhtArticle}) {whtPct}% : {formatRupiah(effWht)}</div>
+                    <div>
+                      WHT ({cleanWhtArticle}) {whtPct}% : {formatRupiah(effWht)}
+                      {/* v3.17.19 (F1): persisted article kept as-is, but a
+                          ratio conflict must be visible (screen + print). */}
+                      {whtMeta.whtAnomaly === 'rate_mismatch' && (
+                        <span className="text-amber-700 not-italic font-semibold">
+                          {' '}⚠ rate mismatch — expected {whtMeta.whtExpectedArticle} {whtMeta.whtExpectedPct}%
+                        </span>
+                      )}
+                    </div>
                   )}
                   {effBankCharge > 0 && (
                     <div>Bank Charge : {formatRupiah(effBankCharge)}</div>

@@ -34,6 +34,8 @@ assert(meta.whtTaxName === 'PPh 23', 'D: article name = persisted "PPh 23" (not 
 assert(meta.whtPct === '2', 'D: percentage = 2 (from whtBase 788000 denominator, 15760/788000)');
 assert(meta.whtBase === 788000, 'D: whtBase = 788000 preserved');
 assert(meta.effWht === 15760, 'D: effWht = 15760');
+// v3.17.19 (F6) positive: user DID fill a base → PPh Base row MUST show
+assert(meta.whtBaseIsUserInput === true, 'F6: filled base → whtBaseIsUserInput = true (PPh Base row shows)');
 
 // Same tx WITHOUT persisted whtTaxName — detection fallback must still yield 2% (root cause 3+4+5 chain)
 const noNameTx = { ...userTx, whtTaxName: undefined } as unknown as Transaction;
@@ -49,6 +51,10 @@ const meta3 = resolveEffectiveWhtMeta(plainTx, []);
 assert(meta3.whtPct === '2', 'OFF: plain 2% WHT on full DPP still snaps to 2');
 assert(meta3.whtBase === 1000000, 'OFF: no whtBase → base = full DPP');
 assert(meta3.effWht === 20000, 'OFF: effWht unchanged');
+// v3.17.19 (F6) negative: no base entered → PPh Base row MUST NOT show,
+// while the percentage still computes from the full-DPP fallback denominator.
+assert(meta3.whtBaseIsUserInput === false, 'F6: no base → whtBaseIsUserInput = false (PPh Base row hidden)');
+assert(meta3.whtPct === '2' && meta3.whtBase === 1000000, 'F6: fallback denominator still works (2% from full DPP, just not displayed)');
 
 // No PPh at all → no tax meta noise (OFF path)
 const noWhtTx = {
