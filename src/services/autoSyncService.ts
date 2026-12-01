@@ -254,6 +254,10 @@ export function buildRowValuesFromHeaders(
     } else if (norm === 'WHT_BASE' || norm === 'PPH_BASE' || norm === 'DPP_PPH' || norm === 'WHT_DPP' || norm === 'TAX_BASE_PPH') {
       // v3.17.16: optional PPh base; absent -> empty cell -> full-DPP behaviour
       row[idx] = (tx.whtBase && tx.whtBase > 0) ? tx.whtBase : '';
+    } else if (norm === 'WHT_TAX_NAME' || norm === 'WHTTAXNAME' || norm === 'WHT_ARTICLE' || norm === 'PPH_NAME' || norm === 'TAX_NAME_PPH') {
+      // v3.17.18: persisted WHT article name; empty cell -> print falls back
+      // to detectWhtArticleName inference (legacy rows unchanged).
+      row[idx] = tx.whtTaxName || '';
     } else if (norm.includes('CATEGORY') || norm.includes('KATEGORI') || norm.includes('KLASIFIKASI')) {
       row[idx] = tx.simplifiedCategory || '';
     }
@@ -664,6 +668,9 @@ export async function syncApprovalStatusToWorkspace(
       if (updates.receivedIdr !== undefined) normalizedUpdates.RECEIVED_IDR = updates.receivedIdr;
       if (updates.ppn !== undefined) normalizedUpdates.PPN = updates.ppn;
       if (updates.wht !== undefined) normalizedUpdates.WHT = updates.wht;
+      // v3.17.18: persisted WHT article name travels as WHT_TAX_NAME (matches
+      // the sheet column). Empty string clears the column back to inference.
+      if (updates.whtTaxName !== undefined) normalizedUpdates.WHT_TAX_NAME = String(updates.whtTaxName || '');
       // v3.17.16: PPh base travels as WHT_BASE (matches the sheet column);
       // cleared base travels as '' so the server recalc falls back to full DPP.
       if (updates.whtBase !== undefined) normalizedUpdates.WHT_BASE = (Number(updates.whtBase) > 0 ? Number(updates.whtBase) : '');

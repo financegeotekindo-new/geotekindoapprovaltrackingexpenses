@@ -4,7 +4,7 @@ import { Transaction } from '../types';
 import { GEOTEKINDO_WARNA_LOGO_BASE64 } from '../constants/logoData';
 import { formatRupiah, formatVoucherDateEn } from '../utils/formatters';
 import { buildApprovalLogQrUrl, generateQrDataUrl } from '../utils/approvalLogHelper';
-import { getSettings, detectWhtArticleName, resolveTaxPercentage, findTaxChildRow } from '../services/transactionService';
+import { getSettings, resolveEffectiveWhtMeta } from '../services/transactionService';
 import { useTranslation } from '../utils/i18n';
 
 interface PettyCashVoucherCardProps {
@@ -38,47 +38,34 @@ export const PettyCashVoucherCard: React.FC<PettyCashVoucherCardProps> = ({
     };
   }, [tx.voucherNo, tx.txId, tx.status]);
 
-  // Tax calculations — use findTaxChildRow so modal preview and PDF print always match
-  const childPpn = findTaxChildRow(allTransactions, tx, 'PPN');
-  const childWht = findTaxChildRow(allTransactions, tx, 'WHT');
-  const childBc = findTaxChildRow(allTransactions, tx, 'BC');
-
-  const effPpn = tx.ppn || (childPpn ? childPpn.paidIdr || childPpn.receivedIdr || childPpn.ppn || 0 : 0);
-  const effWht = tx.wht || (childWht ? childWht.receivedIdr || childWht.paidIdr || childWht.wht || 0 : 0);
-  const effBankCharge = tx.bankCharge || (childBc ? childBc.paidIdr || childBc.receivedIdr || childBc.bankCharge || 0 : 0) || 0;
+  // Tax calculations — v3.17.18: resolveEffectiveWhtMeta is the SHARED
+  // resolver (also used by pdfService), so modal preview and PDF print can
+  // never drift. It folds in the localStorage recovery the PDF path had and
+  // the modal path lacked (root cause of "PDF right, modal 0.5%").
+  const whtMeta = resolveEffectiveWhtMeta(tx, allTransactions);
+  const effPpn = whtMeta.effPpn;
+  const effWht = whtMeta.effWht;
+  const effBankCharge = whtMeta.effBankCharge;
 
   const hasTax = Boolean((effPpn && effPpn > 0) || (effWht && effWht > 0));
 
   // v3.12.15: Tax now affects the voucher total: (DPP + PPN - PPh) + Bank Charge.
   // Bank charge is not subject to PPh withholding.
   // For an IN (receipt) voucher, tax/charge is not applied — show gross received.
-  const baseAmount = (tx.paidIdr || tx.receivedIdr || 0);
+  const baseAmount = whtMeta.baseAmount;
   const isOutflow = tx.flow === 'OUT';
   const totalAmount = isOutflow
     ? Math.max(0, (baseAmount + (effPpn || 0) - (effWht || 0)) + effBankCharge)
     : baseAmount;
 
-  // Strictly identify WHT tax article ("PPh 23", "PPh 21", "PPh 4(2)") without
-  // false-matching random numbers ("tgl 21", "4 galon") in tx.description.
-  // v3.17.16: optional smaller PPh base (e.g. only ongkos kerja). Falls back
-  // to the full amount so the legacy path renders exactly like before.
-  const whtBaseCard = (tx.whtBase && tx.whtBase > 0)
-    ? tx.whtBase
-    : ((childWht?.whtBase && childWht.whtBase > 0) ? childWht.whtBase : baseAmount);
-
-  const cleanWhtArticle = detectWhtArticleName({
-    whtTaxName: tx.whtTaxName,
-    childWhtTaxName: childWht?.whtTaxName,
-    childCostCode: childWht?.costCode,
-    childDescription: childWht?.description,
-    childCategory: childWht?.simplifiedCategory,
-    parentDescription: tx.description,
-    whtAmount: effWht,
-    dppAmount: whtBaseCard
-  });
-
-  const ppnPct = resolveTaxPercentage(effPpn, baseAmount, childPpn?.description, [11, 12, 1.1, 1.2], '11');
-  const whtPct = resolveTaxPercentage(effWht, whtBaseCard, childWht?.description, [2, 2.5, 4, 5, 10, 20], '2');
+  // v3.17.18: WHT article name + percentage come from the shared resolver:
+  // the persisted whtTaxName wins (no more guessing when the sheet has the
+  // answer); the percentage denominator is whtBase (falls back to the full
+  // DPP only when no base is recorded).
+  const whtBaseCard = whtMeta.whtBase;
+  const cleanWhtArticle = whtMeta.whtTaxName;
+  const whtPct = whtMeta.whtPct;
+  const ppnPct = whtMeta.ppnPct;
 
   const pmName = tx.approvalPm || 'Sun Songkang';
   const smName = tx.approvalSm || 'Adhitya Mahaputera';
@@ -192,7 +179,7 @@ export const PettyCashVoucherCard: React.FC<PettyCashVoucherCardProps> = ({
                   {effPpn > 0 && (
                     <div>VAT {ppnPct}% : {formatRupiah(effPpn)}</div>
                   )}
-                  {effWht > 0 && whtBaseCard > 0 && whtBaseCard !== baseAmount && (
+                  {effWht > 0 && whtBaseCard > 0 && (
                     <div>PPh Base : {formatRupiah(whtBaseCard)}</div>
                   )}
                   {effWht > 0 && (

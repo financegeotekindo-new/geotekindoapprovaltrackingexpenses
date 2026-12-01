@@ -4,7 +4,7 @@ import { Transaction } from '../types';
 import { GEOTEKINDO_WARNA_LOGO_BASE64 } from '../constants/logoData';
 import { formatRupiah, formatVoucherDateEn } from '../utils/formatters';
 import { buildApprovalLogQrUrl } from '../utils/approvalLogHelper';
-import { getSettings, detectWhtArticleName, resolveTaxPercentage, findTaxChildRow } from './transactionService';
+import { getSettings, resolveEffectiveWhtMeta } from './transactionService';
 
 /**
  * Draws a sharp vector QR code directly onto a jsPDF document.
@@ -123,40 +123,15 @@ export function renderVoucherPage(doc: jsPDF, tx: Transaction, preparedByName = 
 
   // Tax Details note (VAT/PPN & WHT/PPh)
   // v3.12.6: tax now rolls up into the Amount line above for OUT transactions.
-  let effectivePpn = tx.ppn || 0;
-  let effectiveWht = tx.wht || 0;
-  let effectiveWhtName = tx.whtTaxName || '';
-  let effectiveBc = tx.bankCharge || 0;
-  let ppnChild: any = null;
-  let whtChild: any = null;
-  let bcChild: any = null;
-
-  // Always resolve exact tax/BC child rows via findTaxChildRow (matching PettyCashVoucherCard.tsx)
-  // so PDF download/print and Modal Preview use identical child row metadata and never collide on voucherNo.
-  try {
-    const stored = localStorage.getItem('gate_petty_cash_transactions_v40_clean');
-    if (stored) {
-      const list = JSON.parse(stored);
-      if (Array.isArray(list)) {
-        const storedParent = list.find((c: any) => c && c.txId === tx.txId);
-        if (!effectiveWhtName && storedParent?.whtTaxName) {
-          effectiveWhtName = storedParent.whtTaxName;
-        }
-        ppnChild = findTaxChildRow(list, tx, 'PPN') || null;
-        if (ppnChild && !effectivePpn) {
-          effectivePpn = ppnChild.paidIdr || ppnChild.receivedIdr || ppnChild.ppn || 0;
-        }
-        whtChild = findTaxChildRow(list, tx, 'WHT') || null;
-        if (whtChild && !effectiveWht) {
-          effectiveWht = whtChild.receivedIdr || whtChild.paidIdr || whtChild.wht || 0;
-        }
-        bcChild = findTaxChildRow(list, tx, 'BC') || null;
-        if (bcChild && !effectiveBc) {
-          effectiveBc = bcChild.paidIdr || bcChild.receivedIdr || bcChild.bankCharge || 0;
-        }
-      }
-    }
-  } catch {}
+  // v3.17.18: the whole effective-tax block (child-row lookup, localStorage
+  // recovery, whtBase denominator, persisted whtTaxName, percentages) now
+  // resolves through the SHARED transactionService.resolveEffectiveWhtMeta —
+  // the same helper the on-screen voucher card uses. One copy of the logic,
+  // so print and screen can never diverge again.
+  const whtMeta = resolveEffectiveWhtMeta(tx);
+  const effectivePpn = whtMeta.effPpn;
+  const effectiveWht = whtMeta.effWht;
+  const effectiveBc = whtMeta.effBankCharge;
 
   // v3.12.15: Total cash impact for OUT = (DPP + PPN - PPh) + Bank Charge. IN vouchers are unchanged.
   const totalAmount = isOutflow
@@ -171,27 +146,13 @@ export function renderVoucherPage(doc: jsPDF, tx: Transaction, preparedByName = 
   if (hasTaxOrCost) {
     // v3.13.2+: Each component on its own line (Tax Base / VAT / WHT / Bank Charge) in
     // italic, with a non-italic "(amount on voucher is net)" note for OUT.
-    // v3.17.16: PPh base for the voucher print — parent tx.whtBase, else the
-    // _WHT child row's same-named field, else the full amount. Used ONLY for
-    // PPh article/percentage resolution; the 'Tax Base (DPP)' line below stays
-    // the FULL amount and PPN keeps resolving on the full amount.
-    const whtBasePdf = (tx.whtBase && tx.whtBase > 0)
-      ? tx.whtBase
-      : ((whtChild?.whtBase && whtChild.whtBase > 0) ? whtChild.whtBase : baseAmount);
-
-    const cleanWhtArticlePdf = detectWhtArticleName({
-      whtTaxName: effectiveWhtName,
-      childWhtTaxName: whtChild?.whtTaxName,
-      childCostCode: whtChild?.costCode,
-      childDescription: whtChild?.description,
-      childCategory: whtChild?.simplifiedCategory,
-      parentDescription: tx.description,
-      whtAmount: effectiveWht,
-      dppAmount: whtBasePdf
-    });
-
-    const ppnPctPdf = resolveTaxPercentage(effectivePpn, baseAmount, ppnChild?.description, [11, 12, 1.1, 1.2], '11');
-    const whtPctPdf = resolveTaxPercentage(effectiveWht, whtBasePdf, whtChild?.description, [2, 2.5, 4, 5, 10, 20], '2');
+    // v3.17.18: PPh base, article name and percentages all come from the SHARED
+    // resolveEffectiveWhtMeta helper (persisted whtTaxName preferred, whtBase
+    // denominator, same fallbacks as the on-screen card).
+    const whtBasePdf = whtMeta.whtBase;
+    const cleanWhtArticlePdf = whtMeta.whtTaxName;
+    const whtPctPdf = whtMeta.whtPct;
+    const ppnPctPdf = whtMeta.ppnPct;
 
     doc.setFont('helvetica', 'italic');
     doc.setFontSize(8);
@@ -205,7 +166,9 @@ export function renderVoucherPage(doc: jsPDF, tx: Transaction, preparedByName = 
       taxLines.push(`VAT ${ppnPctPdf}% : ${formatRupiah(effectivePpn)}`);
     }
     if (effectiveWht > 0) {
-      if (whtBasePdf > 0 && whtBasePdf !== baseAmount) {
+      // v3.17.18: unconditional — any voucher with PPh shows its PPh Base row
+      // (user comment 2: "deskripsi pph base juga wajib muncul di voucher print").
+      if (whtBasePdf > 0) {
         taxLines.push(`PPh Base : ${formatRupiah(whtBasePdf)}`);
       }
       taxLines.push(`WHT (${cleanWhtArticlePdf}) ${whtPctPdf}% : ${formatRupiah(effectiveWht)}`);

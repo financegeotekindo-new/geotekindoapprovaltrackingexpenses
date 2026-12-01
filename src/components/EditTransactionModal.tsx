@@ -119,6 +119,16 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
   const childWht = findTaxChildRow(allStored, tx, 'WHT');
   const childBc = findTaxChildRow(allStored, tx, 'BC');
 
+  // v3.17.18: WHT percentage math must use the PPh base as denominator when
+  // one exists (tx.whtBase → child _WHT row's whtBase → full DPP), matching
+  // the voucher card / PDF voucher print denominator. Previously this used
+  // initDpp (full DPP) directly, so opening the edit modal and saving without
+  // touching anything silently recalculated the WHT % from the wrong
+  // denominator and wrote the polluted values back to the sheet.
+  const initWhtDenom = (tx.whtBase && tx.whtBase > 0)
+    ? tx.whtBase
+    : ((childWht?.whtBase && childWht.whtBase > 0) ? childWht.whtBase : initDpp);
+
   // Tax state
   const initPpn = tx.ppn || (childPpn ? childPpn.paidIdr || childPpn.receivedIdr || 0 : 0);
   const initWht = tx.wht || (childWht ? childWht.receivedIdr || childWht.paidIdr || 0 : 0);
@@ -134,10 +144,10 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
     childCategory: childWht?.simplifiedCategory,
     parentDescription: tx.description,
     whtAmount: initWht,
-    dppAmount: initDpp
+    dppAmount: initWhtDenom
   });
 
-  const initPct = initWht > 0 && initDpp > 0 ? (initWht / initDpp) * 100 : 0;
+  const initPct = initWht > 0 && initWhtDenom > 0 ? (initWht / initWhtDenom) * 100 : 0;
   const inferred2xRate =
     (initialWhtArticle === 'PPh 23' && Math.abs(initPct - 4) <= 0.15) ||
     (initialWhtArticle === 'PPh 21' && Math.abs(initPct - 5) <= 0.15) ||

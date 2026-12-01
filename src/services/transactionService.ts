@@ -256,6 +256,99 @@ export function assignUnnumberedVouchers(transactions: Transaction[]): Transacti
 }
 
 /**
+ * v3.17.18: shared effective-WHT metadata resolver - SINGLE source of truth
+ * for both the on-screen voucher card (PettyCashVoucherCard) and the printed
+ * PDF (pdfService), so the two can never drift again ("PDF right, modal
+ * wrong" was exactly a two-copies-of-the-same-logic bug).
+ *
+ * Resolution order per field:
+ *   list       - explicit allTransactions array (caller's live list), then the
+ *               localStorage cache (gate_petty_cash_transactions_v40_clean).
+ *   effWht     - tx.wht, else WHT child (receivedIdr, paidIdr, wht), else 0.
+ *   whtBase    - tx.whtBase, else WHT child whtBase, else full DPP (baseAmount).
+ *   whtTaxName - persisted whtTaxName (tx, then localStorage parent, then WHT
+ *               child). When present this BYPASSES detectWhtArticleName guessing
+ *               entirely; only when absent does detection run (unchanged).
+ *
+ * OFF-path guarantee: with no whtBase, no whtTaxName, and no WHT child row,
+ * the returned values match the v3.17.17 inline logic exactly.
+ */
+export interface EffectiveWhtMeta {
+  effPpn: number;
+  effWht: number;
+  effBankCharge: number;
+  baseAmount: number;
+  whtBase: number;
+  whtBaseFellBackToDpp: boolean;
+  persistedWhtTaxName: string;
+  whtTaxName: string;
+  whtPct: string;
+  ppnPct: string;
+}
+
+export function resolveEffectiveWhtMeta(
+  tx: Transaction,
+  allTransactions?: Transaction[]
+): EffectiveWhtMeta {
+  const baseAmount = tx.paidIdr || tx.receivedIdr || 0;
+
+  // Candidate list: caller-provided live list first, then the localStorage
+  // cache (the PDF path historically had no live list and re-read the cache;
+  // that recovery is now part of THIS shared helper so the modal gets it too).
+  let list: Transaction[] = Array.isArray(allTransactions) ? allTransactions : [];
+  let storedParent: Transaction | undefined = undefined;
+  try {
+    const stored = localStorage.getItem('gate_petty_cash_transactions_v40_clean');
+    if (stored) {
+      const parsed = JSON.parse(stored);
+      if (Array.isArray(parsed)) {
+        if (list.length === 0) list = parsed;
+        storedParent = parsed.find((c: any) => c && c.txId === tx.txId);
+      }
+    }
+  } catch {}
+
+  const ppnChild = findTaxChildRow(list, tx, 'PPN');
+  const whtChild = findTaxChildRow(list, tx, 'WHT');
+  const bcChild = findTaxChildRow(list, tx, 'BC');
+
+  const effPpn = tx.ppn || (ppnChild ? ppnChild.paidIdr || ppnChild.receivedIdr || ppnChild.ppn || 0 : 0);
+  const effWht = tx.wht || (whtChild ? whtChild.receivedIdr || whtChild.paidIdr || whtChild.wht || 0 : 0);
+  const effBankCharge = tx.bankCharge || (bcChild ? bcChild.paidIdr || bcChild.receivedIdr || bcChild.bankCharge || 0 : 0) || 0;
+
+  const whtBase = (tx.whtBase && tx.whtBase > 0)
+    ? tx.whtBase
+    : ((whtChild?.whtBase && whtChild.whtBase > 0) ? whtChild.whtBase : baseAmount);
+  const whtBaseFellBackToDpp = !(tx.whtBase && tx.whtBase > 0) && !(whtChild?.whtBase && whtChild.whtBase > 0);
+
+  // Persisted article name: parent tx, then localStorage parent, then WHT child.
+  const persistedWhtTaxName =
+    String(tx.whtTaxName || '').trim() ||
+    String(storedParent?.whtTaxName || '').trim() ||
+    String(whtChild?.whtTaxName || '').trim();
+
+  // Only guess when no persisted name exists (detectWhtArticleName internals
+  // are NOT modified - they are under separate audit).
+  const whtTaxName = effWht > 0
+    ? (persistedWhtTaxName || detectWhtArticleName({
+        whtTaxName: tx.whtTaxName,
+        childWhtTaxName: whtChild?.whtTaxName,
+        childCostCode: whtChild?.costCode,
+        childDescription: whtChild?.description,
+        childCategory: whtChild?.simplifiedCategory,
+        parentDescription: tx.description,
+        whtAmount: effWht,
+        dppAmount: whtBase
+      }))
+    : persistedWhtTaxName;
+
+  const whtPct = resolveTaxPercentage(effWht, whtBase, whtChild?.description, [2, 2.5, 4, 5, 10, 20], '2');
+  const ppnPct = resolveTaxPercentage(effPpn, baseAmount, ppnChild?.description, [11, 12, 1.1, 1.2], '11');
+
+  return { effPpn, effWht, effBankCharge, baseAmount, whtBase, whtBaseFellBackToDpp, persistedWhtTaxName, whtTaxName, whtPct, ppnPct };
+}
+
+/**
  * Finds the exact tax or bank-charge child row (_PPN, _WHT, _BC) belonging to a parent transaction.
  * Priority:
  * 1. Exact txId match (`${parentTx.txId}_${kind}`) across the entire transaction list.

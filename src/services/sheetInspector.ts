@@ -598,6 +598,10 @@ export async function inspectLiveGoogleSheet(
   const pmApproveTimeIdx = findIdx(['PM_APPROVE_TIME', 'PM_APPROVED_AT', 'WAKTU_PM', 'PM_TIME', 'TGL_APPROVE_PM']);
   const whtIdx = findIdx(['WHT_NUMBER', 'WHT', 'POTONGAN_WHT', 'WHT_NO', 'NOMINAL_WHT', 'PPH', 'WHT_AMOUNT']);
   const ppnIdx = findIdx(['PPN_NUMBER', 'PPN', 'VAT', 'PPN_NO', 'NOMINAL_PPN', 'PPN_AMOUNT', 'VAT_NUMBER']);
+  // v3.17.18: read back the optional PPh base + persisted WHT article name so
+  // the inspect path returns the same fields as get_transactions (webhook.gs).
+  const whtBaseIdx = findIdx(['WHT_BASE', 'PPH_BASE', 'DPP_PPH', 'WHT_DPP', 'TAX_BASE_PPH', 'DASAR_PPH', 'DASAR_PPH23', 'PPH23_BASE']);
+  const whtTaxNameIdx = findIdx(['WHT_TAX_NAME', 'WHTTAXNAME', 'WHT_ARTICLE', 'PPH_NAME', 'TAX_NAME_PPH']);
   const attachmentIdsIdx = findIdx(['ATTACHMENT_IDS', 'NAMA_FILE_NOTA', 'FILE_NOTA', 'BUKTI_NOTA', 'NOTA_FILE', 'FILE_NAME'], 9);
   const attachmentUrlsIdx = findIdx([
     'ATTACHMENT_URLS', 'ATTACHMENT_URL', 'ATTACHMENTS', 'ATTACHMENT',
@@ -910,6 +914,10 @@ export async function inspectLiveGoogleSheet(
     const rawPmTime = pmApproveTimeIdx >= 0 ? String(row[pmApproveTimeIdx] || '').trim() : '';
     const rawWhtVal = whtIdx >= 0 ? parseCurrency(row[whtIdx]) : 0;
     const rawPpnVal = ppnIdx >= 0 ? parseCurrency(row[ppnIdx]) : 0;
+    // v3.17.18: optional PPh base + persisted WHT article name (mirror of
+    // webhook.gs get_transactions read-back semantics).
+    const rawWhtBaseVal = whtBaseIdx >= 0 ? parseCurrency(row[whtBaseIdx]) : 0;
+    const rawWhtTaxNameVal = whtTaxNameIdx >= 0 ? String(row[whtTaxNameIdx] || '').trim() : '';
 
     sampleTransactions.push({
       txId: effectiveTxId,
@@ -939,6 +947,8 @@ export async function inspectLiveGoogleSheet(
       flow: flow,
       wht: rawWhtVal || (effectiveTxId.endsWith('_WHT') ? finalReceived : 0),
       ppn: rawPpnVal || (effectiveTxId.endsWith('_PPN') ? finalPaid : 0),
+      whtBase: rawWhtBaseVal > 0 ? rawWhtBaseVal : undefined,
+      whtTaxName: rawWhtTaxNameVal,
       source: rawTxId.startsWith('MIG') ? 'system_migration' : 'spreadsheet',
       isMigrated: true
     });

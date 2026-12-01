@@ -322,6 +322,16 @@ export const DB_STANDARD_FIELDS: StandardFieldDefinition[] = [
     numberFormatPattern: '#,##0',
     description: 'v3.17.16: Dasar PPh opsional — bila diisi, PPh dihitung dari angka ini (bukan DPP penuh); PPN tetap dari DPP penuh. Kolom baru hanya ditambahkan di posisi paling belakang bila belum ada.',
     isRequired: false
+  },
+  {
+    key: 'WHT_TAX_NAME',
+    standardTitle: 'WHT_TAX_NAME',
+    aliases: [
+      'WHT_TAX_NAME', 'WHTTAXNAME', 'WHT_ARTICLE', 'PPH_NAME', 'TAX_NAME_PPH'
+    ],
+    formatType: 'TEXT',
+    description: 'v3.17.18: Nama pasal PPh persist (mis. "PPh 23") — disimpan agar voucher print & modal tidak lagi menebak pasal dari rasio. Kolom baru hanya ditambahkan di posisi paling belakang bila belum ada.',
+    isRequired: false
   }
 ];
 
