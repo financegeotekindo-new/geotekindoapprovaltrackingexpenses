@@ -14,6 +14,7 @@ import {
 import { UserProfile } from '../types';
 import { changeUserPassword } from '../services/passwordService';
 import { useLanguage } from '../utils/i18n';
+import { AnimatedModalShell } from './MotionPrimitives';
 
 interface ChangePasswordModalProps {
   isOpen: boolean;
@@ -40,8 +41,6 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
-
-  if (!isOpen) return null;
 
   // Calculate password strength
   const getStrength = (pass: string) => {
@@ -130,12 +129,13 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
   }, [isOpen, onClose]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs animate-in fade-in duration-200" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div
-        className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col relative"
-        role="dialog"
-        aria-modal="true"
-      >
+    <AnimatedModalShell
+      isOpen={isOpen}
+      modalKey="change-password-modal"
+      backdropClassName="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs"
+      cardClassName="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col relative"
+      onBackdropClick={e => { if (e.target === e.currentTarget) onClose(); }}
+    >
         {/* Header */}
         <div className="bg-gradient-to-r from-[#00204A] to-[#003B7A] px-5 py-4 text-white flex items-center justify-between">
           <div className="flex items-center gap-2.5">
@@ -324,7 +324,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
             <button
               type="submit"
               disabled={isLoading || !isMatch || newPassword.length < 6}
-              className="w-full sm:w-auto px-4 py-2 rounded-xl bg-[#00204A] hover:bg-[#002B7F] disabled:opacity-50 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition shadow-xs text-center"
+              className="btn-tactile w-full sm:w-auto px-4 py-2 rounded-xl bg-[#00204A] hover:bg-[#002B7F] disabled:opacity-50 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-xs text-center"
             >
               {isLoading ? (
                 <>
@@ -340,7 +340,6 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </AnimatedModalShell>
   );
 };

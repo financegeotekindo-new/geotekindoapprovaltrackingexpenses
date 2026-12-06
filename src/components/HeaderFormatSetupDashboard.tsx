@@ -33,6 +33,8 @@ import { CONTAINER_SPREADSHEET_ID } from '../services/sheetInspector';
 import { getWebhookUrl } from '../services/autoSyncService';
 import { UserProfile } from '../types';
 import { useLanguage } from '../utils/i18n';
+import { AnimatePresence } from 'framer-motion';
+import { AnimatedModalBackdrop, AnimatedModalCard } from './MotionPrimitives';
 
 interface HeaderFormatSetupDashboardProps {
   currentUser: UserProfile;
@@ -369,7 +371,7 @@ export const HeaderFormatSetupDashboard: React.FC<HeaderFormatSetupDashboardProp
             type="button"
             onClick={() => setConfirmTarget('all')}
             disabled={isApplying || isLoading}
-            className="w-full sm:w-auto px-5 py-3 rounded-xl bg-[#0F9E8E] hover:bg-[#0C8678] text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition shadow-md hover:shadow-lg disabled:opacity-50 cursor-pointer"
+            className="btn-tactile w-full sm:w-auto px-5 py-3 rounded-xl bg-[#0F9E8E] hover:bg-[#0C8678] text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2 shadow-md disabled:opacity-50 cursor-pointer"
             title={t.hdrApplyAllTitle}
           >
             <Zap className={`w-4 h-4 text-amber-300 ${isApplying ? 'animate-bounce' : ''}`} />
@@ -610,9 +612,14 @@ export const HeaderFormatSetupDashboard: React.FC<HeaderFormatSetupDashboardProp
       {/* ========================================================================= */}
       {/* 1. IN-APP CONFIRMATION MODAL (Replaces browser window.confirm)             */}
       {/* ========================================================================= */}
+      <AnimatePresence>
       {confirmTarget && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+        <AnimatedModalBackdrop
+          key="hdr-confirm-modal"
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={e => { if (e.target === e.currentTarget) setConfirmTarget(null); }}
+        >
+          <AnimatedModalCard className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex items-start justify-between">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-teal-100 text-teal-800 flex items-center justify-center font-bold">
@@ -662,22 +669,27 @@ export const HeaderFormatSetupDashboard: React.FC<HeaderFormatSetupDashboardProp
               <button
                 type="button"
                 onClick={() => executeApply(confirmTarget)}
-                className="px-5 py-2.5 rounded-xl bg-[#0F9E8E] hover:bg-[#0C8678] text-white text-xs font-bold flex items-center gap-2 transition shadow-md cursor-pointer"
+                className="btn-tactile px-5 py-2.5 rounded-xl bg-[#0F9E8E] hover:bg-[#0C8678] text-white text-xs font-bold flex items-center gap-2 shadow-md cursor-pointer"
               >
                 <Zap className="w-4 h-4 text-amber-300" />
                 <span>{t.hdrConfirmApplyBtn}</span>
               </button>
             </div>
-          </div>
-        </div>
+          </AnimatedModalCard>
+        </AnimatedModalBackdrop>
       )}
+      </AnimatePresence>
 
       {/* ========================================================================= */}
       {/* 2. LIVE APPLYING OVERLAY (Clear Loading Feedback)                          */}
       {/* ========================================================================= */}
+      <AnimatePresence>
       {isApplying && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 text-center space-y-4">
+        <AnimatedModalBackdrop
+          key="hdr-applying-modal"
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <AnimatedModalCard className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 text-center space-y-4">
             <div className="w-14 h-14 rounded-2xl bg-teal-50 text-[#0F9E8E] mx-auto flex items-center justify-center animate-pulse">
               <RefreshCw className="w-7 h-7 animate-spin text-[#0F9E8E]" />
             </div>
@@ -692,16 +704,22 @@ export const HeaderFormatSetupDashboard: React.FC<HeaderFormatSetupDashboardProp
                 {t.hdrDontClose}
               </p>
             </div>
-          </div>
-        </div>
+          </AnimatedModalCard>
+        </AnimatedModalBackdrop>
       )}
+      </AnimatePresence>
 
       {/* ========================================================================= */}
       {/* 3. RESULT MODAL (Clear Success or Failure Feedback)                        */}
       {/* ========================================================================= */}
+      <AnimatePresence>
       {resultModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+        <AnimatedModalBackdrop
+          key="hdr-result-modal"
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={e => { if (e.target === e.currentTarget) setResultModal(null); }}
+        >
+          <AnimatedModalCard className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex items-start justify-between">
               <div className="flex items-center gap-3">
                 <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold ${
@@ -752,7 +770,7 @@ export const HeaderFormatSetupDashboard: React.FC<HeaderFormatSetupDashboardProp
                     setResultModal(null);
                     onConnectGoogle();
                   }}
-                  className="px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold flex items-center gap-1.5 transition shadow-xs"
+                  className="btn-tactile px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs"
                 >
                   <LogIn className="w-3.5 h-3.5" />
                   <span>{t.hdrLoginAdminBtn}</span>
@@ -762,14 +780,15 @@ export const HeaderFormatSetupDashboard: React.FC<HeaderFormatSetupDashboardProp
               <button
                 type="button"
                 onClick={() => setResultModal(null)}
-                className="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition shadow-xs cursor-pointer"
+                className="btn-tactile px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-xs cursor-pointer"
               >
                 {t.hdrCloseBtn}
               </button>
             </div>
-          </div>
-        </div>
+          </AnimatedModalCard>
+        </AnimatedModalBackdrop>
       )}
+      </AnimatePresence>
     </div>
   );
 };

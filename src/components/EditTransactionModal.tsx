@@ -36,6 +36,7 @@ import { getSavedProjects } from '../services/projectService';
 import { formatRupiah, parseCurrency, formatToYmd } from '../utils/formatters';
 import { ReceiptScannerModal } from './ReceiptScannerModal';
 import { useLanguage } from '../utils/i18n';
+import { AnimatedModalBackdrop, AnimatedModalCard } from './MotionPrimitives';
 
 export interface EditAttachedFile {
   name: string;
@@ -293,13 +294,12 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
 
   return (
     <>
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="etm-title"
-        className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/70 backdrop-blur-xs animate-fadeIn"
+      <AnimatedModalBackdrop
+        ariaLabelledBy="etm-title"
+        className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/70 backdrop-blur-xs"
+        onClick={e => { if (e.target === e.currentTarget && !isSaving) onClose(); }}
       >
-        <div className="relative w-full max-w-lg bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[94vh] sm:max-h-[90vh]">
+        <AnimatedModalCard className="relative w-full max-w-lg bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[94vh] sm:max-h-[90vh]">
           {/* Header */}
           <div className="bg-[#00204A] px-4 py-3.5 text-white flex items-center justify-between flex-shrink-0">
             <div className="flex items-center gap-2.5 min-w-0">
@@ -846,7 +846,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
               <button
                 type="submit"
                 disabled={isSaving}
-                className="px-4 py-2.5 bg-[#0F9E8E] hover:bg-[#0C8678] disabled:opacity-60 text-white text-xs font-bold rounded-xl flex items-center gap-1.5 shadow-xs transition"
+                className="btn-tactile px-4 py-2.5 bg-[#0F9E8E] hover:bg-[#0C8678] disabled:opacity-60 text-white text-xs font-bold rounded-xl flex items-center gap-1.5 shadow-xs"
               >
                 {isSaving ? (
                   <>
@@ -862,8 +862,8 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
               </button>
             </div>
           </form>
-        </div>
-      </div>
+        </AnimatedModalCard>
+      </AnimatedModalBackdrop>
 
       {/* Camera / Receipt Scanner Modal for Edit Transaction */}
       <ReceiptScannerModal

@@ -14,6 +14,7 @@ import {
   ExternalLink
 } from 'lucide-react';
 import { useLanguage } from '../utils/i18n';
+import { AnimatedModalShell } from './MotionPrimitives';
 
 interface InstructionModalProps {
   isOpen: boolean;
@@ -28,8 +29,6 @@ export const InstructionModal: React.FC<InstructionModalProps> = ({
 }) => {
   const { t } = useLanguage();
   const [activeTopic, setActiveTopic] = useState<'input' | 'print' | 'laporan' | 'summary'>('input');
-
-  if (!isOpen) return null;
 
   const topics = [
     {
@@ -59,8 +58,13 @@ export const InstructionModal: React.FC<InstructionModalProps> = ({
   ];
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-fadeIn">
-      <div className="bg-white rounded-2xl max-w-2xl w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]">
+    <AnimatedModalShell
+      isOpen={isOpen}
+      modalKey="instruction-modal"
+      backdropClassName="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+      cardClassName="bg-white rounded-2xl max-w-2xl w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]"
+      onBackdropClick={e => { if (e.target === e.currentTarget) onClose(); }}
+    >
         {/* Header */}
         <div className="p-4 sm:p-5 bg-gradient-to-r from-[#00204A] via-[#002B7F] to-[#00204A] text-white flex items-center justify-between flex-shrink-0">
           <div className="space-y-0.5">
@@ -163,7 +167,7 @@ export const InstructionModal: React.FC<InstructionModalProps> = ({
                     onClose();
                     onNavigateTab('tambah');
                   }}
-                  className="w-full py-2.5 rounded-xl bg-[#00204A] hover:bg-[#002B7F] text-white font-bold transition flex items-center justify-center gap-1.5 shadow-xs"
+                  className="btn-tactile w-full py-2.5 rounded-xl bg-[#00204A] hover:bg-[#002B7F] text-white font-bold flex items-center justify-center gap-1.5 shadow-xs"
                 >
                   <PlusSquare className="w-4 h-4 text-teal-300" />
                   <span>{t.instrInputOpenBtn}</span>
@@ -229,7 +233,7 @@ export const InstructionModal: React.FC<InstructionModalProps> = ({
                     onClose();
                     onNavigateTab('cetak');
                   }}
-                  className="w-full py-2.5 rounded-xl bg-[#00204A] hover:bg-[#002B7F] text-white font-bold transition flex items-center justify-center gap-1.5 shadow-xs"
+                  className="btn-tactile w-full py-2.5 rounded-xl bg-[#00204A] hover:bg-[#002B7F] text-white font-bold flex items-center justify-center gap-1.5 shadow-xs"
                 >
                   <Printer className="w-4 h-4 text-teal-300" />
                   <span>{t.instrPrintOpenBtn}</span>
@@ -295,7 +299,7 @@ export const InstructionModal: React.FC<InstructionModalProps> = ({
                     onClose();
                     onNavigateTab('laporan');
                   }}
-                  className="w-full py-2.5 rounded-xl bg-[#00204A] hover:bg-[#002B7F] text-white font-bold transition flex items-center justify-center gap-1.5 shadow-xs"
+                  className="btn-tactile w-full py-2.5 rounded-xl bg-[#00204A] hover:bg-[#002B7F] text-white font-bold flex items-center justify-center gap-1.5 shadow-xs"
                 >
                   <BarChart2 className="w-4 h-4 text-teal-300" />
                   <span>{t.instrReportOpenBtn}</span>
@@ -361,7 +365,7 @@ export const InstructionModal: React.FC<InstructionModalProps> = ({
                     onClose();
                     onNavigateTab('tanya_summary');
                   }}
-                  className="w-full py-2.5 rounded-xl bg-[#00204A] hover:bg-[#002B7F] text-white font-bold transition flex items-center justify-center gap-1.5 shadow-xs"
+                  className="btn-tactile w-full py-2.5 rounded-xl bg-[#00204A] hover:bg-[#002B7F] text-white font-bold flex items-center justify-center gap-1.5 shadow-xs"
                 >
                   <MessageSquare className="w-4 h-4 text-teal-300" />
                   <span>{t.instrSummaryOpenBtn}</span>
@@ -384,7 +388,6 @@ export const InstructionModal: React.FC<InstructionModalProps> = ({
             {t.instrCloseBtn}
           </button>
         </div>
-      </div>
-    </div>
+    </AnimatedModalShell>
   );
 };

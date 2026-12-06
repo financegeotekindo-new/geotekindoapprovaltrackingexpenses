@@ -25,6 +25,7 @@ import {
 } from '../utils/imageScanner';
 import { formatToDmy, parseSheetDate } from '../utils/formatters';
 import { useLanguage } from '../utils/i18n';
+import { AnimatedModalShell } from './MotionPrimitives';
 
 interface ReceiptScannerModalProps {
   isOpen: boolean;
@@ -462,11 +463,14 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
     }, 400);
   };
 
-  if (!isOpen) return null;
-
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto animate-fadeIn font-sans">
-      <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[95vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden">
+    <AnimatedModalShell
+      isOpen={isOpen}
+      modalKey="receipt-scanner-modal"
+      backdropClassName="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto font-sans"
+      cardClassName="bg-white rounded-2xl max-w-4xl w-full max-h-[95vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden"
+      onBackdropClick={e => { if (e.target === e.currentTarget) onClose(); }}
+    >
         
         {/* Header Bar */}
         <div className="bg-[#00204A] text-white px-4 sm:px-6 py-3 flex items-center justify-between border-b border-blue-950">
@@ -870,7 +874,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
                     type="button"
                     onClick={() => runAutoProcessPipeline(true)}
                     disabled={isProcessing || !rawImageCanvas}
-                    className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-[#0F9E8E] hover:bg-[#0C8678] text-white font-bold text-xs shadow-md transition flex items-center justify-center gap-2 disabled:opacity-50"
+                    className="btn-tactile w-full sm:w-auto px-5 py-2.5 rounded-xl bg-[#0F9E8E] hover:bg-[#0C8678] text-white font-bold text-xs shadow-md flex items-center justify-center gap-2 disabled:opacity-50"
                   >
                     <FileCheck className="w-4 h-4" />
                     <span>{t.scanProcessAttachBtn}</span>
@@ -971,7 +975,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
                   <button
                     type="button"
                     onClick={handleConfirmAttachment}
-                    className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-[#0F9E8E] hover:bg-[#0C8678] text-white font-bold text-xs shadow-md transition flex items-center justify-center gap-2 text-center"
+                    className="btn-tactile w-full sm:w-auto px-6 py-2.5 rounded-xl bg-[#0F9E8E] hover:bg-[#0C8678] text-white font-bold text-xs shadow-md flex items-center justify-center gap-2 text-center"
                   >
                     <FileCheck className="w-4 h-4" />
                     <span>{t.scanAttachBtn}</span>
@@ -982,8 +986,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
           )}
 
         </div>
-      </div>
-    </div>
+    </AnimatedModalShell>
   );
 };
 

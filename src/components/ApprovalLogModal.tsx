@@ -12,6 +12,7 @@ import { Transaction } from '../types';
 import { formatRupiah, extractDriveFileId } from '../utils/formatters';
 import { GEOTEKINDO_WARNA_LOGO_BASE64 } from '../constants/logoData';
 import { useTranslation } from '../utils/i18n';
+import { AnimatedModalBackdrop, AnimatedModalCard } from './MotionPrimitives';
 
 interface ApprovalLogModalProps {
   transaction: Transaction | {
@@ -48,7 +49,7 @@ export const ApprovalLogModal: React.FC<ApprovalLogModalProps> = ({
   const picName = tx.pic || '-';
 
   const content = (
-    <div className="bg-white rounded-2xl max-w-sm sm:max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden text-slate-800 flex flex-col">
+    <AnimatedModalCard className="bg-white rounded-2xl max-w-sm sm:max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden text-slate-800 flex flex-col">
       {/* 1. Header Sangat Ringkas dengan Tombol Tutup di Pojok Kanan Atas */}
       <div className="bg-[#00204A] text-white px-3.5 py-2.5 flex items-center justify-between gap-2 flex-shrink-0">
         <div className="flex items-center gap-2 min-w-0">
@@ -232,26 +233,29 @@ export const ApprovalLogModal: React.FC<ApprovalLogModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="w-full px-4 py-1.5 rounded-xl bg-[#00204A] hover:bg-[#002B7F] text-white text-xs font-bold transition shadow-xs text-center"
+            className="btn-tactile w-full px-4 py-1.5 rounded-xl bg-[#00204A] hover:bg-[#002B7F] text-white text-xs font-bold shadow-xs text-center"
           >
             {t.closeBtn}
           </button>
         )}
       </div>
-    </div>
+    </AnimatedModalCard>
   );
 
   if (isStandalonePage) {
     return (
-      <div className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-xs p-3 flex flex-col items-center justify-center overflow-hidden">
+      <AnimatedModalBackdrop className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-xs p-3 flex flex-col items-center justify-center overflow-hidden">
         {content}
-      </div>
+      </AnimatedModalBackdrop>
     );
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3">
+    <AnimatedModalBackdrop
+      className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3"
+      onClick={e => { if (e.target === e.currentTarget && onClose) onClose(); }}
+    >
       {content}
-    </div>
+    </AnimatedModalBackdrop>
   );
 };

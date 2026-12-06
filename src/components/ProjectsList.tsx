@@ -49,7 +49,7 @@ export const ProjectsList: React.FC<ProjectsListProps> = ({
           <button
             type="button"
             onClick={onCreate}
-            className="px-3.5 py-2 rounded-lg bg-[#00204A] hover:bg-[#002B7F] text-white text-xs font-bold flex items-center gap-1.5 transition shadow-xs self-start sm:self-auto"
+            className="btn-tactile px-3.5 py-2 rounded-lg bg-[#00204A] hover:bg-[#002B7F] text-white text-xs font-bold flex items-center gap-1.5 shadow-xs self-start sm:self-auto"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>{t.createProject}</span>

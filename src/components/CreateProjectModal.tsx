@@ -18,6 +18,7 @@ import {
   createProjectViaWebhook,
   validateProjectCodeClient
 } from '../services/projectScopingService';
+import { AnimatedModalBackdrop, AnimatedModalCard } from './MotionPrimitives';
 
 const PROJECT_STATUS_OPTIONS = ['ACTIVE', 'ARCHIVED', 'PENDING'];
 
@@ -63,14 +64,12 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({ onClose,
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="create-project-title"
+    <AnimatedModalBackdrop
+      ariaLabelledBy="create-project-title"
       className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
       onClick={e => { if (e.target === e.currentTarget && !saving) onClose(); }}
     >
-      <div className="bg-white rounded-2xl max-w-lg w-full p-5 sm:p-6 space-y-4 shadow-2xl border border-slate-200 animate-fadeIn">
+      <AnimatedModalCard className="bg-white rounded-2xl max-w-lg w-full p-5 sm:p-6 space-y-4 shadow-2xl border border-slate-200">
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <div className="flex items-center gap-2 text-[#00204A]">
             <div className="w-8 h-8 rounded-lg bg-blue-50 border border-blue-200 flex items-center justify-center flex-shrink-0">
@@ -184,7 +183,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({ onClose,
             type="button"
             onClick={handleSubmit}
             disabled={saving}
-            className={`px-4 py-2 rounded-xl font-bold text-xs transition shadow-xs flex items-center gap-1.5 ${
+            className={`btn-tactile px-4 py-2 rounded-xl font-bold text-xs shadow-xs flex items-center gap-1.5 ${
               saving
                 ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
                 : 'bg-[#00204A] hover:bg-[#002B7F] text-white'
@@ -199,7 +198,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({ onClose,
             <span>{saving ? 'Menyimpan…' : t.createProject}</span>
           </button>
         </div>
-      </div>
-    </div>
+      </AnimatedModalCard>
+    </AnimatedModalBackdrop>
   );
 };

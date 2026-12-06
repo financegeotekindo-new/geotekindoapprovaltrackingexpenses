@@ -28,6 +28,7 @@ import {
   upsertFeishuMapping
 } from '../services/feishuService';
 import { useLanguage } from '../utils/i18n';
+import { SpringToggleSwitch } from './MotionPrimitives';
 
 interface FeishuEmailAdminPanelProps {
   currentUserEmail?: string;
@@ -520,11 +521,12 @@ export default function FeishuEmailAdminPanel({
                       {t.feishuEnableBotSub}
                     </p>
                   </div>
-                  <input
-                    type="checkbox"
+                  <SpringToggleSwitch
                     checked={feishuEnabled}
-                    onChange={e => setFeishuEnabled(e.target.checked)}
-                    className="w-4 h-4 accent-[#00A859] rounded cursor-pointer"
+                    onChange={setFeishuEnabled}
+                    ariaLabel={t.feishuEnableBotTitle}
+                    onColorClass="bg-[#00A859]"
+                    size="md"
                   />
                 </div>
 
@@ -554,11 +556,12 @@ export default function FeishuEmailAdminPanel({
                       {t.feishuEnableEmailSub}
                     </p>
                   </div>
-                  <input
-                    type="checkbox"
+                  <SpringToggleSwitch
                     checked={emailEnabled}
-                    onChange={e => setEmailEnabled(e.target.checked)}
-                    className="w-4 h-4 accent-[#00A859] rounded cursor-pointer"
+                    onChange={setEmailEnabled}
+                    ariaLabel={t.feishuEnableEmailTitle}
+                    onColorClass="bg-[#00A859]"
+                    size="md"
                   />
                 </div>
 
@@ -657,7 +660,7 @@ export default function FeishuEmailAdminPanel({
               <button
                 type="submit"
                 disabled={savingConfig}
-                className="px-4 py-2 rounded-lg bg-[#00A859] hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 transition shadow-xs whitespace-nowrap shrink-0"
+                className="btn-tactile px-4 py-2 rounded-lg bg-[#00A859] hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs whitespace-nowrap shrink-0"
               >
                 <CheckCircle2 className="w-4 h-4" />
                 <span>{savingConfig ? t.feishuSavingBtn : t.feishuSaveConfigBtn}</span>

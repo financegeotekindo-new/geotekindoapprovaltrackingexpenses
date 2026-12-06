@@ -13,6 +13,7 @@
 import React from 'react';
 import { RefreshCw, AlertCircle } from 'lucide-react';
 import { TranslationFunction } from '../utils/i18n';
+import { AnimatedModalShell } from './MotionPrimitives';
 
 interface ResetCacheConfirmModalProps {
   open: boolean;
@@ -30,16 +31,15 @@ export default function ResetCacheConfirmModal({
   onConfirm,
   onCancel
 }: ResetCacheConfirmModalProps) {
-  if (!open) return null;
-
   return (
-    <div
-      className="fixed inset-0 z-[120] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="reset-cache-confirm-title"
+    <AnimatedModalShell
+      isOpen={open}
+      modalKey="reset-cache-confirm-modal"
+      backdropClassName="fixed inset-0 z-[120] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6"
+      cardClassName="w-full max-w-sm bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden"
+      ariaLabelledBy="reset-cache-confirm-title"
+      onBackdropClick={e => { if (e.target === e.currentTarget && !busy) onCancel(); }}
     >
-      <div className="w-full max-w-sm bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
         <div className="p-4 bg-gradient-to-r from-[#00204A] to-[#002B7F] text-white flex items-center gap-3">
           <div className="w-9 h-9 rounded-xl bg-white/15 border border-white/30 flex items-center justify-center flex-shrink-0">
             <RefreshCw className={`w-4 h-4 ${busy ? 'animate-spin' : ''}`} />
@@ -68,7 +68,7 @@ export default function ResetCacheConfirmModal({
               type="button"
               onClick={onConfirm}
               disabled={busy}
-              className="px-3 py-2 rounded-lg bg-[#00204A] hover:bg-[#002B7F] text-white text-xs font-semibold transition disabled:opacity-60 flex items-center gap-1.5"
+              className="btn-tactile px-3 py-2 rounded-lg bg-[#00204A] hover:bg-[#002B7F] text-white text-xs font-semibold disabled:opacity-60 flex items-center gap-1.5"
             >
               {busy ? (
                 <span
@@ -82,7 +82,6 @@ export default function ResetCacheConfirmModal({
             </button>
           </div>
         </div>
-      </div>
-    </div>
+    </AnimatedModalShell>
   );
 }

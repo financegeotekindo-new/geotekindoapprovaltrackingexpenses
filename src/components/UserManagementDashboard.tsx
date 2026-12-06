@@ -42,6 +42,8 @@ import {
 import { compressAvatarImage } from '../utils/imageCompressor';
 import { CONTAINER_SPREADSHEET_ID } from '../services/sheetInspector';
 import { useLanguage } from '../utils/i18n';
+import { AnimatePresence } from 'framer-motion';
+import { AnimatedModalBackdrop, AnimatedModalCard } from './MotionPrimitives';
 // ---- v3.16.4 Phase 1 MVP: project scoping (surfaces 5 & 8) ----
 import { ProjectAssignmentModal } from './ProjectAssignmentModal';
 import {
@@ -548,7 +550,7 @@ export const UserManagementDashboard: React.FC<UserManagementDashboardProps> = (
                   type="button"
                   onClick={handleSyncAllToSheet}
                   disabled={isSyncingSheet}
-                  className="px-3.5 py-2 rounded-xl bg-[#0F9E8E] hover:bg-[#0C8678] text-white text-xs font-bold flex items-center gap-1.5 transition shadow-xs"
+                  className="btn-tactile px-3.5 py-2 rounded-xl bg-[#0F9E8E] hover:bg-[#0C8678] text-white text-xs font-bold flex items-center gap-1.5 shadow-xs"
                   title={`Kirim seluruh daftar pengguna ke Google Sheets tab '${detectedTab}'`}
                 >
                   <Check className="w-3.5 h-3.5" />
@@ -559,7 +561,7 @@ export const UserManagementDashboard: React.FC<UserManagementDashboardProps> = (
               <button
                 type="button"
                 onClick={handleOpenAdd}
-                className="px-4 py-2 rounded-xl bg-white hover:bg-slate-100 text-[#00204A] text-xs font-bold flex items-center gap-1.5 transition shadow-sm"
+                className="btn-tactile px-4 py-2 rounded-xl bg-white hover:bg-slate-100 text-[#00204A] text-xs font-bold flex items-center gap-1.5 shadow-sm"
               >
                 <UserPlus className="w-3.5 h-3.5 text-teal-700" />
                 <span>{t('umAddUser')}</span>
@@ -901,15 +903,15 @@ export const UserManagementDashboard: React.FC<UserManagementDashboardProps> = (
       </div>
 
       {/* MODAL: ADD / EDIT USER */}
+      <AnimatePresence>
       {showUserModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="um-add-edit-title"
+        <AnimatedModalBackdrop
+          key="um-add-edit-modal"
+          ariaLabelledBy="um-add-edit-title"
           className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
           onClick={e => { if (e.target === e.currentTarget) setShowUserModal(false); }}
         >
-          <div className="bg-white rounded-2xl max-w-lg w-full p-5 sm:p-6 space-y-4 shadow-2xl border border-slate-200 animate-fadeIn">
+          <AnimatedModalCard className="bg-white rounded-2xl max-w-lg w-full p-5 sm:p-6 space-y-4 shadow-2xl border border-slate-200 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2 text-[#00204A]">
                 <UserPlus className="w-5 h-5 text-teal-600" />
@@ -1262,24 +1264,27 @@ export const UserManagementDashboard: React.FC<UserManagementDashboardProps> = (
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-xl bg-[#00204A] hover:bg-[#002B7F] text-white font-bold transition shadow-xs flex items-center gap-1.5"
+                  className="btn-tactile px-4 py-2 rounded-xl bg-[#00204A] hover:bg-[#002B7F] text-white font-bold shadow-xs flex items-center gap-1.5"
                 >
                   <Check className="w-3.5 h-3.5 text-teal-300" />
                   <span>Simpan Pengguna</span>
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+          </AnimatedModalCard>
+        </AnimatedModalBackdrop>
       )}
+      </AnimatePresence>
 
       {/* v3.16.4 Phase 1 (surface 5): Project Access assignment modal.
           v3.17.2 Phase 2: persistence is REAL — webhook `update_user`
           (nested updates.assignedProject, W4 assignment chain server-side).
           Local state only refreshes AFTER the server confirms; on rejection
           the modal stays open with the server's error toast. */}
+      <AnimatePresence>
       {scopingOn && assignmentUser && (
         <ProjectAssignmentModal
+          key={assignmentUser.email}
           user={assignmentUser}
           projects={scopingProjectsList}
           selectedProjects={parseAssignedProjectList(assignmentUser.assignedProject || '')}
@@ -1306,17 +1311,18 @@ export const UserManagementDashboard: React.FC<UserManagementDashboardProps> = (
           onClose={() => setAssignmentUser(null)}
         />
       )}
+      </AnimatePresence>
 
       {/* MODAL: RESET PASSWORD */}
+      <AnimatePresence>
       {resetModalUser && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="um-reset-pwd-title"
+        <AnimatedModalBackdrop
+          key={`um-reset-${resetModalUser.email}`}
+          ariaLabelledBy="um-reset-pwd-title"
           className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
           onClick={e => { if (e.target === e.currentTarget) { setResetModalUser(null); setShowResetPassword(false); } }}
         >
-          <div className="bg-white rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-2xl border border-slate-200 animate-fadeIn">
+          <AnimatedModalCard className="bg-white rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-2xl border border-slate-200">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2 text-[#00204A]">
                 <Key className="w-5 h-5 text-teal-600" />
@@ -1383,15 +1389,16 @@ export const UserManagementDashboard: React.FC<UserManagementDashboardProps> = (
                 type="button"
                 onClick={handleSaveResetPassword}
                 disabled={isSavingPassword || !newPasswordInput}
-                className="px-3.5 py-1.5 rounded-xl bg-[#0F9E8E] hover:bg-[#0C8678] text-white text-xs font-bold transition shadow-xs flex items-center gap-1.5 disabled:opacity-50"
+                className="btn-tactile px-3.5 py-1.5 rounded-xl bg-[#0F9E8E] hover:bg-[#0C8678] text-white text-xs font-bold shadow-xs flex items-center gap-1.5 disabled:opacity-50"
               >
                 <Check className="w-3.5 h-3.5" />
                 <span>{isSavingPassword ? t('umSavingPassword') : t('umUpdatePassword')}</span>
               </button>
             </div>
-          </div>
-        </div>
+          </AnimatedModalCard>
+        </AnimatedModalBackdrop>
       )}
+      </AnimatePresence>
     </div>
   );
 };

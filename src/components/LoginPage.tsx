@@ -14,6 +14,8 @@ import ResetCacheConfirmModal from './ResetCacheConfirmModal';
 // v3.16.0 Phase 2 — ADMIN-only Google Drive connection (optional OAuth layer).
 import { signInWithGooglePopup, getSharedDriveSession, saveSharedDriveSession, clearSharedDriveSession } from '../services/auth';
 import { verifyGoogleEmailIsAdmin } from '../services/webhookReadService';
+import { AnimatePresence } from 'framer-motion';
+import { AnimatedModalBackdrop, AnimatedModalCard } from './MotionPrimitives';
 
 interface LoginPageProps {
   // v3.14.0: param kedua = sesi persisten (token 64-hex + sessionId), opsional.
@@ -449,7 +451,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, webhookUrl
             <button
               type="submit"
               disabled={isLoading}
-              className="w-full bg-gradient-to-r from-[#00204A] via-[#002B7F] to-[#00204A] hover:from-[#002B7F] hover:to-[#0F9E8E] text-white py-2.5 rounded-xl font-bold text-xs tracking-wide transition-all shadow-md shadow-slate-900/10 disabled:opacity-70 flex items-center justify-center gap-2"
+              className="btn-tactile w-full bg-gradient-to-r from-[#00204A] via-[#002B7F] to-[#00204A] hover:from-[#002B7F] hover:to-[#0F9E8E] text-white py-2.5 rounded-xl font-bold text-xs tracking-wide shadow-md shadow-slate-900/10 disabled:opacity-70 flex items-center justify-center gap-2"
             >
               {isLoading ? (
                 <>
@@ -615,14 +617,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, webhookUrl
       </footer>
 
       {/* FULL-SCREEN MUST-CHANGE-PASSWORD MODAL */}
-      {mustChangeOpen && mustChangeProfile && (
-        <div
-          className="fixed inset-0 z-[100] bg-slate-950/95 backdrop-blur-md flex items-center justify-center p-3 sm:p-6"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="must-change-title"
-        >
-          <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border-2 border-amber-400/60 overflow-hidden">
+      <AnimatePresence>
+        {mustChangeOpen && mustChangeProfile && (
+          <AnimatedModalBackdrop
+            key="must-change-password-modal"
+            className="fixed inset-0 z-[100] bg-slate-950/95 backdrop-blur-md flex items-center justify-center p-3 sm:p-6"
+            ariaLabelledBy="must-change-title"
+          >
+            <AnimatedModalCard className="w-full max-w-md bg-white rounded-2xl shadow-2xl border-2 border-amber-400/60 overflow-hidden">
             <div className="p-4 bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 text-white flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-white/20 border border-white/40 flex items-center justify-center flex-shrink-0">
                 <KeyRound className="w-5 h-5" />
@@ -692,7 +694,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, webhookUrl
               <button
                 type="submit"
                 disabled={mustLoading || !mustNewPass || !mustConfirmPass}
-                className="w-full bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:from-amber-600 hover:via-orange-600 hover:to-amber-700 text-white py-2.5 rounded-xl font-bold text-xs tracking-wide transition-all shadow-md shadow-amber-900/20 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                className="btn-tactile w-full bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:from-amber-600 hover:via-orange-600 hover:to-amber-700 text-white py-2.5 rounded-xl font-bold text-xs tracking-wide shadow-md shadow-amber-900/20 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
               >
                 {mustLoading ? (
                   <>
@@ -707,9 +709,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, webhookUrl
                 )}
               </button>
             </form>
-          </div>
-        </div>
-      )}
+            </AnimatedModalCard>
+          </AnimatedModalBackdrop>
+        )}
+      </AnimatePresence>
 
       {/* v3.16.1 P2 — Reset Cache confirmation dialog (whitelist reset:
           transactions & login state survive, only rebuildable caches go). */}

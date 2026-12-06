@@ -202,6 +202,13 @@ import { DeleteConfirmationModal } from './components/DeleteConfirmationModal';
 import { LoginPage } from './components/LoginPage';
 import { ReceiptScannerModal } from './components/ReceiptScannerModal';
 import { ChangePasswordModal } from './components/ChangePasswordModal';
+import { AnimatePresence } from 'framer-motion';
+import {
+  AnimatedModalBackdrop,
+  AnimatedModalCard,
+  StaggerCard,
+  SpringToggleSwitch
+} from './components/MotionPrimitives';
 // v3.14.3 P1-5: PWAInstallButton import removed — PWA install path is dead code.
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { VersionCheckBanner } from './components/VersionCheckBanner';
@@ -3739,7 +3746,7 @@ export default function App() {
                       }
                       setActiveTab('tambah');
                     }}
-                    className="w-full sm:w-auto justify-center px-3.5 py-2 sm:py-1.5 rounded-lg bg-[#0F9E8E] hover:bg-[#0C8678] text-white text-xs font-bold shadow-xs transition flex items-center gap-2"
+                    className="btn-tactile w-full sm:w-auto justify-center px-3.5 py-2 sm:py-1.5 rounded-lg bg-[#0F9E8E] hover:bg-[#0C8678] text-white text-xs font-bold shadow-xs flex items-center gap-2"
                   >
                     <PlusSquare className="w-3.5 h-3.5" />
                     <span>{t.navNewTx}</span>
@@ -3768,11 +3775,12 @@ export default function App() {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {projectBalanceSummaries
                     .filter(p => dashboardProjectFilter === 'ALL' || dashboardProjectFilter === p.code)
-                    .map(p => {
+                    .map((p, pIdx) => {
                       return (
-                        <div
+                        <StaggerCard
                           key={p.code}
-                          className={`bg-white rounded-xl border-2 transition-all shadow-xs hover:shadow-md flex flex-col justify-between overflow-hidden ${
+                          index={pIdx}
+                          className={`bg-white rounded-xl border-2 transition-shadow shadow-xs hover:shadow-md flex flex-col justify-between overflow-hidden ${
                             dashboardProjectFilter === p.code
                               ? 'border-[#0F9E8E] ring-2 ring-[#0F9E8E]/10'
                               : 'border-slate-200 hover:border-slate-300'
@@ -3904,7 +3912,7 @@ export default function App() {
                                 setFormProject(p.code);
                                 setActiveTab('tambah');
                               }}
-                              className="px-3.5 py-1.5 bg-[#0F9E8E] hover:bg-[#0C8678] text-white rounded-lg font-semibold text-xs transition shadow-2xs flex items-center gap-1.5"
+                              className="btn-tactile px-3.5 py-1.5 bg-[#0F9E8E] hover:bg-[#0C8678] text-white rounded-lg font-semibold text-xs shadow-2xs flex items-center gap-1.5"
                             >
                               <PlusSquare className="w-3.5 h-3.5 flex-shrink-0" />
                               <span>{t.actionAddTxForProject}</span>
@@ -3922,7 +3930,7 @@ export default function App() {
                               <ChevronRight className="w-3.5 h-3.5 flex-shrink-0" />
                             </button>
                           </div>
-                        </div>
+                        </StaggerCard>
                       );
                     })}
                 </div>
@@ -3981,9 +3989,10 @@ export default function App() {
 
               {/* 3 Companion KPI Cards */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
-                <div
+                <StaggerCard
+                  index={0}
                   onClick={() => setActiveTab('approval')}
-                  className="bg-white border border-slate-200 p-4 rounded-xl hover:border-slate-300 cursor-pointer transition flex items-center justify-between"
+                  className="bg-white border border-slate-200 p-4 rounded-xl hover:border-slate-300 cursor-pointer transition-colors flex items-center justify-between"
                 >
                   <div>
                     <span className="text-xs font-medium text-slate-500 block">{t.pendingApprovals}</span>
@@ -3995,14 +4004,15 @@ export default function App() {
                   <div className="w-10 h-10 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center flex-shrink-0">
                     <Clock className="w-5 h-5" />
                   </div>
-                </div>
+                </StaggerCard>
 
-                <div
+                <StaggerCard
+                  index={1}
                   onClick={() => {
                     setTxFilter('APPROVED');
                     setActiveTab('transaksi');
                   }}
-                  className="bg-white border border-slate-200 p-4 rounded-xl hover:border-slate-300 cursor-pointer transition flex items-center justify-between"
+                  className="bg-white border border-slate-200 p-4 rounded-xl hover:border-slate-300 cursor-pointer transition-colors flex items-center justify-between"
                 >
                   <div>
                     <span className="text-xs font-medium text-slate-500 block">{t.approvedVouchers}</span>
@@ -4012,14 +4022,15 @@ export default function App() {
                   <div className="w-10 h-10 rounded-lg bg-teal-50 text-[#0F9E8E] flex items-center justify-center flex-shrink-0">
                     <CheckCircle className="w-5 h-5" />
                   </div>
-                </div>
+                </StaggerCard>
 
-                <div
+                <StaggerCard
+                  index={2}
                   onClick={() => {
                     setTxFilter('REJECTED');
                     setActiveTab('transaksi');
                   }}
-                  className="bg-white border border-slate-200 p-4 rounded-xl hover:border-slate-300 cursor-pointer transition flex items-center justify-between"
+                  className="bg-white border border-slate-200 p-4 rounded-xl hover:border-slate-300 cursor-pointer transition-colors flex items-center justify-between"
                 >
                   <div>
                     <span className="text-xs font-medium text-slate-500 block">{t.rejectedRequests}</span>
@@ -4029,7 +4040,7 @@ export default function App() {
                   <div className="w-10 h-10 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center flex-shrink-0">
                     <XCircle className="w-5 h-5" />
                   </div>
-                </div>
+                </StaggerCard>
               </div>
 
               {/* Department Cash on Hand Quick-Access Banner */}
@@ -4654,7 +4665,7 @@ export default function App() {
                   <button
                     type="submit"
                     disabled={isSubmittingForm}
-                    className="w-full bg-[#0F9E8E] hover:bg-[#0C8678] text-white py-3 rounded-xl font-bold text-xs sm:text-sm shadow-md transition disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-2 cursor-pointer"
+                    className="btn-tactile w-full bg-[#0F9E8E] hover:bg-[#0C8678] text-white py-3 rounded-xl font-bold text-xs sm:text-sm shadow-md disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-2 cursor-pointer"
                   >
                     {isSubmittingForm ? (
                       <>
@@ -5206,12 +5217,13 @@ export default function App() {
                   </div>
                 </div>
 
-                {sortedTransactions.map(tx => {
+                {sortedTransactions.map((tx, txIdx) => {
                   const isSelected = selectedTxTableIds.includes(tx.txId);
                   return (
-                    <div
+                    <StaggerCard
                       key={tx.txId}
-                      className={`border p-3.5 rounded-xl shadow-xs space-y-2 transition ${
+                      index={txIdx}
+                      className={`border p-3.5 rounded-xl shadow-xs space-y-2 transition-colors ${
                         isSelected ? 'bg-teal-50/50 border-teal-400' : 'bg-white border-slate-200'
                       }`}
                     >
@@ -5318,7 +5330,7 @@ export default function App() {
                           </button>
                         )}
                       </div>
-                    </div>
+                    </StaggerCard>
                   );
                 })}
               </div>
@@ -5561,7 +5573,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => handleBulkApprove(selectedApprovalIds)}
-                      className="px-3 py-1.5 bg-[#0F9E8E] hover:bg-[#0C8678] text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition"
+                      className="btn-tactile px-3 py-1.5 bg-[#0F9E8E] hover:bg-[#0C8678] text-white rounded-lg text-xs font-bold flex items-center gap-1.5"
                     >
                       <CheckCircle className="w-3.5 h-3.5" />
                       <span>{t.bulkApprove} ({selectedApprovalIds.length})</span>
@@ -5593,14 +5605,15 @@ export default function App() {
                 </div>
               ) : (
                 <div className="space-y-2.5 pb-24 md:pb-0">
-                  {pendingApprovals.map(txItem => {
+                  {pendingApprovals.map((txItem, appIdx) => {
                     const isSelected = selectedApprovalIds.includes(txItem.txId);
                     const hasNota = Boolean(txItem.attachmentUrls || txItem.attachmentIds);
                     const ageDays = getVoucherAgeDays(txItem);
                     return (
-                      <div
+                      <StaggerCard
                         key={txItem.txId}
-                        className={`rounded-xl border p-4 shadow-2xs space-y-3 transition ${
+                        index={appIdx}
+                        className={`rounded-xl border p-4 shadow-2xs space-y-3 transition-colors ${
                           isSelected ? 'bg-teal-50/30 border-teal-400 ring-1 ring-teal-400/40' : 'bg-white border-slate-200'
                         }`}
                       >
@@ -5802,7 +5815,7 @@ export default function App() {
                                 <button
                                   type="button"
                                   onClick={() => handleApprove(txItem.txId)}
-                                  className="w-full sm:w-auto justify-center px-3.5 py-1.5 rounded-lg bg-[#0F9E8E] hover:bg-[#0C8678] text-white text-xs font-bold transition flex items-center gap-1.5 shadow-2xs"
+                                  className="btn-tactile w-full sm:w-auto justify-center px-3.5 py-1.5 rounded-lg bg-[#0F9E8E] hover:bg-[#0C8678] text-white text-xs font-bold flex items-center gap-1.5 shadow-2xs"
                                 >
                                   <CheckCircle className="w-3.5 h-3.5 flex-shrink-0" />
                                   <span>
@@ -5817,7 +5830,7 @@ export default function App() {
                             )}
                           </div>
                         </div>
-                      </div>
+                      </StaggerCard>
                     );
                   })}
                 </div>
@@ -5882,7 +5895,7 @@ export default function App() {
                   <button
                     onClick={handleBulkPrint}
                     disabled={selectedVoucherIds.length === 0}
-                    className="px-3.5 py-2 bg-[#0F9E8E] hover:bg-[#0C8678] disabled:opacity-40 text-white rounded-lg text-xs font-semibold flex items-center gap-2 shadow-xs transition"
+                    className="btn-tactile px-3.5 py-2 bg-[#0F9E8E] hover:bg-[#0C8678] disabled:opacity-40 text-white rounded-lg text-xs font-semibold flex items-center gap-2 shadow-xs"
                   >
                     <Printer className="w-3.5 h-3.5" />
                     <span>{t.printBatchBtn} ({selectedVoucherIds.length})</span>
@@ -6033,12 +6046,13 @@ export default function App() {
                     </div>
                   ) : (
                     <div className="divide-y divide-slate-100">
-                      {printableTxs.map(item => {
+                      {printableTxs.map((item, prtIdx) => {
                         const isChecked = selectedVoucherIds.includes(item.txId);
                         return (
-                          <div
+                          <StaggerCard
                             key={item.txId}
-                            className={`p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition rounded-xl border sm:border-0 ${
+                            index={prtIdx}
+                            className={`p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors rounded-xl border sm:border-0 ${
                               isChecked ? 'bg-teal-50/50 border-teal-300' : 'hover:bg-slate-50 border-slate-200'
                             }`}
                           >
@@ -6095,14 +6109,14 @@ export default function App() {
                                   showToast(`Voucher ${item.voucherNo} dicetak!`, 'ok');
                                   setTransactions(getTransactions());
                                 }}
-                                className="px-3 py-1.5 bg-[#00204A] hover:bg-[#002B7F] text-white text-xs font-bold rounded-lg transition flex items-center gap-1.5 shadow-xs"
+                                className="btn-tactile px-3 py-1.5 bg-[#00204A] hover:bg-[#002B7F] text-white text-xs font-bold rounded-lg flex items-center gap-1.5 shadow-xs"
                                 title={t.printA5}
                               >
                                 <Printer className="w-3.5 h-3.5" />
                                 <span>{t.printA5}</span>
                               </button>
                             </div>
-                          </div>
+                          </StaggerCard>
                         );
                       })}
                     </div>
@@ -6376,16 +6390,19 @@ export default function App() {
           )}
 
           {/* v3.17.2 Phase 2 — create-project modal (flag ON + Super Admin only). */}
-          {projectScopingEnabled && scopingIsSuperAdmin && showCreateProjectModal && (
-            <CreateProjectModal
-              onClose={() => setShowCreateProjectModal(false)}
-              onCreated={project => {
-                setShowCreateProjectModal(false);
-                showToast(`Proyek ${project.code} berhasil dibuat.`, 'ok');
-                refreshScopingProjects();
-              }}
-            />
-          )}
+          <AnimatePresence>
+            {projectScopingEnabled && scopingIsSuperAdmin && showCreateProjectModal && (
+              <CreateProjectModal
+                key="create-project-modal"
+                onClose={() => setShowCreateProjectModal(false)}
+                onCreated={project => {
+                  setShowCreateProjectModal(false);
+                  showToast(`Proyek ${project.code} berhasil dibuat.`, 'ok');
+                  refreshScopingProjects();
+                }}
+              />
+            )}
+          </AnimatePresence>
 
           {/* VIEW: SETUP HEADER & FORMAT KOLOM (KHUSUS SUPER ADMIN) */}
           {activeTab === 'setup_header' && isSuperAdmin && (
@@ -6414,12 +6431,9 @@ export default function App() {
                     {isSuperAdmin && (
                       <div className="flex items-center gap-2">
                         <span className="text-[11px] font-semibold text-slate-600">QR Voucher:</span>
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={showQrOnVoucher}
-                          onClick={() => {
-                            const next = !showQrOnVoucher;
+                        <SpringToggleSwitch
+                          checked={showQrOnVoucher}
+                          onChange={next => {
                             setShowQrOnVoucher(next);
                             const current = getSettings();
                             saveSettings({ ...current, SHOW_QR_ON_VOUCHER: next ? 'TRUE' : 'FALSE' });
@@ -6428,12 +6442,10 @@ export default function App() {
                               'ok'
                             );
                           }}
-                          className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${showQrOnVoucher ? 'bg-emerald-500' : 'bg-slate-300'}`}
-                        >
-                          <span
-                            className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${showQrOnVoucher ? 'translate-x-4.5' : 'translate-x-1'}`}
-                          />
-                        </button>
+                          ariaLabel="QR Voucher"
+                          onColorClass="bg-emerald-500"
+                          size="sm"
+                        />
                       </div>
                     )}
                   </div>
@@ -6717,8 +6729,8 @@ export default function App() {
 
                 {/* Active Projects List */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-slate-100">
-                  {syncedProjects.map(p => (
-                    <div key={p.code} className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 flex items-center justify-between">
+                  {syncedProjects.map((p, projIdx) => (
+                    <StaggerCard key={p.code} index={projIdx} className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 flex items-center justify-between">
                       <div>
                         <div className="flex items-center gap-1.5">
                           <span className="font-mono font-bold text-xs text-[#00204A]">{p.code}</span>
@@ -6729,7 +6741,7 @@ export default function App() {
                       <span className="px-2 py-0.5 rounded text-[10px] font-bold font-mono bg-emerald-50 text-emerald-700 border border-emerald-200">
                         {p.status || 'ACTIVE'}
                       </span>
-                    </div>
+                    </StaggerCard>
                   ))}
                 </div>
               </div>
@@ -7149,9 +7161,13 @@ export default function App() {
       </div>
 
       {/* DETAIL MODAL & 2-IN-1 DUAL PREVIEW */}
-      {selectedTx && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-6xl w-full max-h-[95vh] sm:max-h-[94vh] overflow-y-auto overflow-x-hidden p-3.5 sm:p-6 space-y-4 shadow-2xl border border-slate-200 my-auto">
+      <AnimatePresence>
+        {selectedTx && (
+          <AnimatedModalBackdrop
+            key={selectedTx.txId}
+            className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto"
+          >
+            <AnimatedModalCard className="bg-white rounded-2xl max-w-6xl w-full max-h-[95vh] sm:max-h-[94vh] overflow-y-auto overflow-x-hidden p-3.5 sm:p-6 space-y-4 shadow-2xl border border-slate-200 my-auto">
             {/* Modal Header */}
             <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
               <div className="flex items-start sm:items-center gap-3 min-w-0">
@@ -7373,7 +7389,7 @@ export default function App() {
                         handleApprove(selectedTx.txId);
                         setSelectedTx(null);
                       }}
-                      className="w-full sm:w-auto px-4 py-2 rounded-xl bg-[#0F9E8E] hover:bg-[#0C8678] text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition"
+                      className="btn-tactile w-full sm:w-auto px-4 py-2 rounded-xl bg-[#0F9E8E] hover:bg-[#0C8678] text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs"
                     >
                       <CheckCircle className="w-3.5 h-3.5" />
                       <span>
@@ -7394,21 +7410,26 @@ export default function App() {
                     showToast(`Voucher ${selectedTx.voucherNo} dicetak (PDF A5)!`, 'ok');
                     setTransactions(getTransactions());
                   }}
-                  className="w-full sm:w-auto px-4 py-2 rounded-xl bg-[#00204A] hover:bg-[#002B7F] text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition"
+                  className="btn-tactile w-full sm:w-auto px-4 py-2 rounded-xl bg-[#00204A] hover:bg-[#002B7F] text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   <span>{t.printPdfA5}</span>
                 </button>
               </div>
             </div>
-          </div>
-        </div>
-      )}
+            </AnimatedModalCard>
+          </AnimatedModalBackdrop>
+        )}
+      </AnimatePresence>
 
       {/* VOUCHER A5 MODAL PREVIEW (Form No. FI-FIN-0213-04-RO) */}
-      {voucherPreviewTx && (
-        <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-4xl w-full shadow-2xl border border-slate-200 p-3.5 sm:p-6 space-y-4 my-auto overflow-hidden">
+      <AnimatePresence>
+        {voucherPreviewTx && (
+          <AnimatedModalBackdrop
+            key={voucherPreviewTx.txId}
+            className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto"
+          >
+            <AnimatedModalCard className="bg-white rounded-2xl max-w-4xl w-full shadow-2xl border border-slate-200 p-3.5 sm:p-6 space-y-4 my-auto overflow-hidden">
             {/* Modal Header */}
             <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2.5">
@@ -7464,21 +7485,26 @@ export default function App() {
                     showToast(`Voucher ${voucherPreviewTx.voucherNo} diunduh (PDF A5)!`, 'ok');
                     setTransactions(getTransactions());
                   }}
-                  className="w-full sm:w-auto px-4 py-2 rounded-xl bg-[#0F9E8E] hover:bg-[#0C8678] text-white text-xs font-semibold flex items-center justify-center gap-2 shadow-xs transition"
+                  className="btn-tactile w-full sm:w-auto px-4 py-2 rounded-xl bg-[#0F9E8E] hover:bg-[#0C8678] text-white text-xs font-semibold flex items-center justify-center gap-2 shadow-xs"
                 >
                   <Printer className="w-4 h-4" />
                   <span>{t.printPdfA5}</span>
                 </button>
               </div>
             </div>
-          </div>
-        </div>
-      )}
+            </AnimatedModalCard>
+          </AnimatedModalBackdrop>
+        )}
+      </AnimatePresence>
 
       {/* WARNING KONFIRMASI SUBMIT EXPENSE MODAL */}
-      {showSubmitWarningModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto animate-fadeIn">
-          <div className="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 p-5 sm:p-6 space-y-4 my-auto">
+      <AnimatePresence>
+        {showSubmitWarningModal && (
+          <AnimatedModalBackdrop
+            key="submit-warning-modal"
+            className="fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+          >
+            <AnimatedModalCard className="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 p-5 sm:p-6 space-y-4 my-auto">
             {/* Header Warning */}
             <div className="flex items-start gap-3.5">
               <div className="w-12 h-12 rounded-xl bg-amber-500/15 border border-amber-300 text-amber-600 flex items-center justify-center flex-shrink-0 shadow-xs">
@@ -7606,7 +7632,7 @@ export default function App() {
                 type="button"
                 onClick={executeFormSubmit}
                 disabled={isSubmittingForm}
-                className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-[#0F9E8E] hover:bg-[#0C8678] text-white text-xs font-bold transition flex items-center justify-center gap-2 shadow-md disabled:opacity-60"
+                className="btn-tactile w-full sm:w-auto px-5 py-2.5 rounded-xl bg-[#0F9E8E] hover:bg-[#0C8678] text-white text-xs font-bold flex items-center justify-center gap-2 shadow-md disabled:opacity-60"
               >
                 {isSubmittingForm ? (
                   <>
@@ -7621,9 +7647,10 @@ export default function App() {
                 )}
               </button>
             </div>
-          </div>
-        </div>
-      )}
+            </AnimatedModalCard>
+          </AnimatedModalBackdrop>
+        )}
+      </AnimatePresence>
 
       {/* RECEIPT SCANNER & AUTO PDF STUDIO MODAL */}
       <ReceiptScannerModal
@@ -7705,9 +7732,13 @@ export default function App() {
       />
 
       {/* PDF PREVIEW MODAL (Chrome-Safe) */}
-      {previewPdfModalUrl && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 p-4 sm:p-5 space-y-4">
+      <AnimatePresence>
+        {previewPdfModalUrl && (
+          <AnimatedModalBackdrop
+            key="preview-pdf-modal"
+            className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+          >
+            <AnimatedModalCard className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 p-4 sm:p-5 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2 text-[#00204A]">
                 <div className="w-8 h-8 rounded-lg bg-teal-50 text-[#0F9E8E] flex items-center justify-center flex-shrink-0">
@@ -7738,7 +7769,7 @@ export default function App() {
                 <a
                   href={previewPdfModalUrl}
                   download="Lampiran_Nota_PettyCash.pdf"
-                  className="w-full sm:w-auto px-4 py-2 bg-[#0F9E8E] hover:bg-[#0C8678] text-white font-semibold text-xs rounded-xl transition flex items-center justify-center gap-1.5 shadow-xs"
+                  className="btn-tactile w-full sm:w-auto px-4 py-2 bg-[#0F9E8E] hover:bg-[#0C8678] text-white font-semibold text-xs rounded-xl flex items-center justify-center gap-1.5 shadow-xs"
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span>{t.pdfModalDownloadBtn}</span>
@@ -7764,14 +7795,19 @@ export default function App() {
                 {t.closeBtn}
               </button>
             </div>
-          </div>
-        </div>
-      )}
+            </AnimatedModalCard>
+          </AnimatedModalBackdrop>
+        )}
+      </AnimatePresence>
 
       {/* BULK REJECT CONFIRMATION MODAL */}
-      {showBulkRejectModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-white rounded-xl max-w-md w-full shadow-2xl border border-slate-200 p-5 space-y-4">
+      <AnimatePresence>
+        {showBulkRejectModal && (
+          <AnimatedModalBackdrop
+            key="bulk-reject-modal"
+            className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+          >
+            <AnimatedModalCard className="bg-white rounded-xl max-w-md w-full shadow-2xl border border-slate-200 p-5 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2 text-rose-700">
                 <div className="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center">
@@ -7816,7 +7852,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleBulkRejectConfirm}
-                className="w-full sm:w-auto px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold text-xs flex items-center justify-center gap-1.5 shadow-xs text-center"
+                className="btn-tactile w-full sm:w-auto px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold text-xs flex items-center justify-center gap-1.5 shadow-xs text-center"
               >
                 <XCircle className="w-3.5 h-3.5" />
                 <span>
@@ -7824,14 +7860,19 @@ export default function App() {
                 </span>
               </button>
             </div>
-          </div>
-        </div>
-      )}
+            </AnimatedModalCard>
+          </AnimatedModalBackdrop>
+        )}
+      </AnimatePresence>
 
       {/* TOP-UP / CASH DROPPING MODAL (PENGISIAN KAS KECIL PROYEK) */}
-      {showTopUpModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-white rounded-xl max-w-md w-full shadow-2xl border border-slate-200 p-5 space-y-4 animate-fadeIn">
+      <AnimatePresence>
+        {showTopUpModal && (
+          <AnimatedModalBackdrop
+            key="top-up-modal"
+            className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+          >
+            <AnimatedModalCard className="bg-white rounded-xl max-w-md w-full shadow-2xl border border-slate-200 p-5 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-lg bg-teal-50 text-[#0F9E8E] flex items-center justify-center">
@@ -7936,16 +7977,17 @@ export default function App() {
                 </button>
                 <button
                   type="submit"
-                  className="w-full sm:w-auto px-4 py-2 rounded-xl bg-[#0F9E8E] hover:bg-[#0C8678] text-white font-semibold text-xs flex items-center justify-center gap-1.5 shadow-xs text-center"
+                  className="btn-tactile w-full sm:w-auto px-4 py-2 rounded-xl bg-[#0F9E8E] hover:bg-[#0C8678] text-white font-semibold text-xs flex items-center justify-center gap-1.5 shadow-xs text-center"
                 >
                   <Coins className="w-3.5 h-3.5" />
                   <span>{t.topUpSubmitBtn}</span>
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+            </AnimatedModalCard>
+          </AnimatedModalBackdrop>
+        )}
+      </AnimatePresence>
 
       {/* Change Password Modal */}
       <ChangePasswordModal
@@ -7972,29 +8014,39 @@ export default function App() {
       />
 
       {/* DIGITAL APPROVAL LOG METADATA MODAL */}
-      {activeApprovalLogTx && (
-        <ApprovalLogModal
-          transaction={activeApprovalLogTx}
-          onClose={() => setActiveApprovalLogTx(null)}
-        />
-      )}
+      <AnimatePresence>
+        {activeApprovalLogTx && (
+          <ApprovalLogModal
+            key={`approval-log-${activeApprovalLogTx.txId}`}
+            transaction={activeApprovalLogTx}
+            onClose={() => setActiveApprovalLogTx(null)}
+          />
+        )}
+      </AnimatePresence>
 
       {/* STANDALONE SCAN VERIFICATION VIEW (When scanned via smartphone camera) */}
-      {scannedApprovalLog && (
-        <ApprovalLogModal
-          transaction={scannedApprovalLog}
-          isStandalonePage={true}
-          onClose={() => {
-            setScannedApprovalLog(null);
-            window.history.replaceState({}, '', window.location.pathname);
-          }}
-        />
-      )}
+      <AnimatePresence>
+        {scannedApprovalLog && (
+          <ApprovalLogModal
+            key={`scanned-log-${scannedApprovalLog.txId}`}
+            transaction={scannedApprovalLog}
+            isStandalonePage={true}
+            onClose={() => {
+              setScannedApprovalLog(null);
+              window.history.replaceState({}, '', window.location.pathname);
+            }}
+          />
+        )}
+      </AnimatePresence>
 
       {/* GOOGLE WORKSPACE CONNECTION MODAL (Super Admin) */}
-      {showGoogleConnectModal && isSuperAdmin && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs animate-fadeIn">
-          <div className="relative w-full max-w-lg bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
+      <AnimatePresence>
+        {showGoogleConnectModal && isSuperAdmin && (
+          <AnimatedModalBackdrop
+            key="google-connect-modal"
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs"
+          >
+            <AnimatedModalCard className="relative w-full max-w-lg bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
             {/* Header */}
             <div className="bg-[#00204A] p-4 text-white flex items-center justify-between">
               <div className="flex items-center gap-2.5">
@@ -8184,7 +8236,7 @@ export default function App() {
                         type="button"
                         onClick={handleSaveWebhook}
                         disabled={isTestingWebhook || !webhookInput.trim()}
-                        className="flex-1 py-1.5 px-3 bg-[#0F9E8E] hover:bg-[#0C8678] text-white text-xs font-bold rounded-lg flex items-center justify-center gap-1.5 transition shadow-xs disabled:opacity-50 min-w-[160px]"
+                        className="btn-tactile flex-1 py-1.5 px-3 bg-[#0F9E8E] hover:bg-[#0C8678] text-white text-xs font-bold rounded-lg flex items-center justify-center gap-1.5 shadow-xs disabled:opacity-50 min-w-[160px]"
                       >
                         <Save className="w-3.5 h-3.5" />
                         <span>
@@ -8221,32 +8273,43 @@ export default function App() {
                 {t.closeBtn}
               </button>
             </div>
-          </div>
-        </div>
-      )}
+            </AnimatedModalCard>
+          </AnimatedModalBackdrop>
+        )}
+      </AnimatePresence>
 
       {/* EDIT TRANSACTION MODAL */}
-      {editingTx && (
-        <EditTransactionModal
-          tx={editingTx}
-          onClose={() => setEditingTx(null)}
-          onSave={handleSaveEditTransaction}
-        />
-      )}
+      <AnimatePresence>
+        {editingTx && (
+          <EditTransactionModal
+            key={`edit-tx-${editingTx.txId}`}
+            tx={editingTx}
+            onClose={() => setEditingTx(null)}
+            onSave={handleSaveEditTransaction}
+          />
+        )}
+      </AnimatePresence>
 
       {/* DELETE TRANSACTION CONFIRMATION MODAL */}
-      {deletingTx && (
-        <DeleteConfirmationModal
-          tx={deletingTx}
-          onClose={() => setDeletingTx(null)}
-          onConfirm={handleConfirmDeleteTransaction}
-        />
-      )}
+      <AnimatePresence>
+        {deletingTx && (
+          <DeleteConfirmationModal
+            key={`delete-tx-${deletingTx.txId}`}
+            tx={deletingTx}
+            onClose={() => setDeletingTx(null)}
+            onConfirm={handleConfirmDeleteTransaction}
+          />
+        )}
+      </AnimatePresence>
 
       {/* FEISHU / INTERNAL EMAIL QUICK ACTION DEEP-LINK MODAL */}
-      {feishuQuickAction && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden">
+      <AnimatePresence>
+        {feishuQuickAction && (
+          <AnimatedModalBackdrop
+            key="feishu-quick-action-modal"
+            className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+          >
+            <AnimatedModalCard className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden">
             <div className="bg-[#00204A] text-white px-5 py-4 flex items-center justify-between">
               <div>
                 <span className="text-[10px] font-mono uppercase tracking-wider text-teal-300 block">
@@ -8374,7 +8437,7 @@ export default function App() {
                               handleReject(feishuQuickTargetTx.txId, feishuQuickRejectReason.trim());
                               clearFeishuQuickActionFromUrl();
                             }}
-                            className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-1.5"
+                            className="btn-tactile px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-1.5"
                           >
                             <XCircle className="w-4 h-4" />
                             <span>{t.feishuQuickConfirmRejectBtn}</span>
@@ -8387,7 +8450,7 @@ export default function App() {
                               clearFeishuQuickActionFromUrl();
                               await handleApprove(id);
                             }}
-                            className="px-4 py-2 rounded-lg bg-[#00A859] hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5"
+                            className="btn-tactile px-4 py-2 rounded-lg bg-[#00A859] hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5"
                           >
                             <CheckCircle className="w-4 h-4" />
                             <span>{t.feishuQuickApproveNowBtn}</span>
@@ -8403,9 +8466,10 @@ export default function App() {
                 </>
               )}
             </div>
-          </div>
-        </div>
-      )}
+            </AnimatedModalCard>
+          </AnimatedModalBackdrop>
+        )}
+      </AnimatePresence>
 
       {/* PWA Offline Connectivity & Sync Queue Indicator */}
       <OfflineIndicator pendingCount={pendingSyncCount} />

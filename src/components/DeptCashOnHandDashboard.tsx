@@ -56,6 +56,8 @@ import { APPS_SCRIPT_WEBHOOK_CODE } from '../services/autoSyncService';
 // numbers obey the same equal-content / stale-late rules as App.tsx.
 import { reconcile, stableContentHash, ReconcileSource } from '../services/dataReconciler';
 import { useLanguage } from '../utils/i18n';
+import { AnimatePresence } from 'framer-motion';
+import { AnimatedModalBackdrop, AnimatedModalCard, StaggerCard } from './MotionPrimitives';
 
 interface DeptCashOnHandDashboardProps {
   transactions: Transaction[];
@@ -492,7 +494,7 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
           <button
             type="button"
             onClick={() => handleOpenAddModal()}
-            className="h-8.5 px-3.5 rounded-xl bg-[#0F9E8E] hover:bg-[#0C8678] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs transition"
+            className="btn-tactile h-8.5 px-3.5 rounded-xl bg-[#0F9E8E] hover:bg-[#0C8678] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs"
           >
             <PlusCircle className="w-4 h-4" />
             <span>{t.deptCashAddBtn}</span>
@@ -761,15 +763,16 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {filteredDeptSummaries.map(dept => {
+              {filteredDeptSummaries.map((dept, deptIdx) => {
               const IconComponent = DEPT_ICONS[dept.department] || Building2;
               const isDeficit = dept.cashOnHand < 0;
               const isLow = dept.status === 'LOW';
 
               return (
-                <div
+                <StaggerCard
                   key={dept.department}
-                  className={`bg-white rounded-2xl border p-4.5 shadow-2xs space-y-3.5 transition hover:shadow-md ${
+                  index={deptIdx}
+                  className={`bg-white rounded-2xl border p-4.5 shadow-2xs space-y-3.5 transition-shadow hover:shadow-md ${
                     dept.isSafetyNetFromDb
                       ? 'border-amber-300 bg-amber-50/15 ring-1 ring-amber-200/50'
                       : isDeficit
@@ -893,7 +896,7 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
                       </button>
                     )}
                   </div>
-                </div>
+                </StaggerCard>
               );
             })}
           </div>
@@ -993,8 +996,8 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
       {/* VIEW C: SUMBER DOMPET PROYEK */}
       {activeTab === 'sources' && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {overview.sourceSummaries.map(s => (
-            <div key={s.source} className="bg-white rounded-2xl border border-slate-200 p-4.5 shadow-2xs space-y-2.5">
+          {overview.sourceSummaries.map((s, sIdx) => (
+            <StaggerCard key={s.source} index={sIdx} className="bg-white rounded-2xl border border-slate-200 p-4.5 shadow-2xs space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="font-bold text-sm text-[#00204A]">{s.source}</span>
                 <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-teal-50 text-teal-800 border border-teal-200">
@@ -1012,15 +1015,20 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
               <p className="text-[11px] text-slate-500">
                 {t.deptCashSourceDescPre}{s.source}{t.deptCashSourceDescPost}
               </p>
-            </div>
+            </StaggerCard>
           ))}
         </div>
       )}
 
       {/* MODAL INPUT DISTRIBUSI DANA BARU */}
+      <AnimatePresence>
       {showAddModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-5 space-y-4 shadow-2xl border border-slate-200 my-auto">
+        <AnimatedModalBackdrop
+          key="dept-coh-add-modal"
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 overflow-y-auto"
+          onClick={e => { if (e.target === e.currentTarget && !isSubmitting) setShowAddModal(false); }}
+        >
+          <AnimatedModalCard className="bg-white rounded-2xl max-w-lg w-full p-5 space-y-4 shadow-2xl border border-slate-200 my-auto">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-lg bg-teal-50 text-teal-700 flex items-center justify-center">
@@ -1183,7 +1191,7 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="px-4 py-2 rounded-xl bg-[#0F9E8E] hover:bg-[#0C8678] text-white font-bold inline-flex items-center gap-1.5 transition disabled:opacity-50"
+                  className="btn-tactile px-4 py-2 rounded-xl bg-[#0F9E8E] hover:bg-[#0C8678] text-white font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
                 >
                   {isSubmitting ? (
                     <>
@@ -1199,14 +1207,20 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+          </AnimatedModalCard>
+        </AnimatedModalBackdrop>
       )}
+      </AnimatePresence>
 
       {/* MODAL SETUP TAB CASHONHAND SPREADSHEET */}
+      <AnimatePresence>
       {showSetupModal && isSuperAdmin && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto animate-fadeIn">
-          <div className="bg-white rounded-2xl max-w-xl w-full p-5 sm:p-6 space-y-4 shadow-2xl border border-slate-200 my-auto">
+        <AnimatedModalBackdrop
+          key="dept-coh-setup-modal"
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+          onClick={e => { if (e.target === e.currentTarget) setShowSetupModal(false); }}
+        >
+          <AnimatedModalCard className="bg-white rounded-2xl max-w-xl w-full p-5 sm:p-6 space-y-4 shadow-2xl border border-slate-200 my-auto">
             {/* Header */}
             <div className="flex items-start justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2.5">
@@ -1270,7 +1284,7 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
                   type="button"
                   onClick={handleInitSheet}
                   disabled={isInitializingSheet}
-                  className="w-full py-2.5 px-4 rounded-xl bg-[#0F9E8E] hover:bg-[#0C8678] text-white text-xs font-bold flex items-center justify-center gap-2 transition shadow-xs disabled:opacity-50"
+                  className="btn-tactile w-full py-2.5 px-4 rounded-xl bg-[#0F9E8E] hover:bg-[#0C8678] text-white text-xs font-bold flex items-center justify-center gap-2 shadow-xs disabled:opacity-50"
                 >
                   {isInitializingSheet ? (
                     <>
@@ -1399,9 +1413,10 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
                 {t.deptCashCloseBtn}
               </button>
             </div>
-          </div>
-        </div>
+          </AnimatedModalCard>
+        </AnimatedModalBackdrop>
       )}
+      </AnimatePresence>
     </div>
   );
 };

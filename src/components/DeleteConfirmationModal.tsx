@@ -3,6 +3,7 @@ import { Trash2, AlertTriangle, X } from 'lucide-react';
 import { Transaction } from '../types';
 import { formatRupiah } from '../utils/formatters';
 import { useLanguage } from '../utils/i18n';
+import { AnimatedModalBackdrop, AnimatedModalCard } from './MotionPrimitives';
 
 interface DeleteConfirmationModalProps {
   tx: Transaction;
@@ -19,8 +20,11 @@ export const DeleteConfirmationModal: React.FC<DeleteConfirmationModalProps> = (
   const amount = tx.paidIdr > 0 ? tx.paidIdr : tx.receivedIdr;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs animate-fadeIn">
-      <div className="relative w-full max-w-md bg-white rounded-2xl shadow-2xl border border-rose-200 overflow-hidden">
+    <AnimatedModalBackdrop
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs"
+      onClick={e => { if (e.target === e.currentTarget) onClose(); }}
+    >
+      <AnimatedModalCard className="relative w-full max-w-md bg-white rounded-2xl shadow-2xl border border-rose-200 overflow-hidden">
         {/* Header */}
         <div className="bg-rose-700 p-4 text-white flex items-center justify-between">
           <div className="flex items-center gap-2.5">
@@ -89,14 +93,14 @@ export const DeleteConfirmationModal: React.FC<DeleteConfirmationModalProps> = (
             <button
               type="button"
               onClick={onConfirm}
-              className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl flex items-center gap-1.5 shadow-xs transition"
+              className="btn-tactile px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl flex items-center gap-1.5 shadow-xs"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>{t.delConfirmBtn}</span>
             </button>
           </div>
         </div>
-      </div>
-    </div>
+      </AnimatedModalCard>
+    </AnimatedModalBackdrop>
   );
 };

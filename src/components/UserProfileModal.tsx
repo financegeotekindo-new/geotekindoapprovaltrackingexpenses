@@ -30,6 +30,7 @@ import {
 } from '../services/passwordService';
 import { compressAvatarImage } from '../utils/imageCompressor';
 import { useTranslation } from '../utils/i18n';
+import { AnimatedModalShell } from './MotionPrimitives';
 
 interface UserProfileModalProps {
   isOpen: boolean;
@@ -60,8 +61,6 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
   const [isUploading, setIsUploading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
-
-  if (!isOpen) return null;
 
   const currentSavedPassword = getUserPassword(currentUser.email);
 
@@ -204,8 +203,13 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
   }, [isOpen, onClose]);
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-fadeIn" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col">
+    <AnimatedModalShell
+      isOpen={isOpen}
+      modalKey="user-profile-modal"
+      backdropClassName="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+      cardClassName="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col"
+      onBackdropClick={e => { if (e.target === e.currentTarget) onClose(); }}
+    >
         {/* Header */}
         <div className="p-4 sm:p-5 bg-gradient-to-r from-[#00204A] via-[#002B7F] to-[#00204A] text-white flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -458,7 +462,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
             <button
               type="submit"
               disabled={isSaving}
-              className="w-full sm:w-auto px-4 py-2 rounded-xl bg-[#00204A] hover:bg-[#002B7F] text-white font-bold transition flex items-center justify-center gap-1.5 shadow-xs disabled:opacity-50 text-center"
+              className="btn-tactile w-full sm:w-auto px-4 py-2 rounded-xl bg-[#00204A] hover:bg-[#002B7F] text-white font-bold flex items-center justify-center gap-1.5 shadow-xs disabled:opacity-50 text-center"
             >
               {isSaving ? (
                 <>
@@ -474,7 +478,6 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </AnimatedModalShell>
   );
 };

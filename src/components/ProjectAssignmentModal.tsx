@@ -21,6 +21,7 @@ import { Shield, Search, Check, X } from 'lucide-react';
 import { useLanguage } from '../utils/i18n';
 import { UserProfile } from '../types';
 import { ScopingProject } from '../services/projectScopingService';
+import { AnimatedModalBackdrop, AnimatedModalCard } from './MotionPrimitives';
 
 interface ProjectAssignmentModalProps {
   user: UserProfile;
@@ -80,14 +81,12 @@ export const ProjectAssignmentModal: React.FC<ProjectAssignmentModalProps> = ({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="um-project-access-title"
+    <AnimatedModalBackdrop
+      ariaLabelledBy="um-project-access-title"
       className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
       onClick={e => { if (e.target === e.currentTarget) onClose(); }}
     >
-      <div className="bg-white rounded-2xl max-w-lg w-full p-5 sm:p-6 space-y-4 shadow-2xl border border-slate-200 animate-fadeIn">
+      <AnimatedModalCard className="bg-white rounded-2xl max-w-lg w-full p-5 sm:p-6 space-y-4 shadow-2xl border border-slate-200">
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <div className="flex items-center gap-2 text-[#00204A]">
             <Shield className="w-5 h-5 text-teal-600" />
@@ -175,7 +174,7 @@ export const ProjectAssignmentModal: React.FC<ProjectAssignmentModalProps> = ({
               type="button"
               onClick={handleSave}
               disabled={!dirty}
-              className={`px-4 py-2 rounded-xl font-bold text-xs transition shadow-xs flex items-center gap-1.5 ${
+              className={`btn-tactile px-4 py-2 rounded-xl font-bold text-xs shadow-xs flex items-center gap-1.5 ${
                 dirty
                   ? 'bg-[#00204A] hover:bg-[#002B7F] text-white'
                   : 'bg-slate-200 text-slate-400 cursor-not-allowed'
@@ -186,8 +185,8 @@ export const ProjectAssignmentModal: React.FC<ProjectAssignmentModalProps> = ({
             </button>
           </div>
         </div>
-      </div>
-    </div>
+      </AnimatedModalCard>
+    </AnimatedModalBackdrop>
   );
 };
 
