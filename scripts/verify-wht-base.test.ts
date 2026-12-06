@@ -257,7 +257,8 @@ describe('S9 编辑/回填链路：sheet 列 WHT_BASE 读写', () => {
   });
   it('编辑弹窗预填 + updates 提交（静态断言真实源码）', () => {
     const modal = readFileSync('./src/components/EditTransactionModal.tsx', 'utf8');
-    expect(modal).toContain('tx.whtBase && tx.whtBase > 0 ? String(tx.whtBase)');
+    expect(modal).toContain('(tx.whtBase && tx.whtBase > 0)');
+    expect(modal).toContain('? String(tx.whtBase)');
     expect(modal).toContain('updates.whtBase = hasWhtFlag && whtBaseVal > 0 ? whtBaseVal : 0');
     const svc = readFileSync('./src/services/autoSyncService.ts', 'utf8');
     expect(svc).toContain('normalizedUpdates.WHT_BASE');
