@@ -3,14 +3,19 @@ import { initializeApp, getApps, getApp } from 'firebase/app';
 // Firebase Auth has been dead code since v3.14.2 — the Webhook is the only Google Workspace
 // connection path, so no Firebase user exists. Session state lives in localStorage plus the
 // Firestore shared_workspace document (see firestoreService).
-import firebaseConfig from '../../firebase-applet-config.json';
+// v3.18.0 P1: Firebase is optional per-site config — this module no longer
+// imports the hard-coded Geotekindo firebase-applet-config.json.
+import { getFirebaseConfig } from '../config/siteConfig';
 import { saveSharedWorkspaceToCloud, clearSharedWorkspaceFromCloud, fetchSharedWorkspaceFromCloud } from './firestoreService';
 
 // The Firebase app must stay initialized because Firestore (firestoreService) depends on it.
 // v3.14.3 P1-5: getAuth(app) creation and the `auth` export were removed with Firebase Auth.
 let app: any = null;
 try {
-  app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
+  const firebaseConfig = getFirebaseConfig();
+  if (firebaseConfig) {
+    app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
+  }
 } catch (e) {
   console.warn('Firebase app initialization notice:', e);
 }
@@ -178,7 +183,7 @@ export const signInWithGooglePopup = async (): Promise<{
     throw new GoogleAuthError('GIS_UNAVAILABLE', 'Google Identity Services is not available in this browser.');
   }
   const client = googleAccounts.initTokenClient({
-    client_id: firebaseConfig.oAuthClientId,
+    client_id: getFirebaseConfig()?.oAuthClientId || '',
     scope: [
       'https://www.googleapis.com/auth/spreadsheets',
       'https://www.googleapis.com/auth/drive',

@@ -31,7 +31,10 @@ import {
   getDocs,
   Firestore
 } from 'firebase/firestore';
-import firebaseConfig from '../../firebase-applet-config.json';
+// v3.18.0 P1: Firebase is an optional per-site add-on (gate.config.json via
+// src/config/siteConfig.ts) — replaces the hard-coded
+// firebase-applet-config.json import.
+import { getFirebaseConfig } from '../config/siteConfig';
 import { getWebhookUrl, getWebhookAuthKey, getActorEmail } from './autoSyncService';
 import { isFirestoreQuotaExhausted } from './firestoreService';
 import { UserProfile } from '../types';
@@ -178,6 +181,8 @@ export async function validateSessionViaWebhook(
 
 function getSessionDb(): Firestore | null {
   try {
+    const firebaseConfig = getFirebaseConfig();
+    if (!firebaseConfig) return null; // v3.18.0: site tanpa Firebase → null (graceful)
     const app: FirebaseApp = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
     return firebaseConfig.firestoreDatabaseId
       ? getFirestore(app, firebaseConfig.firestoreDatabaseId)

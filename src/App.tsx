@@ -212,6 +212,8 @@ import {
 // v3.14.3 P1-5: PWAInstallButton import removed — PWA install path is dead code.
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { VersionCheckBanner } from './components/VersionCheckBanner';
+// v3.18.0 P2 — installable PWA hint (Android install banner / iOS Add-to-Home-Screen guidance).
+import { PwaInstallHint } from './components/PwaInstallHint';
 import { getSavedCashOnHandEntries, CashOnHandEntry, collectOwnedDepartments, normalizeDepartmentName } from './services/cashOnHandService';
 // v3.15.7 FIX-1: single-source-of-truth arbitration for transactions & CoH state.
 import { reconcile, stableContentHash, ReconcileSource } from './services/dataReconciler';
@@ -3248,6 +3250,9 @@ export default function App() {
             never double-mounted. Reuses the existing component, its i18n keys and
             auto-reload logic: zero new logic, zero new i18n keys, zero deps. */}
         <VersionCheckBanner />
+        {/* v3.18.0 P2 — PWA install hint, login branch (dismissible; hidden
+            when already running standalone). */}
+        <PwaInstallHint />
       </>
     );
   }
@@ -8477,6 +8482,8 @@ export default function App() {
       {/* v3.14.3 P1-4: Data Freshness Indicator — notifies users when a newer
           build is deployed while their tab is still on an old bundle */}
       <VersionCheckBanner />
+        {/* v3.18.0 P2 — PWA install hint, authenticated view (same dismissible hint). */}
+        <PwaInstallHint />
     </div>
   );
 }

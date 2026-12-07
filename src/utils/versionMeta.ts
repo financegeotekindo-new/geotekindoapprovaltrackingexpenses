@@ -35,7 +35,10 @@ export function parseVersionMeta(raw: unknown): VersionMeta | null {
 /** Fetch /version.json (no-store) and validate it; null on any failure. */
 export async function fetchVersionMeta(): Promise<VersionMeta | null> {
   try {
-    const res = await fetch('/version.json', { cache: 'no-store' });
+    // v3.18.0 P3: base-aware — works at root AND under a '/repo/' sub-path
+    // (import.meta.env.BASE_URL is set from gate.config.json deployBase).
+    const base = (import.meta.env.BASE_URL || './').replace(/\/$/, '');
+    const res = await fetch(`${base}/version.json`, { cache: 'no-store' });
     if (!res.ok) return null;
     return parseVersionMeta(await res.json());
   } catch {

@@ -10,7 +10,12 @@ import {
   Unsubscribe,
   setLogLevel
 } from 'firebase/firestore';
-import firebaseConfig from '../../firebase-applet-config.json';
+// v3.18.0 P1: Firebase is now an OPTIONAL per-site add-on (gate.config.json
+// → src/config/siteConfig.ts). A site can run without it: db stays null and
+// every entry point below already guards `if (!db …)` — session state then
+// lives in localStorage + the webhook's server-side session, which is the
+// documented graceful degradation.
+import { getFirebaseConfig } from '../config/siteConfig';
 import { Transaction } from '../types';
 
 // Silence verbose internal Firestore backoff logging to prevent console noise
@@ -69,8 +74,13 @@ export async function handleFirestoreQuotaExceeded(minutes = 60): Promise<void> 
   }
 }
 
-// Initialize Firestore only if not on quota cooldown
-if (!isFirestoreQuotaExhausted()) {
+// v3.18.0 P1: initialize ONLY when this site configured Firebase. With no
+// firebase block in gate.config.json, db stays null and all functions below
+// degrade gracefully (localStorage + webhook server-side session).
+const firebaseConfig = getFirebaseConfig();
+
+// Initialize Firestore only if enabled and not on quota cooldown
+if (firebaseConfig && !isFirestoreQuotaExhausted()) {
   try {
     const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
     db = firebaseConfig.firestoreDatabaseId
