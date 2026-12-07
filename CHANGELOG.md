@@ -1,6 +1,13 @@
 # Changelog
 All notable changes to this project will be documented in this file.
 
+## [v3.18.3] - 2026-12-07
+### SPREADSHEET_ID tanpa fallback literal — bound tetap zero-config, standalone fail-loud
+Menutup temuan inspeksi v3.18.2 (1 HIGH — penyakit yang sama, satu tingkat lebih dalam). Tidak ada perubahan logika pajak/approval/header/PDF.
+- **HIGH — `TARGET_SPREADSHEET_ID` tanpa fallback Geotekindo**: IIFE tidak lagi mengembalikan ID spreadsheet Geotekindo bila Script Property `SPREADSHEET_ID` belum di-set — mengembalikan string kosong. `getSpreadsheet()` ditata ulang tiga cabang: (1) tanpa target + active container ada -> pakai active (deployment container-bound tetap zero-config, persis jalur Extensions > Apps Script di manual); (2) tanpa target + tanpa active (script standalone) -> **throw** `SPREADSHEET_ID Script Property wajib diisi...` — site standalone yang lupa setting gagal eksplisit pada tulisan pertama, TIDAK PERNAH membuka ledger company lain; (3) target eksplisit -> `openById`, gagal lalu active ada -> turun ke active, selain itu lempar error asli. Header deploy guide tidak lagi mencetak URL sheet Geotekindo — diganti placeholder `<SPREADSHEET_ID_ANDA>`.
+- **Frontend fallback ikut dibersihkan**: `CONTAINER_SPREADSHEET_ID` di `sheetInspector.ts` (deep link + default gviz read) tidak lagi hard-coded ke sheet Geotekindo — dibaca dari field `spreadsheetId` OPSIONAL baru di `gate.config.json` (template `""`; override lokal/CI menang; BUKAN bagian gate build-blocking). Canonical source tetap respons webhook (v3.9.0). Site yang mengandalkan fallback ini harus mengisi `spreadsheetId` di `gate.config.local.json` (atau GitHub variable `GATE_SPREADSHEET_ID` untuk Pages).
+- **Verifikasi**: `tsc --noEmit` 0 error; build sukses base `./` dan `/geotekindoapprovaltrackingexpenses/`; placeholder template tetap exit 1; `node --check webhook.gs` PASS; `verify-hf-parity` 6/6; regresi WHT hijau; grep `145OySGzPQff1HEM` & `1oymhFS4` = 0 hit repo-wide (sisa di `GATE_manual.md` ditangani branch `docs/v3.18.3-manual`) dan dist/. **Versi**: `src/config/version.ts`, header + `GATE_BACKEND_VERSION` `webhook.gs`, `CHANGELOG.md` -> v3.18.3.
+
 ## [v3.18.2] - 2026-12-07
 ### Backend folder wajib — tidak ada lagi default literal milik company mana pun
 Menutup sisa temuan inspeksi v3.18.1 (1 HIGH / 1 MED). Tidak ada perubahan logika pajak/approval/header/PDF.

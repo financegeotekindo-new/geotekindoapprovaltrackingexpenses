@@ -2,6 +2,9 @@
 // v3.9.0: SPREADSHEET_ID canonical source is the webhook's response (or Script Properties on backend).
 // This frontend fallback exists for backward compatibility when webhook is not yet configured.
 // See webhook.gs → TARGET_SPREADSHEET_ID for the same fallback pattern.
+// v3.18.3: the fallback id now comes from gate.config.json `spreadsheetId`
+// (optional per-site override; the gitignored local file wins). No company
+// id is hard-coded — unconfigured means '' (fail-loud, never another ledger).
 
 import { Transaction } from '../types';
 import { parseCurrency, extractCleanUrl, formatToDmy, parseSheetDate } from '../utils/formatters';
@@ -9,8 +12,13 @@ import { CATEGORIES, normalizeToStandardCategory } from './coaEngine';
 import { fetchSheetViaWebhook } from './webhookReadService';
 import { normalizeProjectMonthlyVouchers, isUnnumberedVoucherPlaceholder } from './transactionService';
 import { syncApprovalStatusToWorkspace, batchFixVoucherNumbersViaWebhook } from './autoSyncService';
+import { SITE_CONFIG } from '../config/siteConfig';
 
-export const CONTAINER_SPREADSHEET_ID = '145OySGzPQff1HEM_xS3MCiNlPJZnB8EaEKDWOZHKQ1U';
+// v3.18.3: per-site spreadsheet id from gate.config.json (`spreadsheetId`,
+// OPTIONAL — the canonical source stays the webhook response). Empty when
+// unconfigured; call sites already treat it as a last-resort default, so a
+// site without it fails explicitly instead of touching another ledger.
+export const CONTAINER_SPREADSHEET_ID: string = String(SITE_CONFIG.spreadsheetId || '').trim();
 
 export interface SheetAuditReport {
   spreadsheetId: string;
