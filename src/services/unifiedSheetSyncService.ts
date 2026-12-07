@@ -22,6 +22,8 @@ export interface SheetSyncSummary {
 }
 
 let isSyncingInProgress = false;
+// v3.18.4 (A2): toast config-kosong hanya disiarkan sekali per sesi.
+let configMissingNotified = false;
 let inFlightSyncPromise: Promise<SheetSyncSummary> | null = null;
 let inFlightStartTimestamp = 0;
 let lastSyncTimestamp = 0;
@@ -40,6 +42,28 @@ export async function autoSyncAllConnectedSheetData(options: {
   silent?: boolean;
   force?: boolean;
 } = {}): Promise<SheetSyncSummary> {
+  // v3.18.4 (A2): fail-loud saat spreadsheetId kosong. Konfigurasi kosong harus
+  // MENGATAKAN bahwa ia kosong — jangan pernah menjalankan request jaringan
+  // dengan id kosong, dan jangan menelannya diam-diam di bawah silent:true.
+  const configuredSheetId = (options.sheetId || CONTAINER_SPREADSHEET_ID).trim();
+  if (!configuredSheetId) {
+    const configMsg = 'spreadsheetId belum dikonfigurasi — isi spreadsheetId di gate.config.local.json (atau GitHub variable GATE_SPREADSHEET_ID), lalu rebuild aplikasi.';
+    console.error('autoSyncAllConnectedSheetData: ' + configMsg);
+    // Pemanggil silent:true membuang summary yang dikembalikan — siarkan event
+    // satu kali per sesi agar App.tsx bisa menampilkan toast error yang terlihat.
+    if (!configMissingNotified) {
+      configMissingNotified = true;
+      window.dispatchEvent(new CustomEvent('gate_sync_config_missing', { detail: { message: configMsg } }));
+    }
+    return {
+      timestamp: Date.now(),
+      dateStr: new Date().toLocaleTimeString(),
+      cashOnHand: { success: false, message: configMsg },
+      projects: { success: false, message: configMsg },
+      users: { success: false, message: configMsg },
+      transactions: { success: false, message: configMsg }
+    };
+  }
   const now = Date.now();
 
   // Single-flight coalescing: if a sync is already in-flight right now (e.g. triggered

@@ -1,7 +1,7 @@
 /**
  * GATE APP - CENTRALIZED GOOGLE WORKSPACE BRIDGE (Webhook.gs)
  * PT. GEOTEKINDO - PETTY CASH SYSTEM
- * VERSION: v3.18.3
+ * VERSION: v3.18.4
  * 
  * =========================================================================
  * DAFTAR PERBAIKAN 10 BUG UTAMA, TAB CASHONHAND & FITUR IDEMPOTENCY WAJIB:
@@ -38,7 +38,7 @@
  * 7. Tempelkan URL tersebut ke aplikasi GATE di menu 'Google Workspace Terpusat'.
  */
 
-var GATE_BACKEND_VERSION = 'v3.18.3';
+var GATE_BACKEND_VERSION = 'v3.18.4';
 
 var TARGET_SPREADSHEET_ID = (function() {
   try {
@@ -388,13 +388,15 @@ function isSecretPasswordHeader_(header) {
   return h.indexOf('pass') !== -1 || h.indexOf('sandi') !== -1 || h.indexOf('pwd') !== -1;
 }
 
-// Membuka Spreadsheet secara aman. v3.18.3: tiga cabang eksplisit —
+// Membuka Spreadsheet secara aman. v3.18.4: tiga cabang eksplisit —
 // (1) tanpa target terkonfigurasi + active container ada -> pakai active
 //     (deployment container-bound tetap zero-config);
 // (2) tanpa target + tanpa active (script standalone) -> throw fail-loud,
 //     TIDAK PERNAH ada fallback ke spreadsheet milik company lain;
-// (3) target eksplisit -> openById, gagal lalu active ada -> turun ke
-//     active, selain itu lempar error asli.
+// (3) target eksplisit -> openById; gagal = KESALAHAN KONFIGURASI -> throw
+//     fail-loud. v3.18.4: TIDAK turun diam-diam ke active container — typo
+//     satu karakter tidak boleh terlihat seperti sukses menulis ke sheet
+//     container-bound yang salah.
 function getSpreadsheet(customId) {
   var wanted = String(customId || TARGET_SPREADSHEET_ID || '');
   var active = null;
@@ -407,8 +409,11 @@ function getSpreadsheet(customId) {
   try {
     return SpreadsheetApp.openById(wanted);
   } catch (err) {
-    if (active) return active;
-    throw new Error('Gagal membuka spreadsheet (' + wanted + '): ' + err.message);
+    // v3.18.4 (B4): configured id yang tidak bisa dibuka adalah KESALAHAN
+    // KONFIGURASI dan harus fail-loud. Jangan turun diam-diam ke active
+    // container — admin akan mengira data masuk ke sheet yang dia pilih
+    // padahal menulis ke spreadsheet container-bound yang salah.
+    throw new Error('Gagal membuka spreadsheet (' + wanted + '): ' + err.message + '. Periksa apakah SPREADSHEET_ID salah ketik, atau spreadsheet sudah dihapus/dipindahkan.');
   }
 }
 
@@ -3995,7 +4000,7 @@ function handlePayload(data) {
     if (clientFolderId !== DEFAULT_FOLDER_ID) {
       return jsonResponse({
         success: false,
-        error: 'Attachment folder mismatch: client folderId (' + clientFolderId + ') does not match the backend DRIVE_FOLDER_ID (' + DEFAULT_FOLDER_ID + '). Set DRIVE_FOLDER_ID in Apps Script Script Properties (and attachmentFolderId in gate.config.json) to THIS site\'s folder.',
+        error: 'Attachment folder mismatch: client folderId (' + clientFolderId + ') is not the Drive folder configured for this site (DRIVE_FOLDER_ID Script Property). Set attachmentFolderId in gate.config.json to this site\'s Drive folder, or fix DRIVE_FOLDER_ID in Apps Script Script Properties if it was changed by mistake.',
         folderMismatch: true
       }, reqIdempotencyKey);
     }

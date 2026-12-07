@@ -1006,14 +1006,22 @@ export default function App() {
         setCashOnHandEntries(getSavedCashOnHandEntries(), { source: 'sheet', stamp: Date.now() });
       }
     };
+    // v3.18.4 (A2): auto-sync yang gagal karena spreadsheetId kosong menyiarkan
+    // event ini — tampilkan toast error yang terlihat, jangan ditelan silent:true.
+    const handleSyncConfigMissing = (e: Event) => {
+      const msg = (e as CustomEvent).detail?.message;
+      if (msg) showToast(msg, 'err');
+    };
     window.addEventListener('gate_projects_updated', handleProjectsUpdated);
     window.addEventListener('gate_transactions_updated', handleTransactionsUpdated);
     window.addEventListener('gate_cash_on_hand_updated', handleCashOnHandUpdated);
+    window.addEventListener('gate_sync_config_missing', handleSyncConfigMissing);
     window.addEventListener('storage', handleStorageUpdated);
     return () => {
       window.removeEventListener('gate_projects_updated', handleProjectsUpdated);
       window.removeEventListener('gate_transactions_updated', handleTransactionsUpdated);
       window.removeEventListener('gate_cash_on_hand_updated', handleCashOnHandUpdated);
+      window.removeEventListener('gate_sync_config_missing', handleSyncConfigMissing);
       window.removeEventListener('storage', handleStorageUpdated);
     };
   }, []);
@@ -6990,6 +6998,7 @@ export default function App() {
                     type="text"
                     value={sheetIdInput}
                     onChange={e => setSheetIdInput(e.target.value)}
+                    placeholder="Masukkan Spreadsheet ID…"
                     className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs font-mono text-slate-800 flex-1 outline-none focus:border-[#0F9E8E]"
                   />
                 </div>

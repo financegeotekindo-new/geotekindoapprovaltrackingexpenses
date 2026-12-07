@@ -1,6 +1,17 @@
 # Changelog
 All notable changes to this project will be documented in this file.
 
+## [v3.18.4] - 2026-12-07
+### spreadsheetId kosong kini fail-loud di UI — tidak ada lagi degradasi diam + konfigurasi salah kini throw
+Menutup temuan QA atas v3.18.3 (DO NOT SHIP: `spreadsheetId` kosong menyebabkan UI degradasi diam — tombol "Buka Spreadsheet" membangun tautan `…/d//edit#gid=0` yang mendarat di halaman depan Google Sheets, dan auto-sync background berjalan dengan id kosong di bawah `silent: true` sehingga dashboard tampak kosong tanpa pesan; site admin mengira aplikasi rusak, padahal satu baris konfigurasi yang kurang). Tidak ada perubahan logika pajak/approval/header/PDF.
+- **A1 — tautan spreadsheet tidak pernah dibangun dari id kosong**: keempat tombol "Buka Spreadsheet" (`HeaderFormatSetupDashboard`, `UserManagementDashboard`, `DeptCashOnHandDashboard` ×2) hanya merender `href` saat id terkonfigurasi; saat kosong mereka merender status non-tautan berpesan `ID spreadsheet belum dikonfigurasi` (i18n id/en/zh, key baru `sheetIdMissing`) — tidak ada lagi tautan `/d//edit`.
+- **A2 — auto-sync tidak berputar dengan id kosong**: `autoSyncAllConnectedSheetData` (`unifiedSheetSyncService.ts`) return lebih awal dengan `success:false` + pesan eksplisit di keempat domain saat `targetSheetId` kosong, TANPA memulai request jaringan; event `gate_sync_config_missing` disiarkan sekali per sesi sehingga pemanggil `silent:true` tetap memunculkan toast error yang terlihat (listener di `App.tsx`).
+- **A3 — input Spreadsheet ID tampak menunggu diisi**: placeholder `Masukkan Spreadsheet ID…` pada input `sheetIdInput` (`App.tsx`).
+- **B4 — configured-id salah kini throw, bukan fallback diam**: `getSpreadsheet()` (`webhook.gs`) tidak lagi turun ke active container saat `openById(wanted)` gagal — instance container-bound dengan `SPREADSHEET_ID` salah ketik sekarang **gagal eksplisit** ("Periksa apakah SPREADSHEET_ID salah ketik, atau spreadsheet sudah dihapus/dipindahkan") alih-alih diam-diam menulis ke sheet container-bound yang salah. Jalur zero-config bound (wanted kosong + active ada) TIDAK berubah.
+- **B5 — pesan mismatch folder tidak membocorkan id backend**: error `upload_attachment` tidak lagi meng-echo `DEFAULT_FOLDER_ID` backend ke klien; hanya menyebut folder klien + instruksi perbaikan.
+- **C6 — label Sheet ID tanpa ellipsis kosong**: `HeaderFormatSetupDashboard` menampilkan pesan `sheetIdMissing` saat id kosong alih-alih `'...'`.
+- **Verifikasi**: `tsc --noEmit` 0 error; build sukses base `./` dan `/geotekindoapprovaltrackingexpenses/`; **build dengan `spreadsheetId` kosong exit 0**; placeholder template tetap exit 1; `node --check webhook.gs` PASS; `verify-hf-parity` 6/6; regresi WHT hijau; bukti statis: keempat situs tautan `/d/${...}/edit` di `src/` kini berada di dalam conditional non-kosong (0 jalur tak berjaga). **Versi**: `src/config/version.ts`, header + `GATE_BACKEND_VERSION` `webhook.gs`, `CHANGELOG.md` -> v3.18.4.
+
 ## [v3.18.3] - 2026-12-07
 ### SPREADSHEET_ID tanpa fallback literal — bound tetap zero-config, standalone fail-loud
 Menutup temuan inspeksi v3.18.2 (1 HIGH — penyakit yang sama, satu tingkat lebih dalam). Tidak ada perubahan logika pajak/approval/header/PDF.

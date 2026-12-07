@@ -624,15 +624,26 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
           </button>
         </div>
 
-        <a
-          href={`https://docs.google.com/spreadsheets/d/${sheetId}/edit`}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="hidden sm:inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-teal-700 transition"
-        >
-          <span>{t.deptCashSheetWord}</span>
-          <ExternalLink className="w-3 h-3" />
-        </a>
+        {sheetId ? (
+          <a
+            href={`https://docs.google.com/spreadsheets/d/${sheetId}/edit`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="hidden sm:inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-teal-700 transition"
+          >
+            <span>{t.deptCashSheetWord}</span>
+            <ExternalLink className="w-3 h-3" />
+          </a>
+        ) : (
+          // v3.18.4 (A1): id kosong -> tidak ada tautan /d//edit; tampilkan
+          // status fail-loud bahwa konfigurasi belum diisi.
+          <span
+            className="hidden sm:inline-flex items-center gap-1 text-[11px] font-semibold text-amber-600"
+            title="Isi spreadsheetId di gate.config.local.json (atau GitHub variable GATE_SPREADSHEET_ID), lalu rebuild aplikasi."
+          >
+            <span>{t.sheetIdMissing}</span>
+          </span>
+        )}
       </div>
 
       {/* VIEW A: CARDS MONITORING PER DEPARTEMEN */}
@@ -1341,15 +1352,25 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
                     )}
                   </button>
 
-                  <a
-                    href={`https://docs.google.com/spreadsheets/d/${sheetId}/edit#gid=0`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="py-2 px-3 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 text-xs font-bold flex items-center justify-center gap-1.5 transition text-center"
-                  >
-                    <ExternalLink className="w-4 h-4 text-teal-600" />
-                    <span>{t.deptCashOpenSheetBtn}</span>
-                  </a>
+                  {sheetId ? (
+                    <a
+                      href={`https://docs.google.com/spreadsheets/d/${sheetId}/edit#gid=0`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="py-2 px-3 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 text-xs font-bold flex items-center justify-center gap-1.5 transition text-center"
+                    >
+                      <ExternalLink className="w-4 h-4 text-teal-600" />
+                      <span>{t.deptCashOpenSheetBtn}</span>
+                    </a>
+                  ) : (
+                    // v3.18.4 (A1): id kosong -> tidak ada tautan /d//edit.
+                    <span
+                      className="py-2 px-3 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 text-xs font-bold flex items-center justify-center gap-1.5 text-center"
+                      title="Isi spreadsheetId di gate.config.local.json (atau GitHub variable GATE_SPREADSHEET_ID), lalu rebuild aplikasi."
+                    >
+                      <span>{t.sheetIdMissing}</span>
+                    </span>
+                  )}
                 </div>
               </div>
 
