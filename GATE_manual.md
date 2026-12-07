@@ -293,7 +293,7 @@ doGet(e)  → redirect to documentation / status page
 | Property | Kegunaan | Default |
 |---|---|---|
 | `GATE_SHARED_SECRET` | Kunci autentikasi webhook | Diset di Script Properties (nilai dirahasiakan, tidak ditulis di repo sejak v3.14.3) |
-| `SPREADSHEET_ID` | ID spreadsheet target | Tidak ada default. Jika kosong: dipakai spreadsheet tempat script dibuat (container-bound). Untuk script standalone **WAJIB** diisi. |
+| `SPREADSHEET_ID` | ID spreadsheet target | Tidak ada default. Jika kosong: dipakai spreadsheet tempat script dibuat (container-bound). Untuk script standalone **WAJIB** diisi. *(ID yang sama juga dipakai frontend untuk link deep-link Dashboard — lihat `spreadsheetId` di `gate.config.json`)* |
 | `DRIVE_FOLDER_ID` | ID folder Drive untuk lampiran | **Tidak ada default — WAJIB diisi.** Jika tidak diset, upload lampiran akan gagal dengan error jelas. Harus diisi dengan ID folder Drive milik site sendiri. |
 | `FIRESTORE_PROJECT_ID` | v3.14.0: proyek Firebase untuk sesi persisten | `brave-synthesis-2mn89` (fallback) |
 | `FIRESTORE_DATABASE_ID` | v3.14.0: database ID Firestore untuk sesi | `ai-studio-gate-62df1fb6-23d7-46d1-9920-9c73c61ac6da` (fallback) |
@@ -772,6 +772,7 @@ Buat file `gate.config.local.json` di root repo (file ini **tidak akan masuk Git
   "webhookUrl": "https://script.google.com/macros/s/DEPLOYMENT_ID_ANDA/exec",
   "webhookSecret": "shared_secret_anda_yang_panjang",
   "attachmentFolderId": "ID_FOLDER_DRIVE_ANDA",
+  "spreadsheetId": "ID_SPREADSHEET_ANDA",
   "deployBase": "./",
   "themeColor": "#00204A",
   "backgroundColor": "#00204A",
@@ -782,6 +783,8 @@ Buat file `gate.config.local.json` di root repo (file ini **tidak akan masuk Git
 File ini **selalu diprioritaskan** di atas `gate.config.json` jika ada. Template `gate.config.json` di repo tetap bersih dengan placeholder — nilai asli Anda (secret, webhook URL, folder ID) tidak pernah ter-push ke Git.
 
 > ✅ **Aturan penting:** `gate.config.json` di repo adalah **template placeholder** (`REPLACE_ME`). Jangan edit file itu dengan nilai asli — selalu pakai `gate.config.local.json` untuk build lokal.
+
+> 📌 **Tentang `spreadsheetId` (opsional / disarankan):** Field ini hanya dipakai **frontend untuk fallback** (link "buka spreadsheet" di Dashboard + pembacaan gviz cadangan). **Webhook response tetap menjadi sumber kebenaran.** Jika dikosongkan: fallback dinonaktifkan (tidak akan pernah membaca sheet orang lain). Isi dengan ID spreadsheet Anda sendiri (bagian tengah URL `/d/<ID>/edit`). Tidak mengisi tidak akan merusak aplikasi, tapi tombol "buka spreadsheet" di Dashboard dan beberapa pembacaan fallback akan tidak berfungsi — **disarankan diisi untuk semua site.**
 
 #### 13.4.2 Cara 2: GitHub Actions (Repository Variables & Secrets)
 
@@ -794,6 +797,7 @@ Untuk deploy otomatis via GitHub Pages, gunakan repository variables dan secrets
 - `GATE_APP_TITLE` — Title browser
 - `GATE_WEBHOOK_URL` — URL webhook Apps Script /exec
 - `GATE_ATTACHMENT_FOLDER_ID` — ID folder Google Drive untuk lampiran (HARUS sama dengan `DRIVE_FOLDER_ID` di Script Properties)
+- `GATE_SPREADSHEET_ID` — (Opsional) ID spreadsheet untuk link Dashboard dan fallback reads frontend. Sama nilai dengan `SPREADSHEET_ID` di Script Properties.
 
 **Repository Secrets**:
 - `GATE_WEBHOOK_SECRET` — Shared secret (cocok dengan `GATE_SHARED_SECRET` di Script Properties)
