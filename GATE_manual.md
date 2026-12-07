@@ -294,7 +294,7 @@ doGet(e)  → redirect to documentation / status page
 |---|---|---|
 | `GATE_SHARED_SECRET` | Kunci autentikasi webhook | Diset di Script Properties (nilai dirahasiakan, tidak ditulis di repo sejak v3.14.3) |
 | `SPREADSHEET_ID` | ID spreadsheet target | `145OySGzPQff1HEM_xS3MCiNlPJZnB8EaEKDWOZHKQ1U` (fallback) |
-| `DRIVE_FOLDER_ID` | ID folder Drive untuk lampiran | `1oymhFS4_1a_UIjGgoX8c6dqEMoBSWDBP` (fallback) |
+| `DRIVE_FOLDER_ID` | ID folder Drive untuk lampiran | **Tidak ada default — WAJIB diisi.** Jika tidak diset, upload lampiran akan gagal dengan error jelas. Harus diisi dengan ID folder Drive milik site sendiri. |
 | `FIRESTORE_PROJECT_ID` | v3.14.0: proyek Firebase untuk sesi persisten | `brave-synthesis-2mn89` (fallback) |
 | `FIRESTORE_DATABASE_ID` | v3.14.0: database ID Firestore untuk sesi | `ai-studio-gate-62df1fb6-23d7-46d1-9920-9c73c61ac6da` (fallback) |
 
