@@ -90,7 +90,7 @@
 
 | Layer | Teknologi | Catatan |
 |---|---|---|
-| **Frontend** | React 19 + TypeScript + Vite 8 | PWA dengan vite-plugin-pwa |
+| **Frontend** | React 19 + TypeScript + Vite 8 | PWA: manifest + service worker di-generate pada saat build (bukan via vite-plugin-pwa) |
 | **State** | React useState + useContext | Tanpa Redux |
 | **Backend** | Google Apps Script (webhook.gs) | Dijalankan sebagai super admin |
 | **Database Utama** | Google Sheets | Sumber kebenaran |
@@ -293,7 +293,7 @@ doGet(e)  → redirect to documentation / status page
 | Property | Kegunaan | Default |
 |---|---|---|
 | `GATE_SHARED_SECRET` | Kunci autentikasi webhook | Diset di Script Properties (nilai dirahasiakan, tidak ditulis di repo sejak v3.14.3) |
-| `SPREADSHEET_ID` | ID spreadsheet target | `145OySGzPQff1HEM_xS3MCiNlPJZnB8EaEKDWOZHKQ1U` (fallback) |
+| `SPREADSHEET_ID` | ID spreadsheet target | Tidak ada default. Jika kosong: dipakai spreadsheet tempat script dibuat (container-bound). Untuk script standalone **WAJIB** diisi. |
 | `DRIVE_FOLDER_ID` | ID folder Drive untuk lampiran | **Tidak ada default — WAJIB diisi.** Jika tidak diset, upload lampiran akan gagal dengan error jelas. Harus diisi dengan ID folder Drive milik site sendiri. |
 | `FIRESTORE_PROJECT_ID` | v3.14.0: proyek Firebase untuk sesi persisten | `brave-synthesis-2mn89` (fallback) |
 | `FIRESTORE_DATABASE_ID` | v3.14.0: database ID Firestore untuk sesi | `ai-studio-gate-62df1fb6-23d7-46d1-9920-9c73c61ac6da` (fallback) |
@@ -691,7 +691,7 @@ Sistem GATE menggunakan **8 tab (sheet)** di dalam satu Google Spreadsheet sebag
 | Nama Properti | Wajib? | Keterangan |
 |---|---|---|
 | `GATE_SHARED_SECRET` | ✅ **WAJIB** | Kunci rahasia untuk otentikasi antara frontend dan backend. Buat string acak panjang (min. 32 karakter). Nilai ini HARUS SAMA dengan `webhookSecret` di `gate.config.json`. |
-| `SPREADSHEET_ID` | ❌ Opsional | ID spreadsheet target. Jika tidak diisi, default ke spreadsheet tempat Apps Script dibuat. |
+| `SPREADSHEET_ID` | ⚠️ WAJIB (standalone) / Opsional (bound) | ID spreadsheet target. **Untuk deployment bound** (Extensions → Apps Script dari spreadsheet): opsional, otomatis pakai spreadsheet induk. **Untuk deployment standalone**: WAJIB diisi — jika tidak, webhook akan error dengan pesan jelas. |
 | `DRIVE_FOLDER_ID` | ✅ **WAJIB** | ID folder Google Drive untuk menyimpan lampiran. **⚠️ SETIAP SITE HARUS PAKAI FOLDER SENDIRI.** HARUS sama dengan `attachmentFolderId` di `gate.config.json` — jika beda, upload lampiran akan GAGAL dengan error "Attachment folder mismatch". (Lihat §13.8) |
 | `FIRESTORE_PROJECT_ID` | ❌ Opsional | ID project Firebase untuk Firestore (cache & sinkronisasi cross-device). Jika tidak diisi, Firestore dilewatkan secara diam-diam — login tetap berjalan, hanya sync cross-device yang tidak aktif. (Lihat §13.7) |
 | `FIRESTORE_DATABASE_ID` | ❌ Opsional | ID database Firestore. Hanya dibutuhkan jika `FIRESTORE_PROJECT_ID` diisi. |
@@ -914,6 +914,7 @@ Jika `attachmentFolderId` di frontend **berbeda** dengan `DRIVE_FOLDER_ID` di ba
 | **Quota Apps Script habis** | Apps Script → Executions → lihat ada error "Service invoked too many times" | Ada batas kuota harian (baca/tulis sheet, Drive API, UrlFetch). Tunggu sampai kuota reset ( tengah malam waktu Pacific). |
 | **Lampiran tidak terupload (error "Attachment folder mismatch")** | Buka DevTools → Network → lihat response upload | Berarti `attachmentFolderId` di config frontend **tidak sama** dengan `DRIVE_FOLDER_ID` di Script Properties. Pastikan kedua nilai SAMA PERSIS. (Lihat §13.8) |
 | **Lampiran tidak terupload (error lain)** | Cek `DRIVE_FOLDER_ID` di Script Properties dan pastikan akun yang deploy punya akses ke folder itu | Jika folder ID salah atau tidak ada izin, webhook akan return error jelas. Pastikan folder ada dan akun deploy punya izin edit. |
+| **Error: "SPREADSHEET_ID Script Property wajib diisi"** | Webhook menolak request dengan pesan ini | Berarti `SPREADSHEET_ID` tidak diset di Script Properties dan script berjalan sebagai standalone (tidak terikat spreadsheet). Cara perbaiki: (1) Buka Apps Script → Project Settings → Script Properties → tambah `SPREADSHEET_ID` dengan ID spreadsheet Anda, ATAU (2) Jika Anda deploy dari spreadsheet (Extensions → Apps Script), pastikan script terikat ke spreadsheet yang benar. |
 | **Sinkronisasi cross-device tidak jalan** | Login dari dua device → Pengaturan → Sesi Aktif. Jika hanya muncul 1 device, Firestore tidak berfungsi. | Cek `FIRESTORE_PROJECT_ID` dan `FIRESTORE_DATABASE_ID` di Script Properties. Pastikan project Firebase Anda sendiri. Ingat: **Firestore yang gagal TIDAK menampilkan error di UI** — ini normal, bukan bug. |
 
 ---
