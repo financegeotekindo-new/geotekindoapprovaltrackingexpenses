@@ -649,37 +649,272 @@ src/
 
 ---
 
-## 13. Deployment
+## 13. Deployment (Panduan untuk Admin Site Non-IT)
 
-### 13.1 Webhook (Apps Script)
+> **Versi:** v3.18.1 — Panduan ini ditulis dengan memeriksa langsung kode sumber asli (bukan berdasarkan laporan lama). Setiap langkah sudah diverifikasi terhadap `webhook.gs`, `vite.config.ts`, `gate.config.json`, dan file frontend.
 
-1. Buka spreadsheet → Extensions → Apps Script
-2. Paste/update `webhook.gs`
-3. Set Script Properties:
-   - `GATE_SHARED_SECRET` = shared secret key
-   - (Opsional) `SPREADSHEET_ID` = ID spreadsheet
-   - (Opsional) `DRIVE_FOLDER_ID` = ID folder Drive
-4. Deploy → New version
-   - Execute as: **Me (super admin)**
-   - Who has access: **Anyone**
-5. Copy Web App URL
+---
 
-### 13.2 Frontend (React)
+### 13.1 Membuat Google Spreadsheet dari Nol
 
-```bash
-git pull
-npm install
-npm run build
-# Deploy folder dist/ ke hosting (Vercel, Firebase, Netlify, dll.)
+Sistem GATE menggunakan **8 tab (sheet)** di dalam satu Google Spreadsheet sebagai database utama. Bukan 5 seperti panduan lama.
+
+> ⚠️ **Penting:** Backend mencocokkan kolom berdasarkan **nama header** (baris pertama), bukan urutan kolom. Nama header harus tepat ejaannya (besar-kecil tidak masalah, tapi nama lengkap harus cocok). Jangan ubah nama kolom yang tercantum di bawah ini.
+
+| No | Nama Tab | Fungsi | Header (Kolom) yang WAJIB | Keterangan |
+|---|---|---|---|---|
+| 1 | **Users** | Daftar user + role + password | `Email`, `Password`, `Role`, `Nama`, `Project`, `Dept`, `Status`, `must_change_password` | Kolom Email & Password WAJIB. Password disimpan sebagai hash SHA-256 64 karakter lowercase dari `email:password`. |
+| 2 | **db** (atau `database` / `transaksi`) | Data transaksi utama | Lihat §3.1 untuk daftar lengkap kolom (30+ kolom) | Nama tab bisa "db", "database", atau "transaksi" — sistem akan mencarinya secara fleksibel. |
+| 3 | **CashOnHand** | Saldo kas per proyek | `Tanggal`, `Keterangan`, `Masuk`, `Keluar`, `Saldo`, `PIC` | Bisa dibuat otomatis dengan action `init_cash_on_hand`. |
+| 4 | **System_Config** | Pengaturan sistem (key-value) | `KEY`, `VALUE`, `UPDATED_AT`, `UPDATED_BY` | Contoh key: `PROJECT_SCOPING_ENABLED`, `SUPER_ADMIN_EMAILS`, `FEISHU_NOTIFY_ENABLED`, `EMAIL_NOTIFY_ENABLED`. |
+| 5 | **COA** | Daftar kode akun + rate pajak | Bebas, dibaca sebagai key-value (kolom 1=nama, kolom 2=nilai) | Digunakan sebagai fallback untuk rate pajak bila System_Config belum ada. |
+| 6 | **Projects** | Daftar proyek (registry) | `PROJECT_CODE`, `PROJECT_NAME`, `SITE`, `STATUS`, `PROJECT_ADMIN_EMAIL`, `CREATED_AT`, `CREATED_BY` | 7 kolom tepat. Dibuat otomatis saat pertama kali membuat proyek dari aplikasi. |
+| 7 | **Feishu_Mappings** | Mapping email GATE ↔ Open ID Feishu | `GATE_Email`, `Feishu_Open_ID`, `Feishu_User_ID`, `Feishu_Name`, `Feishu_Email`, `Mapping_Status`, `Notify_Enabled`, `Last_Synced_At`, `Created_At`, `Created_By` | 10 kolom. Dibuat otomatis saat notifikasi Feishu pertama kali dijalankan. |
+| 8 | **Notification_Log** | Log pengiriman notifikasi | `idempotency_key`, `voucher_no`, `status`, `recipient_email`, `sent_at`, `feishu_message_id`, `success`, `error` | 8 kolom. Dibuat otomatis saat notifikasi pertama. |
+
+**Cara cepat buat spreadsheet baru:**
+1. Buat spreadsheet kosong di Google Drive
+2. Buat 8 tab dengan nama persis seperti di kolom "Nama Tab" di atas
+3. Isi baris pertama setiap tab dengan header yang sesuai
+4. Di tab **Users**, isi baris pertama (setelah header) dengan email super admin dan password default (lihat §13.3)
+
+---
+
+### 13.2 Deploy Backend (Google Apps Script / Webhook)
+
+#### 13.2.1 Langkah Deploy
+
+1. Buka spreadsheet Anda → menu **Extensions** (Ekstensi) → **Apps Script**
+2. Hapus isi file default (`Code.gs`), lalu **tempel seluruh isi `webhook.gs`**
+3. Klik **Project Settings** (⚙️ ikon roda gigi di kiri) → **Script Properties** → tambahkan properti berikut:
+
+| Nama Properti | Wajib? | Keterangan |
+|---|---|---|
+| `GATE_SHARED_SECRET` | ✅ **WAJIB** | Kunci rahasia untuk otentikasi antara frontend dan backend. Buat string acak panjang (min. 32 karakter). Nilai ini HARUS SAMA dengan `webhookSecret` di `gate.config.json`. |
+| `SPREADSHEET_ID` | ❌ Opsional | ID spreadsheet target. Jika tidak diisi, default ke spreadsheet tempat Apps Script dibuat. |
+| `DRIVE_FOLDER_ID` | ✅ **WAJIB** | ID folder Google Drive untuk menyimpan lampiran. **⚠️ SETIAP SITE HARUS PAKAI FOLDER SENDIRI.** HARUS sama dengan `attachmentFolderId` di `gate.config.json` — jika beda, upload lampiran akan GAGAL dengan error "Attachment folder mismatch". (Lihat §13.8) |
+| `FIRESTORE_PROJECT_ID` | ❌ Opsional | ID project Firebase untuk Firestore (cache & sinkronisasi cross-device). Jika tidak diisi, Firestore dilewatkan secara diam-diam — login tetap berjalan, hanya sync cross-device yang tidak aktif. (Lihat §13.7) |
+| `FIRESTORE_DATABASE_ID` | ❌ Opsional | ID database Firestore. Hanya dibutuhkan jika `FIRESTORE_PROJECT_ID` diisi. |
+| `FEISHU_APP_ID` | ❌ Opsional | App ID Feishu untuk notifikasi. Hanya dibutuhkan jika fitur notifikasi Feishu diaktifkan. |
+| `FEISHU_APP_SECRET` | ❌ Opsional | App Secret Feishu. |
+
+4. Klik **Deploy** (Terapkan) → **New deployment** (Penerapan Baru):
+   - Klik ikon ⚙️ → pilih **Web app** (Aplikasi Web)
+   - **Description:** isi bebas (misal "GATE Webhook v3.18.1")
+   - **Execute as** (Jalankan sebagai): **Me** (Saya) — ⚠️ HARUS pilih "Me", artinya webhook berjalan atas nama akun yang deploy
+   - **Who has access** (Yang memiliki akses): **Anyone** (Siapa saja) — ⚠️ WAJIB pilih "Anyone", karena frontend memanggil webhook dari browser user
+5. Klik **Deploy** → izinkan akses (otorisasi) → salin **Web App URL** yang berakhiran `/exec`
+
+#### 13.2.2 Update Versi Webhook (URL Tetap Sama)
+
+Untuk update kode tanpa mengubah URL webhook:
+1. Buka Apps Script → edit kode
+2. Klik **Deploy** → **Manage deployments** (Kelola penerapan)
+3. Klik ikon ✏️ (Edit) pada deployment yang aktif → **Version** → pilih **New version**
+4. Klik **Deploy**
+
+> ✅ **URL `/exec` TIDAK BERUBAH** saat Anda update versi (edit deployment yang sama). URL hanya berubah jika Anda membuat deployment BARU.
+
+---
+
+### 13.3 Login Pertama Kali & Super Admin
+
+#### 13.3.1 Membuat Akun Super Admin Pertama
+
+Ada dua cara membuat akun super admin pertama:
+
+**Cara 1: Auto-bootstrap (direkomendasikan)**
+1. Di tab **Users** spreadsheet, isi satu baris:
+   - `Email`: `finance.geotekindo@gmail.com` (atau email Anda)
+   - `Password`: **KOSONGKAN** (biarkan sel kosong)
+   - `Role`: `ADMIN`
+   - `Nama`: isi nama lengkap
+   - `Project`: `ALL`
+2. Buka aplikasi GATE → login dengan email tersebut dan **password default**:
+   - Untuk super admin (email `finance.geotekindo@gmail.com`): `1sampai8`
+   - Untuk user biasa: `GEOTEKINDO!`
+3. Setelah login berhasil, password otomatis di-hash SHA-256 dan disimpan ke spreadsheet. Flag `must_change_password` juga otomatis di-set `true` sehingga user diminta ganti password di login berikutnya.
+
+**Cara 2: Manual hash**
+1. Generate hash SHA-256 dari `email:password` (lowercase)
+2. Tempel hash 64 karakter ke kolom `Password` di tab Users
+
+#### 13.3.2 Apa itu `runMigrationNow`?
+
+`runMigrationNow` adalah fungsi satu-kali yang dijalankan **manual dari editor Apps Script** untuk **meng-upgrade password plaintext menjadi hash SHA-256**.
+
+- **Fungsi:** Membaca semua baris di tab Users, dan untuk setiap password yang masih plaintext (bukan 64 hex), menghitung hash SHA-256 dan menulisnya kembali ke sel.
+- **Idempoten:** Aman dijalankan berulang kali — baris yang sudah ber-hash akan dilewati.
+- **Kapan butuh:** Hanya jika Anda meng-upgrade dari versi GATE lama (sebelum v3.12) yang masih pakai password plaintext. Untuk deploy baru, Anda tidak perlu menjalankannya karena auto-bootstrap sudah menangani.
+
+Cara menjalankan:
+1. Buka Apps Script editor
+2. Di dropdown fungsi (bagian atas), pilih `runMigrationNow`
+3. Klik ▶️ Run
+4. Lihat hasil di **Execution log**
+
+---
+
+### 13.4 Build Frontend Sendiri (Per-Site Configuration)
+
+> ⚠️ **PENTING:** Mulai v3.18.0, semua konfigurasi per-site (webhook URL, secret, nama app, warna, folder lampiran) disimpan di **SATU file**: `gate.config.json`. File ini di-repo sebagai **template dengan placeholder** (`REPLACE_ME`). Jika Anda build langsung tanpa mengisi, build akan **GAGAL** — ini disengaja untuk mencegah site baru diam-diam mengirim data ke endpoint orang lain.
+
+#### 13.4.1 Cara 1: File Override Lokal (Direkomendasikan)
+
+Buat file `gate.config.local.json` di root repo (file ini **tidak akan masuk Git** karena sudah di-`.gitignore`). Isi dengan nilai asli site Anda:
+
+```json
+{
+  "siteId": "namasite-anda",
+  "appName": "GATE - Site Anda",
+  "appShortName": "GATE",
+  "appTitle": "GATE - Approval Tracking Expenses",
+  "webhookUrl": "https://script.google.com/macros/s/DEPLOYMENT_ID_ANDA/exec",
+  "webhookSecret": "shared_secret_anda_yang_panjang",
+  "attachmentFolderId": "ID_FOLDER_DRIVE_ANDA",
+  "deployBase": "./",
+  "themeColor": "#00204A",
+  "backgroundColor": "#00204A",
+  "firebase": null
+}
 ```
 
-### 13.3 Post-Deployment Setup
+File ini **selalu diprioritaskan** di atas `gate.config.json` jika ada. Template `gate.config.json` di repo tetap bersih dengan placeholder — nilai asli Anda (secret, webhook URL, folder ID) tidak pernah ter-push ke Git.
 
-1. Buka app di browser
-2. Masukkan webhook URL + authKey di Settings
-3. Jalankan `runMigrationNow` dari Apps Script editor (jika pertama kali)
-4. Jalankan `runResetAllPasswordsNow` (jika perlu reset semua password)
-5. Test login dengan super admin
+> ✅ **Aturan penting:** `gate.config.json` di repo adalah **template placeholder** (`REPLACE_ME`). Jangan edit file itu dengan nilai asli — selalu pakai `gate.config.local.json` untuk build lokal.
+
+#### 13.4.2 Cara 2: GitHub Actions (Repository Variables & Secrets)
+
+Untuk deploy otomatis via GitHub Pages, gunakan repository variables dan secrets — build akan merender `gate.config.json` dari nilai-nilai ini SEBELUM menjalankan `npm run build`.
+
+**Repository Variables** (Settings → Secrets and variables → Actions → Variables):
+- `GATE_SITE_ID` — ID site (misal "geotekindo")
+- `GATE_APP_NAME` — Nama app lengkap
+- `GATE_APP_SHORT_NAME` — Nama pendek (untuk icon home screen)
+- `GATE_APP_TITLE` — Title browser
+- `GATE_WEBHOOK_URL` — URL webhook Apps Script /exec
+- `GATE_ATTACHMENT_FOLDER_ID` — ID folder Google Drive untuk lampiran (HARUS sama dengan `DRIVE_FOLDER_ID` di Script Properties)
+
+**Repository Secrets**:
+- `GATE_WEBHOOK_SECRET` — Shared secret (cocok dengan `GATE_SHARED_SECRET` di Script Properties)
+- `GATE_FIREBASE_JSON` — (Opsional) JSON konfigurasi Firebase
+
+#### 13.4.3 Arti `deployBase` / `base`
+
+`deployBase` menentukan **path dasar** tempat aplikasi di-host:
+
+| Nilai | Kapan Pakai | Contoh URL |
+|---|---|---|
+| `./` | Deploy di root domain / Vercel / custom domain | `https://gate.example.com/` |
+| `/nama-repo/` | Deploy di GitHub Pages (bukan user/org site) | `https://username.github.io/nama-repo/` |
+| `/` | Deploy di root GitHub Pages (user/org site) | `https://username.github.io/` |
+
+> ✅ Workflow `deploy-pages.yml` otomatis menghitung `deployBase` dari nama repo — Anda tidak perlu mengaturnya manual untuk GitHub Pages.
+
+---
+
+### 13.5 Deploy ke GitHub Pages
+
+1. **Push repo ke GitHub** (private atau public)
+2. **Set Variables & Secrets** (lihat §13.4.2)
+3. **Aktifkan Pages:**
+   - Settings → Pages
+   - **Source:** pilih **GitHub Actions** (bukan "Deploy from a branch")
+4. **Trigger deploy:** push ke branch `main` (atau jalankan manual via Actions → Deploy GATE to GitHub Pages → Run workflow)
+5. Setelah selesai, site Anda tersedia di `https://<username>.github.io/<repo>/`
+
+#### Hal-hal yang perlu diketahui:
+
+- **Deep link (404):** GitHub Pages tidak mendukung rewrite server-side. Aplikasi ini menangani dengan menyalin `index.html` menjadi `404.html` pada saat build — jadi jika user membuka link dalam seperti `/transactions/123`, Pages akan menampilkan `404.html` (yang isinya sama dengan app), lalu JavaScript akan meroute ke halaman yang benar. ✅ **Sudah otomatis.**
+- **`_redirects` dan `vercel.json` TIDAK BERFUNGSI di GitHub Pages.** File-file itu hanya untuk Netlify / Vercel. Di Pages, deep link hanya lewat mekanisme `404.html` di atas.
+- **`.nojekyll`:** File `public/.nojekyll` sudah ada — ini memberitahu GitHub Pages untuk tidak memproses file dengan Jekyll (agar folder yang dimulai dengan `_` tidak diabaikan).
+- **Free plan:** GitHub Pages di repositori **private** membutuhkan paket Pro/Team/Enterprise. Repo publik bisa pakai Pages secara gratis.
+
+---
+
+### 13.6 PWA — Instal ke Home Screen
+
+GATE adalah **Progressive Web App (PWA)** yang bisa diinstal ke layar utama ponsel seperti app native.
+
+| Platform | Cara Instal |
+|---|---|
+| **Android (Chrome)** | Saat pertama kali membuka app, akan muncul **banner "Install app"** satu-ketuk. Tekan "Install" → app muncul di home screen. |
+| **iPhone / iPad (Safari)** | **TIDAK ada prompt otomatis.** User harus manual: tekan tombol **Share** (kotak dengan panah ke atas) → gulir ke bawah → pilih **"Add to Home Screen"** (Tambah ke Layar Utama) → Add. |
+| **Desktop Chrome / Edge** | Tombol install muncul di kanan address bar. |
+
+> 💡 **Tips untuk iOS:** Aplikasi akan menampilkan hint panduan khusus untuk user iOS agar tahu cara "Add to Home Screen". Hint ini hanya muncul sekali per versi.
+
+---
+
+### 13.7 Firestore (Cache & Sinkronisasi)
+
+Firestore adalah **cache opsional** untuk sinkronisasi cross-device dan real-time updates. **BUKAN sumber kebenaran data** — sumber kebenaran tetap Google Sheets via webhook.
+
+#### Hal-hal KRITIS yang harus diketahui:
+
+1. **Firestore TIDAK wajib.** Aplikasi bisa berjalan normal tanpa Firestore. Jika `firebase: null` di config (default), semua fitur inti (login, input transaksi, approval) tetap berjalan — hanya fitur sinkronisasi real-time cross-device yang tidak aktif.
+
+2. **⚠️ JIKA TIDAK DIKONFIGURASI, FIRESTORE "DIAM-DIAM" DILEWATKAN — TIDAK ADA ERROR.**
+   - Login TETAP BERHASIL (session disimpan di Apps Script native storage).
+   - Tidak ada pesan error di UI yang bisa dilihat admin.
+   - Bahaya: admin mengira Firestore berjalan padahal tidak, sehingga fitur cross-device sync tidak bekerja tanpa ada yang menyadari.
+   - **Cara memverifikasi Firestore berfungsi:** Login dari dua perangkat berbeda dengan akun sama → buka Pengaturan → card "Sesi Aktif" → kedua perangkat harus muncul. Jika hanya muncul satu perangkat, Firestore tidak terkonfigurasi benar.
+
+3. **⚠️ JANGAN PERNAH mengarahkan `FIRESTORE_PROJECT_ID` ke project milik site / perusahaan lain.** Setiap site harus punya project Firebase sendiri. Berbagi project Firestore antar site berarti data user dan session site A bisa diakses oleh site B.
+
+4. **Cara menonaktifkan Firestore dengan aman:** Set `firebase: null` di `gate.config.json`. Ini adalah default deployment yang valid.
+
+---
+
+### 13.8 Folder Lampiran Google Drive
+
+> ⚠️ **PENTING SEKURITAS:** Setiap site **WAJIB** menggunakan folder Drive SENDIRI untuk lampiran transaksi. Jangan pernah berbagi folder Drive antar site yang berbeda perusahaan.
+
+#### 13.8.1 Dua Tempat Konfigurasi — HARUS SAMA
+
+Sejak v3.18.1, ID folder lampiran dikonfigurasi di **dua tempat** dan **keduanya HARUS bernilai sama**:
+
+| Tempat | Dimana | Keterangan |
+|---|---|---|
+| **Frontend** | `attachmentFolderId` di `gate.config.json` (atau `gate.config.local.json`) | Build-time gate — jika masih `REPLACE_ME`, build GAGAL. |
+| **Backend** | `DRIVE_FOLDER_ID` di Script Properties Apps Script | Server-side validation — jika client kirim folderId yang berbeda, upload DITOLAK dengan error jelas. |
+
+**Kenapa dua tempat?** Ini adalah lapisan keamanan ganda:
+- Frontend memastikan Anda tidak lupa set folder ID (build gagal jika placeholder).
+- Backend memastikan client tidak bisa memaksa upload ke folder lain (misal folder site lain).
+
+#### 13.8.2 Jika Tidak Sama — Apa yang Terjadi?
+
+Jika `attachmentFolderId` di frontend **berbeda** dengan `DRIVE_FOLDER_ID` di backend:
+- Upload lampiran akan **GAGAL** dengan pesan error yang jelas: *"Attachment folder mismatch"*.
+- Transaksi tetap bisa disimpan (data transaksi tidak hilang), hanya lampiran yang tidak terupload.
+- Ini disengaja — **lebih baik gagal dengan jelas daripada diam-diam upload ke folder salah**.
+
+#### 13.8.3 Langkah Setup
+
+1. Buat folder di Google Drive akun site Anda sendiri (misal "GATE Attachments - Site X")
+2. Copy ID folder dari URL (bagian setelah `folders/`)
+3. Masukkan ke `attachmentFolderId` di `gate.config.local.json` (atau `gate.config.json` jika build via Actions)
+4. Masukkan nilai **SAMA PERSIS** ke `DRIVE_FOLDER_ID` di Script Properties Apps Script
+5. Test: upload satu lampiran dari aplikasi → cek apakah file muncul di folder Drive Anda
+
+> ✅ **Tips:** Jika upload gagal dengan pesan "Attachment folder mismatch", berarti kedua nilai tidak cocok. Periksa kembali `attachmentFolderId` di config frontend dan `DRIVE_FOLDER_ID` di Script Properties — pastikan sama persis (tidak ada spasi, tidak ada karakter tambahan).
+
+---
+
+### 13.9 Troubleshooting
+
+| Masalah | Cara Cek | Solusi |
+|---|---|---|
+| **Webhook 404** | Buka URL webhook langsung di browser — jika muncul "Script function not found" atau halaman error, URL salah | Pastikan URL berakhiran `/exec` dan deployment sudah di-publish dengan benar. Cek juga deployment ID-nya. |
+| **Webhook 403 (Forbidden)** | Cek "Who has access" di deployment settings | Harus diset ke **"Anyone"**. Jika sudah "Anyone" tapi masih 403, coba buat deployment baru (bukan edit yang lama). |
+| **CORS error** | Buka DevTools → Console / Network → lihat error CORS | CORS error biasanya berarti webhook URL salah / tidak merespons. Cek: (1) URL tepat, (2) deployment sukses, (3) tidak ada error eksekusi. Coba buka URL webhook langsung di tab baru. |
+| **Login gagal tanpa pesan jelas** | Buka DevTools → Network → klik request login → lihat response | Cek apakah response `success: false` dengan `error` tertentu. Atau cek execution log di Apps Script. |
+| **Eksekusi webhook error / timeout** | Apps Script → **Executions** (di sidebar kiri) | Lihat baris mana yang error. Batas eksekusi Apps Script adalah **6 menit** per eksekusi. Jika transaksi sangat banyak, operasi baca/tulis besar bisa timeout — coba operasi yang lebih kecil. |
+| **Quota Apps Script habis** | Apps Script → Executions → lihat ada error "Service invoked too many times" | Ada batas kuota harian (baca/tulis sheet, Drive API, UrlFetch). Tunggu sampai kuota reset ( tengah malam waktu Pacific). |
+| **Lampiran tidak terupload (error "Attachment folder mismatch")** | Buka DevTools → Network → lihat response upload | Berarti `attachmentFolderId` di config frontend **tidak sama** dengan `DRIVE_FOLDER_ID` di Script Properties. Pastikan kedua nilai SAMA PERSIS. (Lihat §13.8) |
+| **Lampiran tidak terupload (error lain)** | Cek `DRIVE_FOLDER_ID` di Script Properties dan pastikan akun yang deploy punya akses ke folder itu | Jika folder ID salah atau tidak ada izin, webhook akan return error jelas. Pastikan folder ada dan akun deploy punya izin edit. |
+| **Sinkronisasi cross-device tidak jalan** | Login dari dua device → Pengaturan → Sesi Aktif. Jika hanya muncul 1 device, Firestore tidak berfungsi. | Cek `FIRESTORE_PROJECT_ID` dan `FIRESTORE_DATABASE_ID` di Script Properties. Pastikan project Firebase Anda sendiri. Ingat: **Firestore yang gagal TIDAK menampilkan error di UI** — ini normal, bukan bug. |
 
 ---
 
