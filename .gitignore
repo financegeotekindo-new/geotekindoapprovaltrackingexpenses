@@ -7,6 +7,11 @@ coverage/
 .env*
 !.env.example
 
+# v3.18.1: local per-site override for gate.config.json — real endpoints and
+# secrets stay OUT of Git (never commit this file). Precedence when present:
+# gate.config.local.json > gate.config.json (merged by the gateSiteConfig
+# plugin at build time; see vite.config.ts).
+gate.config.local.json
 
 # v3.14.3 P1-4: generated at build time by generateVersionJson() in vite.config.ts
 public/version.json

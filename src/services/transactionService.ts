@@ -2,6 +2,7 @@ import { Transaction, NewTransactionPayload, UserProfile, SystemSettings } from 
 import { mapCategoryToCoa } from './coaEngine';
 import { parseCurrency, formatRupiah, parseSheetDate } from '../utils/formatters';
 import { saveTransactionsToCloud } from './firestoreService';
+import { SITE_CONFIG } from '../config/siteConfig';
 
 const STORAGE_KEY = 'gate_petty_cash_transactions_v40_clean';
 const SETTINGS_KEY = 'gate_petty_cash_settings_v40';
@@ -60,7 +61,7 @@ export const DEFAULT_SETTINGS: SystemSettings = {
   COA_PPH23: '22211601 + JTW4300143 PPh 23',
   COA_PPH21: '22211601 + JTW4300141 PPh 21',
   COA_PPH42: '22211601 + JTW4300148 PPh 4(2)',
-  ATTACHMENT_FOLDER_ID: '1oymhFS4_1a_UIjGgoX8c6dqEMoBSWDBP',
+  ATTACHMENT_FOLDER_ID: SITE_CONFIG.attachmentFolderId || '',
   FOLDER_EXPORT_ID: '1kCg7M59Uku2KEXpGlG5OoZoiPjMtxGhL',
   COMPANY_LOGO_URL: '',
   APP_LOGO_URL: '',

@@ -60,7 +60,7 @@ function generateVersionJson() {
 }
 
 /**
- * GATE v3.18.0 — Per-site configuration plugin (P1 + P2 + P3).
+ * GATE v3.18.0/v3.18.1 — Per-site configuration plugin (P1 + P2 + P3).
  *
  * Single source of truth: `gate.config.json` at the repo root. The committed
  * template ships REPLACE_ME placeholders; each deployment site supplies real
@@ -69,99 +69,163 @@ function generateVersionJson() {
  * .github/workflows/deploy-pages.yml.
  *
  * Responsibilities:
- *  - Load gate.config.json, apply GATE_* env overrides, then VALIDATE.
- *    A missing file, a placeholder value, or a webhook URL that is not a
- *    valid Apps Script /exec endpoint FAILS THE BUILD LOUDLY. This is the
- *    anti-cross-site-write gate: a copied site can never build (let alone
- *    silently post vouchers into another site's spreadsheet) unconfigured.
+ *  - Load gate.config.json, apply the gitignored gate.config.local.json
+ *    override (v3.18.1 — local wins per key), then VALIDATE the merged
+ *    config. A missing file, a placeholder value, or a webhook URL that is
+ *    not a valid Apps Script /exec endpoint FAILS THE BUILD LOUDLY. This is
+ *    the anti-cross-site-write gate: a copied site can never build (let
+ *    alone silently post vouchers into another site's spreadsheet)
+ *    unconfigured.
  *  - Set vite `base` from deployBase (works at root '/' AND '/repo/'
  *    sub-paths — P3).
+ *  - Inject the local override deltas into the browser bundle via `define`
+ *    (__GATE_LOCAL_OVERRIDE_JSON__) so src/config/siteConfig.ts sees the
+ *    SAME merged config this plugin validated.
  *  - Emit public/manifest.webmanifest with start_url/scope "./" and the
  *    configured names/colors (P2).
  *  - Compile scripts/sw.template.js → dist/sw.js with the version-keyed
  *    cache name gate-static-v<version> (P2, replaces v3.15.10 blanket wipe).
  *  - Copy dist/index.html → dist/404.html so GitHub Pages (no rewrite
  *    support) hands deep links back to the SPA (P3).
- *
- * `src/config/siteConfig.ts` reads the same file so runtime code and Node
- * verify scripts see exactly what this plugin validated.
  */
 function gateSiteConfig() {
   const rootDir = import.meta.dirname || '.';
   const configPath = path.resolve(rootDir, 'gate.config.json');
+  const localConfigPath = path.resolve(rootDir, 'gate.config.local.json');
+
+  interface MergedGateConfig {
+    siteId: string;
+    appName: string;
+    appShortName: string;
+    appTitle: string;
+    webhookUrl: string;
+    webhookSecret: string;
+    attachmentFolderId: string;
+    deployBase: string;
+    themeColor: string;
+    backgroundColor: string;
+  }
 
   const fail = (message: string): never => {
     throw new Error(
       `\n[GATE] gate.config.json invalid — build stopped.\n  ${message}\n` +
-        `  Fix: edit gate.config.json at the repo root with this site's real values.\n` +
+        `  Fix: edit gate.config.json at the repo root with this site's real values,\n` +
+        `  or (WITHOUT committing it) create gate.config.local.json — gitignored,\n` +
+        `  takes precedence over the committed template per key.\n` +
         `  The committed template ships REPLACE_ME placeholders on purpose:\n` +
         `  a site that has not configured its own webhook must NOT build.\n`
     );
   };
 
+  /**
+   * Load the committed template ⊕ the gitignored local override (local wins
+   * per key) and validate the MERGED result. Returns the merged config plus
+   * the raw local file (for the browser-bundle `define` injection).
+   */
+  const loadGateConfig = (): { cfg: MergedGateConfig; localRaw: Record<string, unknown> | null } => {
+    if (!fs.existsSync(configPath)) {
+      fail(
+        `gate.config.json not found at repo root.\n` +
+          `  It defines siteId, appName, webhookUrl, webhookSecret, attachmentFolderId,\n` +
+          `  deployBase, colors and the optional Firebase config for THIS site.`
+      );
+    }
+
+    let raw: any;
+    try {
+      raw = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
+    } catch (err: any) {
+      fail(`gate.config.json is not valid JSON: ${err?.message || err}`);
+    }
+
+    // v3.18.1: gitignored local override — real values stay out of Git.
+    // The committed template keeps placeholders; the local file wins per key.
+    let localRaw: Record<string, unknown> | null = null;
+    if (fs.existsSync(localConfigPath)) {
+      try {
+        localRaw = JSON.parse(fs.readFileSync(localConfigPath, 'utf-8'));
+        console.log(
+          '[gate-site-config] local override active: gate.config.local.json (gitignored, takes precedence)'
+        );
+      } catch (err: any) {
+        fail(`gate.config.local.json exists but is not valid JSON: ${err?.message || err}`);
+      }
+    }
+    const merged: any = { ...raw, ...(localRaw || {}) };
+
+    // The FILE is the single source of truth (the browser bundle reads it
+    // via the gate.config.json import in src/config/siteConfig.ts — env
+    // vars cannot reach the browser bundle). CI therefore rewrites this
+    // file from repository variables/secrets BEFORE building — see
+    // .github/workflows/deploy-pages.yml.
+    const cfg: MergedGateConfig = {
+      siteId: String(merged.siteId || ''),
+      appName: String(merged.appName || ''),
+      appShortName: String(merged.appShortName || merged.appName || ''),
+      appTitle: String(merged.appTitle || merged.appName || ''),
+      webhookUrl: String(merged.webhookUrl || ''),
+      webhookSecret: String(merged.webhookSecret || ''),
+      attachmentFolderId: String(merged.attachmentFolderId || ''),
+      deployBase: String(merged.deployBase || './'),
+      themeColor: String(merged.themeColor || '#00204A'),
+      backgroundColor: String(merged.backgroundColor || '#00204A')
+    };
+
+    const isPlaceholder = (v: string): boolean => !v.trim() || v.indexOf('REPLACE_ME') !== -1;
+
+    if (isPlaceholder(cfg.siteId)) fail('siteId is missing / still a placeholder.');
+    if (isPlaceholder(cfg.appName)) fail('appName is missing / still a placeholder.');
+    if (isPlaceholder(cfg.appTitle)) fail('appTitle is missing / still a placeholder.');
+    if (isPlaceholder(cfg.webhookSecret)) {
+      fail('webhookSecret is missing / still a placeholder (must match GATE_SHARED_SECRET in this site\'s Apps Script Project Settings).');
+    }
+    if (isPlaceholder(cfg.webhookUrl)) {
+      fail('webhookUrl is missing / still a placeholder.');
+    }
+    if (!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(cfg.webhookUrl)) {
+      fail(
+        `webhookUrl is not a valid Apps Script web-app endpoint:\n` +
+          `    ${cfg.webhookUrl}\n` +
+        `  Expected: https://script.google.com/macros/s/<deployment id>/exec`
+      );
+    }
+    if (isPlaceholder(cfg.attachmentFolderId)) {
+      fail(
+        `attachmentFolderId is missing / still a placeholder.\n` +
+          `  It must be THIS site's Google Drive folder id for receipts — the same\n` +
+          `  id as the backend's DRIVE_FOLDER_ID Script Property. A site that has\n` +
+          `  not configured its own attachment folder must NOT build.`
+      );
+    }
+    if (!/^[A-Za-z0-9_-]{16,}$/.test(cfg.attachmentFolderId)) {
+      fail(
+        `attachmentFolderId does not look like a Drive folder id (expected a long\n` +
+          `  alphanumeric id like '1oymhFS4...') — got: ${cfg.attachmentFolderId}`
+      );
+    }
+    // deployBase: './' | '/' | '/some-path/' — relative keeps the same
+    // bundle working at root and under /repo/ (P3 dual-deploy requirement).
+    if (!/^(?:\.\/|\/|\/[\w.-]+\/?)$/.test(cfg.deployBase)) {
+      fail(
+        `deployBase must be './', '/' or a sub-path like '/repo-name/' — got: ${cfg.deployBase}`
+      );
+    }
+    return { cfg, localRaw };
+  };
+
   return {
     name: 'gate-site-config',
     config(_userConfig: Record<string, unknown>) {
-      if (!fs.existsSync(configPath)) {
-        fail(
-          `gate.config.json not found at repo root.\n` +
-            `  It defines siteId, appName, webhookUrl, webhookSecret, deployBase, colors\n` +
-            `  and the optional Firebase config for THIS site.`
-        );
-      }
-
-      let raw: any;
-      try {
-        raw = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
-      } catch (err: any) {
-        fail(`gate.config.json is not valid JSON: ${err?.message || err}`);
-      }
-
-      // The FILE is the single source of truth (the browser bundle reads it
-      // via the gate.config.json import in src/config/siteConfig.ts — env
-      // vars cannot reach the browser bundle). CI therefore rewrites this
-      // file from repository variables/secrets BEFORE building — see
-      // .github/workflows/deploy-pages.yml.
-      const cfg = {
-        siteId: String(raw.siteId || ''),
-        appName: String(raw.appName || ''),
-        appShortName: String(raw.appShortName || raw.appName || ''),
-        appTitle: String(raw.appTitle || raw.appName || ''),
-        webhookUrl: String(raw.webhookUrl || ''),
-        webhookSecret: String(raw.webhookSecret || ''),
-        deployBase: String(raw.deployBase || './'),
-        themeColor: String(raw.themeColor || '#00204A'),
-        backgroundColor: String(raw.backgroundColor || '#00204A')
-      };
-
-      const isPlaceholder = (v: string): boolean => !v.trim() || v.indexOf('REPLACE_ME') !== -1;
-
-      if (isPlaceholder(cfg.siteId)) fail('siteId is missing / still a placeholder.');
-      if (isPlaceholder(cfg.appName)) fail('appName is missing / still a placeholder.');
-      if (isPlaceholder(cfg.appTitle)) fail('appTitle is missing / still a placeholder.');
-      if (isPlaceholder(cfg.webhookSecret)) {
-        fail('webhookSecret is missing / still a placeholder (must match GATE_SHARED_SECRET in this site\'s Apps Script Project Settings).');
-      }
-      if (isPlaceholder(cfg.webhookUrl)) {
-        fail('webhookUrl is missing / still a placeholder.');
-      }
-      if (!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(cfg.webhookUrl)) {
-        fail(
-          `webhookUrl is not a valid Apps Script web-app endpoint:\n` +
-            `    ${cfg.webhookUrl}\n` +
-            `  Expected: https://script.google.com/macros/s/<deployment id>/exec`
-        );
-      }
-      // deployBase: './' | '/' | '/some-path/' — relative keeps the same
-      // bundle working at root and under /repo/ (P3 dual-deploy requirement).
-      if (!/^(?:\.\/|\/|\/[\w.-]+\/?)$/.test(cfg.deployBase)) {
-        fail(
-          `deployBase must be './', '/' or a sub-path like '/repo-name/' — got: ${cfg.deployBase}`
-        );
-      }
+      const { cfg, localRaw } = loadGateConfig();
 
       return {
-        base: cfg.deployBase
+        base: cfg.deployBase,
+        // v3.18.1: inject the gitignored local override deltas into the
+        // browser bundle so siteConfig.ts sees template ⊕ local — the same
+        // merged shape validated above. No local file → literal null.
+        define: {
+          __GATE_LOCAL_OVERRIDE_JSON__: localRaw ? JSON.stringify(localRaw) : 'null'
+        }
       };
     },
     writeBundle(options: { dir?: string } | undefined) {
@@ -175,24 +239,18 @@ function gateSiteConfig() {
         const version = match ? match[1] : 'unknown';
 
         // --- P2: manifest.webmanifest (start_url/scope relative to base) ---
-        const cfgJson = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
-        const cfg = {
-          appName: String(cfgJson.appName || 'GATE'),
-          appShortName: String(cfgJson.appShortName || cfgJson.appName || 'GATE'),
-          themeColor: String(cfgJson.themeColor || '#00204A'),
-          backgroundColor: String(cfgJson.backgroundColor || '#00204A')
-        };
+        const { cfg } = loadGateConfig();
         const manifest = {
           id: './',
-          name: cfg.appName,
-          short_name: cfg.appShortName,
+          name: cfg.appName || 'GATE',
+          short_name: cfg.appShortName || cfg.appName || 'GATE',
           description: 'GATE — Approval Tracking Expenses',
           start_url: './',
           scope: './',
           display: 'standalone',
           orientation: 'portrait-primary',
-          theme_color: cfg.themeColor,
-          background_color: cfg.backgroundColor,
+          theme_color: cfg.themeColor || '#00204A',
+          background_color: cfg.backgroundColor || '#00204A',
           lang: 'id',
           icons: [
             { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' },

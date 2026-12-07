@@ -11,5 +11,7 @@ jobs:
         with:
           bun-version: latest
       - run: bun install
+      # v3.18.1: typecheck gate before the build (npm script "lint" = tsc --noEmit)
+      - run: bun run lint
       - run: bun run build
       - run: bun test --if-present

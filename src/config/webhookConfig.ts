@@ -63,7 +63,15 @@ export function sanitizeWebhookUrl(_raw?: string | null): string {
  */
 export function assertCanonicalWebhookUrl(url: string): string {
   const clean = (url || '').trim();
-  if (CANONICAL_WEBHOOK_URL && clean.indexOf(CANONICAL_WEBHOOK_URL) !== 0) {
+  // v3.18.1: an EMPTY canonical is itself a broken state — a misconfigured
+  // build must fail loud here instead of the check silently passing every
+  // URL through (the old `if (CANONICAL_WEBHOOK_URL && ...)` guard let any
+  // url through when the canonical was empty, which is exactly the
+  // quiet-cross-site hole this assertion exists to close).
+  if (!CANONICAL_WEBHOOK_URL) {
+    throw new Error('[GATE] Canonical webhook URL is not configured (gate.config.json webhookUrl) — refusing to call an unknown endpoint: ' + clean.slice(0, 60));
+  }
+  if (clean.indexOf(CANONICAL_WEBHOOK_URL) !== 0) {
     throw new Error('[GATE] URL Webhook non-kanonik diblokir demi keamanan: ' + clean.slice(0, 60) + '...');
   }
   return clean;

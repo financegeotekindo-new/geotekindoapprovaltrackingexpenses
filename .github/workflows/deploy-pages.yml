@@ -10,6 +10,7 @@
 #                 GATE_APP_SHORT_NAME  e.g. "GATE"          (home-screen label)
 #                 GATE_APP_TITLE       e.g. "GATE - Geotekindo Approval Tracking Expenses"
 #                 GATE_WEBHOOK_URL     this site's Apps Script /exec URL
+#                 GATE_ATTACHMENT_FOLDER_ID  this site's Drive folder id for receipts
 #     Secrets:    GATE_WEBHOOK_SECRET this site's GATE_SHARED_SECRET (Apps Script Project Settings)
 #                 GATE_FIREBASE_JSON   (optional) JSON firebase block for gate.config.json
 #   Settings → Pages → Source: GitHub Actions
@@ -52,6 +53,7 @@ jobs:
           GATE_APP_SHORT_NAME: ${{ vars.GATE_APP_SHORT_NAME }}
           GATE_APP_TITLE: ${{ vars.GATE_APP_TITLE }}
           GATE_WEBHOOK_URL: ${{ vars.GATE_WEBHOOK_URL }}
+          GATE_ATTACHMENT_FOLDER_ID: ${{ vars.GATE_ATTACHMENT_FOLDER_ID }}
           GATE_WEBHOOK_SECRET: ${{ secrets.GATE_WEBHOOK_SECRET }}
           GATE_FIREBASE_JSON: ${{ secrets.GATE_FIREBASE_JSON }}
           REPO_NAME: ${{ github.event.repository.name }}
@@ -72,6 +74,7 @@ jobs:
               appTitle: v("GATE_APP_TITLE", template.appTitle || template.appName),
               webhookUrl: v("GATE_WEBHOOK_URL", template.webhookUrl),
               webhookSecret: v("GATE_WEBHOOK_SECRET", template.webhookSecret),
+              attachmentFolderId: v("GATE_ATTACHMENT_FOLDER_ID", template.attachmentFolderId),
               deployBase,
               themeColor: template.themeColor || "#00204A",
               backgroundColor: template.backgroundColor || "#00204A",

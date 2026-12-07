@@ -1,6 +1,7 @@
 // Service to upload attachments to Google Drive via Workspace REST API (Client-side)
 // Adheres strictly to least privilege scope and bearer token pattern
 import { getWebhookUrl, getWebhookAuthKey, getActorEmail } from './autoSyncService';
+import { SITE_CONFIG } from '../config/siteConfig';
 
 export interface UploadResult {
   success: boolean;
@@ -130,10 +131,14 @@ export async function fetchDriveFileBlob(
 }
 
 /**
- * Root Attachment Folder provided by Finance Geotekindo
- * Link: https://drive.google.com/drive/folders/1oymhFS4_1a_UIjGgoX8c6dqEMoBSWDBP
+ * Root attachment folder for THIS site — per-site config since v3.18.1
+ * (gate.config.json field `attachmentFolderId`; the committed template ships
+ * REPLACE_ME and the build fails until a real folder id is provided). Must
+ * match the backend's DRIVE_FOLDER_ID Script Property — the backend
+ * validates the client folderId against it and fails loud on mismatch, so a
+ * copied site can never upload receipts into another site's Drive folder.
  */
-export const ROOT_ATTACHMENT_FOLDER_ID = '1oymhFS4_1a_UIjGgoX8c6dqEMoBSWDBP';
+export const ROOT_ATTACHMENT_FOLDER_ID: string = String(SITE_CONFIG.attachmentFolderId || '').trim();
 
 export interface DriveFolderItem {
   id: string;

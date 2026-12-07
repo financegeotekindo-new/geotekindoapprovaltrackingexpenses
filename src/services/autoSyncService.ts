@@ -79,13 +79,12 @@ export function saveAutoSyncMetadata(meta: { lastSyncTime: string | null; synced
   } catch {}
 }
 
-import webhookGsRaw from '../../webhook.gs?raw';
-
-/**
- * Official Google Apps Script Code for Super Admin (loaded directly from canonical webhook.gs).
- * Deploy as Web App ("Execute as: Me", "Who has access: Anyone").
- */
-export const APPS_SCRIPT_WEBHOOK_CODE: string = webhookGsRaw;
+// v3.18.1: the full webhook.gs backend source is NO LONGER imported raw
+// into the frontend (`webhook.gs?raw` shipped the whole server code inside
+// the dist bundle — anyone opening the deployed app could read it). The
+// Super Admin deploy flow now points at the repo file instead: copy
+// webhook.gs from this site's code repository. The version the frontend
+// displays already comes from src/config/version.ts.
 
 function blobToBase64(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {

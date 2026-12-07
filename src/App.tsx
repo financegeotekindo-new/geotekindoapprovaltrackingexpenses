@@ -54,7 +54,6 @@ import {
   BookOpen,
   Unlink,
   Table,
-  Copy,
   Edit3,
   Save,
   Wallet,
@@ -176,8 +175,7 @@ import {
   saveWebhookAuthKey,
   testWebhookConnection,
   syncApprovalStatusToWorkspace,
-  deleteTransactionFromWorkspace,
-  APPS_SCRIPT_WEBHOOK_CODE
+  deleteTransactionFromWorkspace
 } from './services/autoSyncService';
 import { getResolvedWebhookEndpoint } from './config/webhookConfig';
 import {
@@ -703,8 +701,9 @@ export default function App() {
     return () => window.removeEventListener('online', handleOnline);
   }, [googleToken, sheetIdInput, pendingSyncCount]);
 
-  // Google Drive Root Attachment Folder State (1oymhFS4_1a_UIjGgoX8c6dqEMoBSWDBP)
-  const [attachmentRootFolderId, setAttachmentRootFolderId] = useState(ROOT_ATTACHMENT_FOLDER_ID);
+  // Google Drive Root Attachment Folder — v3.18.1: per-site constant from
+  // gate.config.json (attachmentFolderId). Formerly a useState with a dead
+  // setter; the value never changes at runtime, so the dead state is gone.
   const [driveFolderItems, setDriveFolderItems] = useState<DriveFolderItem[] | null>(null);
   const [isLoadingDriveFolder, setIsLoadingDriveFolder] = useState(false);
   const [driveFolderError, setDriveFolderError] = useState<string | null>(null);
@@ -1302,7 +1301,7 @@ export default function App() {
       finalUpdates.attachmentIds = finalAttachmentIds;
 
       try {
-        const uploadRes = await uploadAttachmentsForTransaction(editingTx, renamedFiles, attachmentRootFolderId);
+        const uploadRes = await uploadAttachmentsForTransaction(editingTx, renamedFiles, ROOT_ATTACHMENT_FOLDER_ID);
         if (uploadRes.uploadedUrls && uploadRes.uploadedUrls.length > 0) {
           finalUpdates.attachmentUrls = uploadRes.uploadedUrls.join(', ');
         }
@@ -2162,7 +2161,7 @@ export default function App() {
     setIsLoadingDriveFolder(true);
     setDriveFolderError(null);
     try {
-      const res = await listDriveFolderContents(attachmentRootFolderId, googleToken);
+      const res = await listDriveFolderContents(ROOT_ATTACHMENT_FOLDER_ID, googleToken);
       if (res.success) {
         setDriveFolderItems(res.items);
         showToast(`Folder Google Drive terbaca: ${res.items.length} item ditemukan.`, 'ok');
@@ -6770,7 +6769,7 @@ export default function App() {
                         </span>
                       </div>
                       <p className="text-[11px] text-slate-500 mt-0.5">
-                        Folder ID: <code className="font-mono text-teal-800 bg-teal-50 px-1 py-0.5 rounded border border-teal-200 text-[10px]">{attachmentRootFolderId}</code>
+                        Folder ID: <code className="font-mono text-teal-800 bg-teal-50 px-1 py-0.5 rounded border border-teal-200 text-[10px]">{ROOT_ATTACHMENT_FOLDER_ID}</code>
                       </p>
                     </div>
                   </div>
@@ -6786,7 +6785,7 @@ export default function App() {
                       <span>{isLoadingDriveFolder ? t.settingsLoading : t.settingsViewContentsBtn}</span>
                     </button>
                     <a
-                      href={`https://drive.google.com/drive/folders/${attachmentRootFolderId}`}
+                      href={`https://drive.google.com/drive/folders/${ROOT_ATTACHMENT_FOLDER_ID}`}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="px-3 py-1.5 rounded-lg bg-[#00204A] hover:bg-[#002B7F] text-white text-xs font-bold flex items-center gap-1.5 transition shadow-xs"
@@ -8127,35 +8126,26 @@ export default function App() {
                     </p>
                   </div>
 
-                  {/* Copy Script Button */}
+                  {/* Copy Script Button — v3.18.1: the backend source is no longer
+                      bundled inside the app; the Super Admin copies webhook.gs
+                      from the site's code repository instead. */}
                   <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-bold text-slate-800">
-                        {language === 'zh' ? '步骤 1：复制 Apps Script 代码' : language === 'en' ? 'Step 1: Copy Apps Script Code' : 'Langkah 1: Salin Kode Apps Script'}
+                        {language === 'zh' ? '步骤 1：获取 Apps Script 代码' : language === 'en' ? 'Step 1: Get the Apps Script Code' : 'Langkah 1: Ambil Kode Apps Script'}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          navigator.clipboard.writeText(APPS_SCRIPT_WEBHOOK_CODE);
-                          showToast(
-                            language === 'zh'
-                              ? 'Webhook.gs 代码已复制到剪贴板！'
-                              : language === 'en'
-                                ? 'Webhook.gs code copied to clipboard!'
-                                : 'Kode Webhook.gs berhasil disalin ke clipboard!',
-                            'ok'
-                          );
-                        }}
-                        className="px-3 py-1 bg-[#00204A] hover:bg-[#002B7F] text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition shadow-xs"
-                      >
-                        <Copy className="w-3.5 h-3.5 text-teal-300" />
-                        <span>{language === 'zh' ? '复制 Webhook.gs 代码' : language === 'en' ? 'Copy Webhook.gs Code' : 'Salin Kode Webhook.gs'}</span>
-                      </button>
                     </div>
+                    <p className="text-[11px] leading-relaxed text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2">
+                      {language === 'zh'
+                        ? <>v3.18.1 起后端源码不再打包进本应用（任何人都无法从部署页面读到服务器代码）。请打开你站点代码仓库中的 <strong>webhook.gs</strong> 文件，全选复制其内容，然后粘贴到下方第 3 步。</>
+                        : language === 'en'
+                          ? <>Since v3.18.1 the backend source is no longer bundled inside this app (nobody can read the server code from the deployed page). Open the <strong>webhook.gs</strong> file in your site's code repository, copy its full content, and paste it in step 3 below.</>
+                          : <>Mulai v3.18.1 kode backend tidak lagi dibundel di dalam aplikasi ini (tidak ada yang bisa membaca kode server dari halaman yang dideploy). Buka file <strong>webhook.gs</strong> di repo kode site Anda, salin seluruh isinya, lalu tempel pada langkah 3 di bawah.</>}
+                    </p>
                     <ol className="text-[11px] text-slate-600 space-y-1.5 list-decimal pl-4 leading-relaxed">
                       <li>Buka spreadsheet Google Anda (Tab <span className="font-mono font-bold text-[#00204A]">db</span>).</li>
                       <li>Klik menu <strong>Ekstensi (Extensions) &gt; Apps Script</strong>.</li>
-                      <li>Hapus kode bawaan (atau buat file baru), tempel kode yang sudah disalin di atas, lalu <strong>Simpan</strong> (Ctrl+S).</li>
+                      <li>Hapus kode bawaan (atau buat file baru), tempel isi <strong>webhook.gs</strong> yang Anda salin dari repo, lalu <strong>Simpan</strong> (Ctrl+S).</li>
                       <li>
                         Jika membuat penerapan pertama: Klik <strong>Terapkan (Deploy) &gt; Penerapan Baru (New Deployment)</strong>.
                         <br />

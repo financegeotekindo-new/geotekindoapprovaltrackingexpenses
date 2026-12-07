@@ -1,7 +1,7 @@
 /**
  * GATE APP - CENTRALIZED GOOGLE WORKSPACE BRIDGE (Webhook.gs)
  * PT. GEOTEKINDO - PETTY CASH SYSTEM
- * VERSION: v3.18.0
+ * VERSION: v3.18.1
  * 
  * =========================================================================
  * DAFTAR PERBAIKAN 10 BUG UTAMA, TAB CASHONHAND & FITUR IDEMPOTENCY WAJIB:
@@ -38,7 +38,7 @@
  * 7. Tempelkan URL tersebut ke aplikasi GATE di menu 'Google Workspace Terpusat'.
  */
 
-var GATE_BACKEND_VERSION = 'v3.18.0';
+var GATE_BACKEND_VERSION = 'v3.18.1';
 
 var TARGET_SPREADSHEET_ID = (function() {
   try {
@@ -2612,7 +2612,11 @@ function handleChangePassword(ss, data) {
 //
 // Konfigurasi mengikuti aturan "no hard-coded config": FIRESTORE_PROJECT_ID
 // dan FIRESTORE_DATABASE_ID dibaca dari Script Properties (bisa di-override
-// kapan saja), dengan fallback default agar tetap jalan tanpa setup ekstra.
+// kapan saja). v3.18.1: TIDAK ADA fallback default — tanpa kedua property
+// ini mirror Firestore dilewati secara eksplisit (Logger.log) dan sesi
+// tetap berjalan normal dari store sheet/cache. `firebase: null` adalah
+// deployment yang legal. JANGAN pernah mengisi property ini dengan project
+// milik site lain.
 // =========================================================================
 
 var FIRESTORE_PROJECT_ID = (function() {
@@ -2620,7 +2624,7 @@ var FIRESTORE_PROJECT_ID = (function() {
     var v = PropertiesService.getScriptProperties().getProperty('FIRESTORE_PROJECT_ID');
     if (v) return v;
   } catch (e) {}
-  return 'brave-synthesis-2mn89';
+  return '';
 })();
 
 var FIRESTORE_DATABASE_ID = (function() {
@@ -2628,7 +2632,7 @@ var FIRESTORE_DATABASE_ID = (function() {
     var v = PropertiesService.getScriptProperties().getProperty('FIRESTORE_DATABASE_ID');
     if (v) return v;
   } catch (e) {}
-  return 'ai-studio-gate-62df1fb6-23d7-46d1-9920-9c73c61ac6da';
+  return '';
 })();
 
 // Token sesi: 64 karakter hex — SHA-256 atas entropi gabungan (2x UUID +
@@ -2686,6 +2690,13 @@ function _saveNativeSessions_(email, sessions) {
 
 function _fsFetch_(method, path, payload) {
   try {
+    // v3.18.1: tanpa FIRESTORE_PROJECT_ID / FIRESTORE_DATABASE_ID mirror
+    // Firestore dilewati secara EKSPLISIT (bukan gagal diam-diam ke project
+    // default orang lain). `firebase: null` adalah deployment legal.
+    if (!FIRESTORE_PROJECT_ID || !FIRESTORE_DATABASE_ID) {
+      Logger.log('Firestore mirror skipped: not configured');
+      return { code: 0, body: null, raw: '' };
+    }
     var fetchSvc = (typeof UrlFetchApp !== 'undefined') ? UrlFetchApp : null;
     if (!fetchSvc) return { code: 0, body: null, raw: '' };
     var opts = {
@@ -2712,6 +2723,12 @@ function _fsFetch_(method, path, payload) {
 // Varian untuk resource name absolut (doc.name dari hasil list).
 function _fsFetchAbs_(method, resourceName, payload) {
   try {
+    // v3.18.1: sama seperti _fsFetch_ — mirror Firestore tanpa konfigurasi
+    // dilewati secara eksplisit, bukan menulis ke project orang lain.
+    if (!FIRESTORE_PROJECT_ID || !FIRESTORE_DATABASE_ID) {
+      Logger.log('Firestore mirror skipped: not configured');
+      return { code: 0, body: null, raw: '' };
+    }
     var fetchSvc = (typeof UrlFetchApp !== 'undefined') ? UrlFetchApp : null;
     if (!fetchSvc) return { code: 0, body: null, raw: '' };
     var opts = {
@@ -3939,7 +3956,20 @@ function handlePayload(data) {
   // PERBAIKAN 6: Gagal dengan pesan jika folderId tidak ditemukan (TIDAK diam-diam masuk ke My Drive)
   // PERBAIKAN REGEX: Bersihkan spasi base64 dengan /\s+/g
   if (action === 'upload_attachment') {
-    var folderId = data.folderId || DEFAULT_FOLDER_ID;
+    // v3.18.1: folderId dari klien tidak lagi bisa MENIMPA konfigurasi
+    // backend. Folder efektif adalah DRIVE_FOLDER_ID (Script Property);
+    // folderId dari klien DIVALIDASI terhadapnya dan mismatch gagal
+    // fail-loud — satu site tidak pernah bisa menulis nota ke Drive
+    // folder site lain secara diam-diam.
+    var clientFolderId = String((data && data.folderId) || '');
+    var folderId = clientFolderId || DEFAULT_FOLDER_ID;
+    if (clientFolderId && DEFAULT_FOLDER_ID && clientFolderId !== DEFAULT_FOLDER_ID) {
+      return jsonResponse({
+        success: false,
+        error: 'Attachment folder mismatch: client folderId (' + clientFolderId + ') does not match the backend DRIVE_FOLDER_ID (' + DEFAULT_FOLDER_ID + '). Set DRIVE_FOLDER_ID in Apps Script Script Properties (and attachmentFolderId in gate.config.json) to THIS site\'s folder.',
+        folderMismatch: true
+      }, reqIdempotencyKey);
+    }
     var projectCode = data.projectCode || '26IN04';
     var fileName = data.fileName || ('Nota_' + (new Date()).getTime() + '.pdf');
     var rawBase64 = String(data.base64Data || '');

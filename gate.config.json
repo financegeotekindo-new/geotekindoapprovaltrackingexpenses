@@ -5,6 +5,7 @@
   "appTitle": "GATE - Approval Tracking Expenses",
   "webhookUrl": "https://script.google.com/macros/s/REPLACE_ME/exec",
   "webhookSecret": "REPLACE_ME",
+  "attachmentFolderId": "REPLACE_ME",
   "deployBase": "./",
   "themeColor": "#00204A",
   "backgroundColor": "#00204A",

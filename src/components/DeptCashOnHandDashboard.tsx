@@ -51,7 +51,9 @@ import {
 } from '../services/cashOnHandService';
 import { formatRupiah, formatToDmy, parseCurrency } from '../utils/formatters';
 import { CONTAINER_SPREADSHEET_ID } from '../services/sheetInspector';
-import { APPS_SCRIPT_WEBHOOK_CODE } from '../services/autoSyncService';
+// v3.18.1: APPS_SCRIPT_WEBHOOK_CODE (raw webhook.gs import) removed — the
+// backend source no longer ships inside the frontend bundle. The "OPSI 3"
+// card below points at the repo file instead.
 // v3.15.7 FIX-1: share the app-wide reconciliation gate so this view's CoH
 // numbers obey the same equal-content / stale-late rules as App.tsx.
 import { reconcile, stableContentHash, ReconcileSource } from '../services/dataReconciler';
@@ -194,7 +196,6 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
     needScriptUpdate?: boolean;
   } | null>(null);
   const [copiedHeaders, setCopiedHeaders] = useState(false);
-  const [copiedCode, setCopiedCode] = useState(false);
 
   // Modal State
   const [showAddModal, setShowAddModal] = useState(false);
@@ -341,13 +342,6 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
     setCopiedHeaders(true);
     showToast(t.deptCashHeadersCopied, 'ok');
     setTimeout(() => setCopiedHeaders(false), 3000);
-  };
-
-  const handleCopyWebhookCode = () => {
-    navigator.clipboard.writeText(APPS_SCRIPT_WEBHOOK_CODE);
-    setCopiedCode(true);
-    showToast(t.deptCashCodeCopied, 'ok');
-    setTimeout(() => setCopiedCode(false), 3000);
   };
 
   const handleOpenAddModal = (defaultDept?: string) => {
@@ -1374,23 +1368,11 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
                 <p className="text-[11px] text-slate-500 leading-snug">
                   {t.deptCashOpt3Desc}
                 </p>
-                <button
-                  type="button"
-                  onClick={handleCopyWebhookCode}
-                  className="py-1.5 px-3 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5 transition"
-                >
-                  {copiedCode ? (
-                    <>
-                      <Check className="w-3.5 h-3.5 text-emerald-600" />
-                      <span className="text-emerald-700">{t.deptCashCodeCopiedBadge}</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5 text-slate-500" />
-                      <span>{t.deptCashCopyCodeBtn}</span>
-                    </>
-                  )}
-                </button>
+                {/* v3.18.1: the backend source is no longer bundled inside the
+                    app — point the Super Admin at the repo file instead. */}
+                <p className="text-[10px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2 leading-snug">
+                  {t.deptCashCodeFromRepo}
+                </p>
               </div>
             </div>
 

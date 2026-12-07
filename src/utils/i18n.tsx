@@ -760,7 +760,6 @@ export interface Translations {
   deptCashServerUnreachable: string;
   deptCashCreateSheetFailed: string;
   deptCashHeadersCopied: string;
-  deptCashCodeCopied: string;
   deptCashErrAmount: string;
   deptCashErrDept: string;
   deptCashSaveFailed: string;
@@ -862,8 +861,7 @@ export interface Translations {
   deptCashOpenSheetBtn: string;
   deptCashOpt3Title: string;
   deptCashOpt3Desc: string;
-  deptCashCodeCopiedBadge: string;
-  deptCashCopyCodeBtn: string;
+  deptCashCodeFromRepo: string;
   deptCashRecheckBtn: string;
   deptCashCloseBtn: string;
   // ---- v3.16.4 Phase 1 MVP: project scoping (kit keys; projectCode/projectSite
@@ -1734,7 +1732,6 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     deptCashServerUnreachable: 'Tidak dapat terhubung ke server, coba lagi.',
     deptCashCreateSheetFailed: 'Gagal membuat sheet: {msg}',
     deptCashHeadersCopied: '10 Header berhasil disalin! Silakan tempel (Paste) di sel A1 sheet CashOnHand.',
-    deptCashCodeCopied: 'Kode Webhook.gs terbaru berhasil disalin ke clipboard!',
     deptCashErrAmount: 'Harap masukkan nominal transfer yang valid.',
     deptCashErrDept: 'Harap pilih atau isi departemen tujuan.',
     deptCashSaveFailed: 'Gagal mencatat distribusi: {msg}',
@@ -1836,8 +1833,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     deptCashOpenSheetBtn: 'Buka Spreadsheet Google',
     deptCashOpt3Title: 'Opsi 3: Update Kode Webhook.gs di Google Apps Script',
     deptCashOpt3Desc: 'Jika Anda menggunakan koneksi Webhook permanen, salin kode terbaru ini ke Google Apps Script editor lalu terapkan versi baru agar webhook dapat membuat sheet secara otomatis.',
-    deptCashCodeCopiedBadge: 'Kode Webhook.gs Disalin!',
-    deptCashCopyCodeBtn: 'Salin Kode Webhook.gs Terbaru',
+    deptCashCodeFromRepo: 'v3.18.1: kode backend tidak lagi dibundel di dalam aplikasi ini. Buka file webhook.gs di repo kode site Anda, salin seluruh isinya, lalu tempel ke editor Google Apps Script.',
     deptCashRecheckBtn: 'Cek Ulang Spreadsheet',
     deptCashCloseBtn: 'Tutup',
     // ---- v3.16.4 Phase 1 MVP: project scoping ----
@@ -2704,7 +2700,6 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     deptCashServerUnreachable: 'Cannot connect to server, please try again.',
     deptCashCreateSheetFailed: 'Failed to create sheet: {msg}',
     deptCashHeadersCopied: '10 headers copied! Please paste them into cell A1 of the CashOnHand sheet.',
-    deptCashCodeCopied: 'Latest Webhook.gs code copied to clipboard!',
     deptCashErrAmount: 'Please enter a valid transfer amount.',
     deptCashErrDept: 'Please select or enter the target department.',
     deptCashSaveFailed: 'Failed to record distribution: {msg}',
@@ -2806,8 +2801,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     deptCashOpenSheetBtn: 'Open Google Spreadsheet',
     deptCashOpt3Title: 'Option 3: Update Webhook.gs Code in Google Apps Script',
     deptCashOpt3Desc: 'If you use a permanent Webhook connection, copy this latest code into the Google Apps Script editor and deploy the new version so the webhook can create sheets automatically.',
-    deptCashCodeCopiedBadge: 'Webhook.gs Code Copied!',
-    deptCashCopyCodeBtn: 'Copy Latest Webhook.gs Code',
+    deptCashCodeFromRepo: 'v3.18.1: the backend code is no longer bundled inside this app. Open the webhook.gs file in your site\'s code repository, copy its full content, and paste it into the Google Apps Script editor.',
     deptCashRecheckBtn: 'Re-check Spreadsheet',
     deptCashCloseBtn: 'Close',
     // ---- v3.16.4 Phase 1 MVP: project scoping ----
@@ -3674,7 +3668,6 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     deptCashServerUnreachable: '无法连接服务器，请重试。',
     deptCashCreateSheetFailed: '创建工作表失败：{msg}',
     deptCashHeadersCopied: '10 个表头已复制！请粘贴到 CashOnHand 工作表的 A1 单元格。',
-    deptCashCodeCopied: '最新的 Webhook.gs 代码已复制到剪贴板！',
     deptCashErrAmount: '请输入有效的转账金额。',
     deptCashErrDept: '请选择或输入目标部门。',
     deptCashSaveFailed: '记录分配失败：{msg}',
@@ -3776,8 +3769,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     deptCashOpenSheetBtn: '打开 Google 电子表格',
     deptCashOpt3Title: '选项 3：在 Google Apps Script 中更新 Webhook.gs 代码',
     deptCashOpt3Desc: '如果您使用永久 Webhook 连接，请将此最新代码复制到 Google Apps Script 编辑器并部署新版本，以便 webhook 能够自动创建工作表。',
-    deptCashCodeCopiedBadge: 'Webhook.gs 代码已复制！',
-    deptCashCopyCodeBtn: '复制最新 Webhook.gs 代码',
+    deptCashCodeFromRepo: 'v3.18.1 起后端源码不再打包进应用内。请打开你站点代码仓库中的 webhook.gs 文件，全选复制其内容，再粘贴到 Google Apps Script 编辑器。',
     deptCashRecheckBtn: '重新检查电子表格',
     deptCashCloseBtn: '关闭',
     // ---- v3.16.4 Phase 1 MVP: project scoping ----
