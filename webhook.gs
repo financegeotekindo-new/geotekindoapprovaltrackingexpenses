@@ -1,7 +1,7 @@
 /**
  * GATE APP - CENTRALIZED GOOGLE WORKSPACE BRIDGE (Webhook.gs)
  * PT. GEOTEKINDO - PETTY CASH SYSTEM
- * VERSION: v3.18.1
+ * VERSION: v3.18.2
  * 
  * =========================================================================
  * DAFTAR PERBAIKAN 10 BUG UTAMA, TAB CASHONHAND & FITUR IDEMPOTENCY WAJIB:
@@ -38,7 +38,7 @@
  * 7. Tempelkan URL tersebut ke aplikasi GATE di menu 'Google Workspace Terpusat'.
  */
 
-var GATE_BACKEND_VERSION = 'v3.18.1';
+var GATE_BACKEND_VERSION = 'v3.18.2';
 
 var TARGET_SPREADSHEET_ID = (function() {
   try {
@@ -53,7 +53,11 @@ var DEFAULT_FOLDER_ID = (function() {
     var id = PropertiesService.getScriptProperties().getProperty('DRIVE_FOLDER_ID');
     if (id) return id;
   } catch (e) {}
-  return '1oymhFS4_1a_UIjGgoX8c6dqEMoBSWDBP';
+  // v3.18.2: TIDAK ADA fallback default. Template ini tidak boleh berisi ID
+  // folder milik company mana pun — tanpa DRIVE_FOLDER_ID di Script
+  // Properties, upload attachment gagal fail-loud (lihat handler
+  // upload_attachment) alih-alih diam-diam menulis ke folder site lain.
+  return '';
 })();
 
 // Response JSON standar dengan caching Idempotency
@@ -3962,14 +3966,33 @@ function handlePayload(data) {
     // fail-loud — satu site tidak pernah bisa menulis nota ke Drive
     // folder site lain secara diam-diam.
     var clientFolderId = String((data && data.folderId) || '');
-    var folderId = clientFolderId || DEFAULT_FOLDER_ID;
-    if (clientFolderId && DEFAULT_FOLDER_ID && clientFolderId !== DEFAULT_FOLDER_ID) {
+    // v3.18.2: DRIVE_FOLDER_ID sekarang WAJIB (tidak ada lagi fallback literal
+    // ke folder milik company mana pun) DAN folderId dari klien juga WAJIB —
+    // backend tidak pernah memilih folder secara diam-diam. Kedua guard ini
+    // fail-loud dengan pesan yang menunjukkan persis nilai mana yang harus
+    // diperbaiki (celah v3.18.1: folderId kosong lolos via DEFAULT_FOLDER_ID).
+    if (!DEFAULT_FOLDER_ID) {
+      return jsonResponse({
+        success: false,
+        error: 'DRIVE_FOLDER_ID Script Property wajib diisi: backend tidak memiliki folder attachment yang dikonfigurasi. Set DRIVE_FOLDER_ID di Apps Script Project Settings > Script Properties ke ID folder Drive milik site ini (nilai yang sama dengan attachmentFolderId di gate.config.json).',
+        folderMismatch: true
+      }, reqIdempotencyKey);
+    }
+    if (!clientFolderId) {
+      return jsonResponse({
+        success: false,
+        error: 'Attachment upload memerlukan folderId dari klien (attachmentFolderId di gate.config.json). folderId kosong tidak lagi diterima — backend menolak memilih folder secara diam-diam.',
+        folderMismatch: true
+      }, reqIdempotencyKey);
+    }
+    if (clientFolderId !== DEFAULT_FOLDER_ID) {
       return jsonResponse({
         success: false,
         error: 'Attachment folder mismatch: client folderId (' + clientFolderId + ') does not match the backend DRIVE_FOLDER_ID (' + DEFAULT_FOLDER_ID + '). Set DRIVE_FOLDER_ID in Apps Script Script Properties (and attachmentFolderId in gate.config.json) to THIS site\'s folder.',
         folderMismatch: true
       }, reqIdempotencyKey);
     }
+    var folderId = clientFolderId;
     var projectCode = data.projectCode || '26IN04';
     var fileName = data.fileName || ('Nota_' + (new Date()).getTime() + '.pdf');
     var rawBase64 = String(data.base64Data || '');

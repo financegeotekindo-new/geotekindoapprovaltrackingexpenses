@@ -200,7 +200,7 @@ function gateSiteConfig() {
     if (!/^[A-Za-z0-9_-]{16,}$/.test(cfg.attachmentFolderId)) {
       fail(
         `attachmentFolderId does not look like a Drive folder id (expected a long\n` +
-          `  alphanumeric id like '1oymhFS4...') — got: ${cfg.attachmentFolderId}`
+          `  alphanumeric id like 'AbCdEf1234567890...') — got: ${cfg.attachmentFolderId}`
       );
     }
     // deployBase: './' | '/' | '/some-path/' — relative keeps the same
