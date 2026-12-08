@@ -767,6 +767,17 @@ export default function App() {
   }, [selectedTx?.txId, selectedTx?.attachmentUrls, selectedTx?.attachmentIds, googleToken]);
 
   useEffect(() => {
+    // v3.18.5: listener toast config-kosong didaftarkan DI SINI — di effect yang
+    // memasang sync pertama, SEBELUM panggilan sync manapun. Effect mount React
+    // berjalan berurutan sesuai urutan sumber, jadi mendaftarkan di effect
+    // belakangan (v3.18.4) membuat sync pertama berjalan tanpa listener: flag
+    // configMissingNotified sudah true dan toast tidak pernah tampil.
+    const handleSyncConfigMissing = (e: Event) => {
+      const msg = (e as CustomEvent).detail?.message;
+      if (msg) showToast(msg, 'err');
+    };
+    window.addEventListener('gate_sync_config_missing', handleSyncConfigMissing);
+
     // 1. Load local transactions immediately (first-paint placeholder only —
     // v3.15.7 FIX-1: source 'local' with stamp 0 loses any conflict against
     // sheet data and renders nothing when the sheet returns equal content).
@@ -929,6 +940,7 @@ export default function App() {
     return () => {
       restoreCancelled = true;
       if (unsubWorkspace) unsubWorkspace();
+      window.removeEventListener('gate_sync_config_missing', handleSyncConfigMissing);
     };
   }, []);
 
@@ -1006,22 +1018,14 @@ export default function App() {
         setCashOnHandEntries(getSavedCashOnHandEntries(), { source: 'sheet', stamp: Date.now() });
       }
     };
-    // v3.18.4 (A2): auto-sync yang gagal karena spreadsheetId kosong menyiarkan
-    // event ini — tampilkan toast error yang terlihat, jangan ditelan silent:true.
-    const handleSyncConfigMissing = (e: Event) => {
-      const msg = (e as CustomEvent).detail?.message;
-      if (msg) showToast(msg, 'err');
-    };
     window.addEventListener('gate_projects_updated', handleProjectsUpdated);
     window.addEventListener('gate_transactions_updated', handleTransactionsUpdated);
     window.addEventListener('gate_cash_on_hand_updated', handleCashOnHandUpdated);
-    window.addEventListener('gate_sync_config_missing', handleSyncConfigMissing);
     window.addEventListener('storage', handleStorageUpdated);
     return () => {
       window.removeEventListener('gate_projects_updated', handleProjectsUpdated);
       window.removeEventListener('gate_transactions_updated', handleTransactionsUpdated);
       window.removeEventListener('gate_cash_on_hand_updated', handleCashOnHandUpdated);
-      window.removeEventListener('gate_sync_config_missing', handleSyncConfigMissing);
       window.removeEventListener('storage', handleStorageUpdated);
     };
   }, []);

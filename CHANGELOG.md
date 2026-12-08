@@ -1,6 +1,12 @@
 # Changelog
 All notable changes to this project will be documented in this file.
 
+## [v3.18.5] - 2026-12-09
+### Toast config-kosong tidak pernah hilang lagi — listener dipasang di effect yang memasang sync pertama
+Menutup satu-satunya blocker QA atas v3.18.4 (`62a1f94e`): toast `gate_sync_config_missing` hilang total untuk user dengan `spreadsheetId` kosong. Penyebab: effect mount React berjalan berurutan sesuai urutan sumber — `autoSyncAllConnectedSheetData` pertama di-trigger oleh useEffect startup (`App.tsx` ~L767, panggilan di ~L824), sedangkan listener baru terdaftar di useEffect berikutnya (~L966); flag `configMissingNotified` sudah di-set true saat sync pertama berjalan, sehingga tidak ada toast yang pernah tampil. Tidak ada perubahan logika pajak/approval/header/PDF; semantik all-or-nothing `unifiedSheetSyncService` tidak disentuh (keputusan PM, diterima QA sebagai MEDIUM).
+- **Fix**: handler + `addEventListener('gate_sync_config_missing', ...)` dipindahkan ke **useEffect yang memasang sync pertama**, didaftarkan di bagian paling atas effect body — sebelum panggilan sync manapun di effect itu; cleanup `removeEventListener` dipasangkan di return effect yang sama. Registrasi kini mendahului panggilan sync pertama baik dalam urutan baris maupun urutan eksekusi mount.
+- **Verifikasi**: `tsc --noEmit` 0 error; `node --check webhook.gs` PASS; `verify-hf-parity` 6/6; build base `./` exit 0; base `/geotekindoapprovaltrackingexpenses/` exit 0; **build dengan `spreadsheetId` kosong exit 0**; placeholder template tetap exit 1; pengukuran statis: baris registrasi listener vs baris panggilan `autoSyncAllConnectedSheetData(` pertama di `App.tsx` — registrasi mendahului dalam urutan sumber DAN urutan eksekusi mount (effect yang sama). **Versi**: `src/config/version.ts`, header + `GATE_BACKEND_VERSION` `webhook.gs`, `CHANGELOG.md` -> v3.18.5.
+
 ## [v3.18.4] - 2026-12-07
 ### spreadsheetId kosong kini fail-loud di UI — tidak ada lagi degradasi diam + konfigurasi salah kini throw
 Menutup temuan QA atas v3.18.3 (DO NOT SHIP: `spreadsheetId` kosong menyebabkan UI degradasi diam — tombol "Buka Spreadsheet" membangun tautan `…/d//edit#gid=0` yang mendarat di halaman depan Google Sheets, dan auto-sync background berjalan dengan id kosong di bawah `silent: true` sehingga dashboard tampak kosong tanpa pesan; site admin mengira aplikasi rusak, padahal satu baris konfigurasi yang kurang). Tidak ada perubahan logika pajak/approval/header/PDF.
