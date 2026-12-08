@@ -298,7 +298,8 @@ export const HeaderFormatSetupDashboard: React.FC<HeaderFormatSetupDashboardProp
               </span>
             )}
             <span className="text-xs text-teal-200 font-medium">
-              {t.hdrSheetId}: {CONTAINER_SPREADSHEET_ID.slice(0, 14)}...
+              {/* v3.18.4 (C6): id kosong -> pesan fail-loud, bukan '...' */}
+              {t.hdrSheetId}: {CONTAINER_SPREADSHEET_ID ? `${CONTAINER_SPREADSHEET_ID.slice(0, 14)}...` : t.sheetIdMissing}
             </span>
           </div>
           <h2 className="text-lg sm:text-xl font-bold flex items-center gap-2">
@@ -334,15 +335,26 @@ export const HeaderFormatSetupDashboard: React.FC<HeaderFormatSetupDashboardProp
             <span>{isLoading ? t.hdrChecking : t.hdrCheckNow}</span>
           </button>
 
-          <a
-            href={`https://docs.google.com/spreadsheets/d/${CONTAINER_SPREADSHEET_ID}/edit#gid=0`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold flex items-center gap-1.5 transition border border-white/20 shadow-xs"
-          >
-            <ExternalLink className="w-3.5 h-3.5 text-teal-300" />
-            <span>{t.hdrOpenSheets}</span>
-          </a>
+          {CONTAINER_SPREADSHEET_ID ? (
+            <a
+              href={`https://docs.google.com/spreadsheets/d/${CONTAINER_SPREADSHEET_ID}/edit#gid=0`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold flex items-center gap-1.5 transition border border-white/20 shadow-xs"
+            >
+              <ExternalLink className="w-3.5 h-3.5 text-teal-300" />
+              <span>{t.hdrOpenSheets}</span>
+            </a>
+          ) : (
+            // v3.18.4 (A1): id kosong -> tidak ada tautan /d//edit.
+            <span
+              className="px-3.5 py-2 rounded-xl bg-amber-500/20 text-amber-300 text-xs font-semibold flex items-center gap-1.5 border border-amber-400/40"
+              title="Isi spreadsheetId di gate.config.local.json (atau GitHub variable GATE_SPREADSHEET_ID), lalu rebuild aplikasi."
+            >
+              <AlertTriangle className="w-3.5 h-3.5" />
+              <span>{t.sheetIdMissing}</span>
+            </span>
+          )}
         </div>
       </div>
 

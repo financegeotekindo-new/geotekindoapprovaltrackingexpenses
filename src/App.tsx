@@ -767,6 +767,17 @@ export default function App() {
   }, [selectedTx?.txId, selectedTx?.attachmentUrls, selectedTx?.attachmentIds, googleToken]);
 
   useEffect(() => {
+    // v3.18.5: listener toast config-kosong didaftarkan DI SINI — di effect yang
+    // memasang sync pertama, SEBELUM panggilan sync manapun. Effect mount React
+    // berjalan berurutan sesuai urutan sumber, jadi mendaftarkan di effect
+    // belakangan (v3.18.4) membuat sync pertama berjalan tanpa listener: flag
+    // configMissingNotified sudah true dan toast tidak pernah tampil.
+    const handleSyncConfigMissing = (e: Event) => {
+      const msg = (e as CustomEvent).detail?.message;
+      if (msg) showToast(msg, 'err');
+    };
+    window.addEventListener('gate_sync_config_missing', handleSyncConfigMissing);
+
     // 1. Load local transactions immediately (first-paint placeholder only —
     // v3.15.7 FIX-1: source 'local' with stamp 0 loses any conflict against
     // sheet data and renders nothing when the sheet returns equal content).
@@ -929,6 +940,7 @@ export default function App() {
     return () => {
       restoreCancelled = true;
       if (unsubWorkspace) unsubWorkspace();
+      window.removeEventListener('gate_sync_config_missing', handleSyncConfigMissing);
     };
   }, []);
 
@@ -6990,6 +7002,7 @@ export default function App() {
                     type="text"
                     value={sheetIdInput}
                     onChange={e => setSheetIdInput(e.target.value)}
+                    placeholder="Masukkan Spreadsheet ID…"
                     className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs font-mono text-slate-800 flex-1 outline-none focus:border-[#0F9E8E]"
                   />
                 </div>

@@ -100,6 +100,7 @@ function gateSiteConfig() {
     appTitle: string;
     webhookUrl: string;
     webhookSecret: string;
+    spreadsheetId: string;
     attachmentFolderId: string;
     deployBase: string;
     themeColor: string;
@@ -127,7 +128,9 @@ function gateSiteConfig() {
       fail(
         `gate.config.json not found at repo root.\n` +
           `  It defines siteId, appName, webhookUrl, webhookSecret, attachmentFolderId,\n` +
-          `  deployBase, colors and the optional Firebase config for THIS site.`
+          `  deployBase, colors and the optional Firebase config for THIS site.\n` +
+          `  spreadsheetId is OPTIONAL (recommended) — the webhook response stays\n` +
+          `  the canonical source; an empty value disables the frontend fallback.`
       );
     }
 
@@ -165,6 +168,7 @@ function gateSiteConfig() {
       appTitle: String(merged.appTitle || merged.appName || ''),
       webhookUrl: String(merged.webhookUrl || ''),
       webhookSecret: String(merged.webhookSecret || ''),
+      spreadsheetId: String(merged.spreadsheetId || ''),
       attachmentFolderId: String(merged.attachmentFolderId || ''),
       deployBase: String(merged.deployBase || './'),
       themeColor: String(merged.themeColor || '#00204A'),
@@ -200,7 +204,7 @@ function gateSiteConfig() {
     if (!/^[A-Za-z0-9_-]{16,}$/.test(cfg.attachmentFolderId)) {
       fail(
         `attachmentFolderId does not look like a Drive folder id (expected a long\n` +
-          `  alphanumeric id like '1oymhFS4...') — got: ${cfg.attachmentFolderId}`
+          `  alphanumeric id like 'AbCdEf1234567890...') — got: ${cfg.attachmentFolderId}`
       );
     }
     // deployBase: './' | '/' | '/some-path/' — relative keeps the same

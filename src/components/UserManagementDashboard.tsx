@@ -632,15 +632,25 @@ export const UserManagementDashboard: React.FC<UserManagementDashboardProps> = (
 
           {isSuperAdmin && (
             <div className="flex items-center gap-2">
-              <a
-                href={`https://docs.google.com/spreadsheets/d/${CONTAINER_SPREADSHEET_ID}/edit#gid=0`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1.5 transition"
-              >
-                <ExternalLink className="w-3.5 h-3.5 text-slate-500" />
-                <span>Tab '{detectedTab}'</span>
-              </a>
+              {CONTAINER_SPREADSHEET_ID ? (
+                <a
+                  href={`https://docs.google.com/spreadsheets/d/${CONTAINER_SPREADSHEET_ID}/edit#gid=0`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1.5 transition"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 text-slate-500" />
+                  <span>Tab '{detectedTab}'</span>
+                </a>
+              ) : (
+                // v3.18.4 (A1): id kosong -> tidak ada tautan /d//edit.
+                <span
+                  className="px-3 py-1.5 rounded-lg bg-amber-50 text-amber-700 border border-amber-200 text-xs font-semibold flex items-center gap-1.5"
+                  title="Isi spreadsheetId di gate.config.local.json (atau GitHub variable GATE_SPREADSHEET_ID), lalu rebuild aplikasi."
+                >
+                  <span>{t.sheetIdMissing}</span>
+                </span>
+              )}
             </div>
           )}
         </div>

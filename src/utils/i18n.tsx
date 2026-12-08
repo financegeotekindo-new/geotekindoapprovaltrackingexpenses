@@ -652,6 +652,7 @@ export interface Translations {
   hdrChecking: string;
   hdrCheckNow: string;
   hdrOpenSheets: string;
+  sheetIdMissing: string;
   hdrSafetyTitle: string;
   hdrNonDestructive: string;
   hdrSafetyDescPre1: string;
@@ -1624,6 +1625,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     hdrChecking: 'Memeriksa...',
     hdrCheckNow: 'Periksa Sekarang',
     hdrOpenSheets: 'Buka Google Sheets',
+    sheetIdMissing: 'ID spreadsheet belum dikonfigurasi',
     hdrSafetyTitle: 'Garansi 100% Keamanan: Kolom Asli & Data Baris 2+ Utuh',
     hdrNonDestructive: 'Non-Destructive',
     hdrSafetyDescPre1: 'Sistem ',
@@ -2592,6 +2594,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     hdrChecking: 'Checking...',
     hdrCheckNow: 'Check Now',
     hdrOpenSheets: 'Open Google Sheets',
+    sheetIdMissing: 'Spreadsheet ID not configured',
     hdrSafetyTitle: '100% Safety Guarantee: Original Columns & Row 2+ Data Intact',
     hdrNonDestructive: 'Non-Destructive',
     hdrSafetyDescPre1: 'The system ',
@@ -3560,6 +3563,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     hdrChecking: '检查中...',
     hdrCheckNow: '立即检查',
     hdrOpenSheets: '打开 Google Sheets',
+    sheetIdMissing: 'Spreadsheet ID 未配置',
     hdrSafetyTitle: '100% 安全保证：原列与第 2 行以下数据完好',
     hdrNonDestructive: '非破坏性',
     hdrSafetyDescPre1: '系统',

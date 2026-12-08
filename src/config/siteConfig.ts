@@ -12,6 +12,13 @@
  *  - `attachmentFolderId` — THIS site's Drive folder for receipts. The
  *    template ships REPLACE_ME and the build fails until it is filled, so
  *    a copied site can never upload receipts into another site's Drive.
+ *
+ * v3.18.3 adds:
+ *  - `spreadsheetId` (OPTIONAL, template "") — THIS site's spreadsheet id,
+ *    used only as the frontend fallback (deep links + gviz reads); the
+ *    webhook response stays the canonical source (v3.9.0). No company id
+ *    is hard-coded anywhere: empty means "no fallback", never another
+ *    site's ledger.
  *  - `gate.config.local.json` (gitignored, never committed): when present
  *    its values take precedence over gate.config.json, so a local builder
  *    can put real webhook/secret/folder values in the local file while the
@@ -65,6 +72,7 @@ export interface GateSiteConfig {
   appTitle: string;
   webhookUrl: string;
   webhookSecret: string;
+  spreadsheetId: string;
   attachmentFolderId: string;
   deployBase: string;
   themeColor: string;
@@ -134,6 +142,7 @@ function resolveSiteConfig(): GateSiteConfig {
     appTitle: envOr(String(fileCfg.appTitle || fileCfg.appName || ''), 'GATE_APP_TITLE'),
     webhookUrl: envOr(String(fileCfg.webhookUrl || ''), 'GATE_WEBHOOK_URL'),
     webhookSecret: envOr(String(fileCfg.webhookSecret || ''), 'GATE_WEBHOOK_SECRET'),
+    spreadsheetId: envOr(String(fileCfg.spreadsheetId || ''), 'GATE_SPREADSHEET_ID'),
     attachmentFolderId: envOr(String(fileCfg.attachmentFolderId || ''), 'GATE_ATTACHMENT_FOLDER_ID'),
     deployBase: String(fileCfg.deployBase || './'),
     themeColor: String(fileCfg.themeColor || '#00204A'),

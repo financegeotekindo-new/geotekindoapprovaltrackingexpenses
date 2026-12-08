@@ -1,7 +1,7 @@
 /**
  * GATE APP - CENTRALIZED GOOGLE WORKSPACE BRIDGE (Webhook.gs)
  * PT. GEOTEKINDO - PETTY CASH SYSTEM
- * VERSION: v3.18.1
+ * VERSION: v3.18.5
  * 
  * =========================================================================
  * DAFTAR PERBAIKAN 10 BUG UTAMA, TAB CASHONHAND & FITUR IDEMPOTENCY WAJIB:
@@ -26,7 +26,7 @@
  * =========================================================================
  * 
  * PANDUAN PENERAPAN (DEPLOY):
- * 1. Buka spreadsheet Google Anda: https://docs.google.com/spreadsheets/d/145OySGzPQff1HEM_xS3MCiNlPJZnB8EaEKDWOZHKQ1U/edit
+ * 1. Buka spreadsheet Google Anda: https://docs.google.com/spreadsheets/d/<SPREADSHEET_ID_ANDA>/edit
  * 2. Klik menu 'Ekstensi' (Extensions) > 'Apps Script'
  * 3. Hapus seluruh isi file default (Code.gs), lalu tempel (paste) kode ini secara utuh.
  * 4. Klik menu 'Terapkan' (Deploy) > 'Penerapan Baru' (New Deployment) [atau Kelola Penerapan > Edit > Versi Baru].
@@ -38,14 +38,19 @@
  * 7. Tempelkan URL tersebut ke aplikasi GATE di menu 'Google Workspace Terpusat'.
  */
 
-var GATE_BACKEND_VERSION = 'v3.18.1';
+var GATE_BACKEND_VERSION = 'v3.18.5';
 
 var TARGET_SPREADSHEET_ID = (function() {
   try {
     var id = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
     if (id) return id;
   } catch (e) {}
-  return '145OySGzPQff1HEM_xS3MCiNlPJZnB8EaEKDWOZHKQ1U';
+  // v3.18.3: TIDAK ADA fallback default. Template ini tidak boleh berisi ID
+  // spreadsheet milik company mana pun — tanpa SPREADSHEET_ID di Script
+  // Properties, deployment container-bound tetap memakai active spreadsheet
+  // (zero-config), deployment standalone gagal fail-loud di getSpreadsheet()
+  // alih-alih diam-diam menulis ke ledger company lain.
+  return '';
 })();
 
 var DEFAULT_FOLDER_ID = (function() {
@@ -53,7 +58,11 @@ var DEFAULT_FOLDER_ID = (function() {
     var id = PropertiesService.getScriptProperties().getProperty('DRIVE_FOLDER_ID');
     if (id) return id;
   } catch (e) {}
-  return '1oymhFS4_1a_UIjGgoX8c6dqEMoBSWDBP';
+  // v3.18.2: TIDAK ADA fallback default. Template ini tidak boleh berisi ID
+  // folder milik company mana pun — tanpa DRIVE_FOLDER_ID di Script
+  // Properties, upload attachment gagal fail-loud (lihat handler
+  // upload_attachment) alih-alih diam-diam menulis ke folder site lain.
+  return '';
 })();
 
 // Response JSON standar dengan caching Idempotency
@@ -379,25 +388,32 @@ function isSecretPasswordHeader_(header) {
   return h.indexOf('pass') !== -1 || h.indexOf('sandi') !== -1 || h.indexOf('pwd') !== -1;
 }
 
-// Membuka Spreadsheet secara aman (prioritaskan active container spreadsheet, fallback ke openById)
+// Membuka Spreadsheet secara aman. v3.18.4: tiga cabang eksplisit —
+// (1) tanpa target terkonfigurasi + active container ada -> pakai active
+//     (deployment container-bound tetap zero-config);
+// (2) tanpa target + tanpa active (script standalone) -> throw fail-loud,
+//     TIDAK PERNAH ada fallback ke spreadsheet milik company lain;
+// (3) target eksplisit -> openById; gagal = KESALAHAN KONFIGURASI -> throw
+//     fail-loud. v3.18.4: TIDAK turun diam-diam ke active container — typo
+//     satu karakter tidak boleh terlihat seperti sukses menulis ke sheet
+//     container-bound yang salah.
 function getSpreadsheet(customId) {
+  var wanted = String(customId || TARGET_SPREADSHEET_ID || '');
+  var active = null;
+  try { active = SpreadsheetApp.getActiveSpreadsheet(); } catch (e) {}
+  if (!wanted) {
+    if (active) return active;
+    throw new Error('SPREADSHEET_ID Script Property wajib diisi: script standalone ini tidak terikat ke spreadsheet mana pun dan tidak ada SPREADSHEET_ID terkonfigurasi. Set SPREADSHEET_ID di Apps Script Project Settings > Script Properties ke ID spreadsheet milik site ini.');
+  }
+  if (active && wanted === active.getId()) return active;
   try {
-    var active = SpreadsheetApp.getActiveSpreadsheet();
-    if (active) {
-      if (!customId || customId === active.getId() || customId === TARGET_SPREADSHEET_ID) {
-        return active;
-      }
-    }
-  } catch (e) {}
-  var id = customId || TARGET_SPREADSHEET_ID;
-  try {
-    return SpreadsheetApp.openById(id);
+    return SpreadsheetApp.openById(wanted);
   } catch (err) {
-    try {
-      var active2 = SpreadsheetApp.getActiveSpreadsheet();
-      if (active2) return active2;
-    } catch (e2) {}
-    throw new Error('Gagal membuka spreadsheet (' + id + '): ' + err.message);
+    // v3.18.4 (B4): configured id yang tidak bisa dibuka adalah KESALAHAN
+    // KONFIGURASI dan harus fail-loud. Jangan turun diam-diam ke active
+    // container — admin akan mengira data masuk ke sheet yang dia pilih
+    // padahal menulis ke spreadsheet container-bound yang salah.
+    throw new Error('Gagal membuka spreadsheet (' + wanted + '): ' + err.message + '. Periksa apakah SPREADSHEET_ID salah ketik, atau spreadsheet sudah dihapus/dipindahkan.');
   }
 }
 
@@ -3962,14 +3978,33 @@ function handlePayload(data) {
     // fail-loud — satu site tidak pernah bisa menulis nota ke Drive
     // folder site lain secara diam-diam.
     var clientFolderId = String((data && data.folderId) || '');
-    var folderId = clientFolderId || DEFAULT_FOLDER_ID;
-    if (clientFolderId && DEFAULT_FOLDER_ID && clientFolderId !== DEFAULT_FOLDER_ID) {
+    // v3.18.2: DRIVE_FOLDER_ID sekarang WAJIB (tidak ada lagi fallback literal
+    // ke folder milik company mana pun) DAN folderId dari klien juga WAJIB —
+    // backend tidak pernah memilih folder secara diam-diam. Kedua guard ini
+    // fail-loud dengan pesan yang menunjukkan persis nilai mana yang harus
+    // diperbaiki (celah v3.18.1: folderId kosong lolos via DEFAULT_FOLDER_ID).
+    if (!DEFAULT_FOLDER_ID) {
       return jsonResponse({
         success: false,
-        error: 'Attachment folder mismatch: client folderId (' + clientFolderId + ') does not match the backend DRIVE_FOLDER_ID (' + DEFAULT_FOLDER_ID + '). Set DRIVE_FOLDER_ID in Apps Script Script Properties (and attachmentFolderId in gate.config.json) to THIS site\'s folder.',
+        error: 'DRIVE_FOLDER_ID Script Property wajib diisi: backend tidak memiliki folder attachment yang dikonfigurasi. Set DRIVE_FOLDER_ID di Apps Script Project Settings > Script Properties ke ID folder Drive milik site ini (nilai yang sama dengan attachmentFolderId di gate.config.json).',
         folderMismatch: true
       }, reqIdempotencyKey);
     }
+    if (!clientFolderId) {
+      return jsonResponse({
+        success: false,
+        error: 'Attachment upload memerlukan folderId dari klien (attachmentFolderId di gate.config.json). folderId kosong tidak lagi diterima — backend menolak memilih folder secara diam-diam.',
+        folderMismatch: true
+      }, reqIdempotencyKey);
+    }
+    if (clientFolderId !== DEFAULT_FOLDER_ID) {
+      return jsonResponse({
+        success: false,
+        error: 'Attachment folder mismatch: client folderId (' + clientFolderId + ') is not the Drive folder configured for this site (DRIVE_FOLDER_ID Script Property). Set attachmentFolderId in gate.config.json to this site\'s Drive folder, or fix DRIVE_FOLDER_ID in Apps Script Script Properties if it was changed by mistake.',
+        folderMismatch: true
+      }, reqIdempotencyKey);
+    }
+    var folderId = clientFolderId;
     var projectCode = data.projectCode || '26IN04';
     var fileName = data.fileName || ('Nota_' + (new Date()).getTime() + '.pdf');
     var rawBase64 = String(data.base64Data || '');
