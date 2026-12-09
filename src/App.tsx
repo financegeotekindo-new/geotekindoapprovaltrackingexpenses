@@ -944,6 +944,22 @@ export default function App() {
     };
   }, []);
 
+  // v3.18.6 (fix 1): sesi kedaluwarsa (TTL 12 jam) -> bersihkan sesi lokal,
+  // paksa kembali ke halaman login, dan tampilkan toast i18n khusus
+  // ("Sesi berakhir (12 jam), silakan login kembali"). Dipicu oleh event
+  // 'gate_session_expired' yang disiarkan sessionExpiredNotifier saat
+  // respons webhook membawa sessionReason SESSION_EXPIRED.
+  useEffect(() => {
+    const handleSessionExpired = () => {
+      setCurrentUser(null);
+      try { localStorage.removeItem('gate_active_user_v1'); } catch {}
+      clearLocalSession();
+      showToast(t.sessionExpired, 'err');
+    };
+    window.addEventListener('gate_session_expired', handleSessionExpired);
+    return () => window.removeEventListener('gate_session_expired', handleSessionExpired);
+  }, [t]);
+
   // Guaranteed Auto-Sync for ALL connected Google Sheet data once authenticated (always bypass cache per user login)
   const lastSyncedUserEmailRef = useRef<string | null>(null);
   useEffect(() => {

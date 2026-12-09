@@ -7,6 +7,7 @@ import { CONTAINER_SPREADSHEET_ID } from './sheetInspector';
 import { getAccessToken, clearSharedDriveSession } from './auth';
 import { getWebhookUrl, getWebhookAuthKey, getActorEmail } from './autoSyncService';
 import { getSessionTokenForWebhook } from './sessionService';
+import { notifySessionExpired } from './sessionExpiredNotifier';
 import { assertCanonicalWebhookUrl } from '../config/webhookConfig';
 
 export type ColumnFormatType = 'DATE' | 'TEXT' | 'NUMBER' | 'CURRENCY' | 'DATE_TIME';
@@ -1267,6 +1268,8 @@ export async function applyHeaderFormattingViaWebhook(
     }
 
     const data = await applyRes.json();
+    // v3.18.6 (fix 1): sesi kedaluwarsa (TTL 12 jam) -> sinyal logout paksa.
+    notifySessionExpired(data);
     if (data && data.success) {
       return {
         success: true,

@@ -653,6 +653,7 @@ export interface Translations {
   hdrCheckNow: string;
   hdrOpenSheets: string;
   sheetIdMissing: string;
+  sessionExpired: string;
   hdrSafetyTitle: string;
   hdrNonDestructive: string;
   hdrSafetyDescPre1: string;
@@ -1626,6 +1627,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     hdrCheckNow: 'Periksa Sekarang',
     hdrOpenSheets: 'Buka Google Sheets',
     sheetIdMissing: 'ID spreadsheet belum dikonfigurasi',
+    sessionExpired: 'Sesi berakhir (12 jam), silakan login kembali',
     hdrSafetyTitle: 'Garansi 100% Keamanan: Kolom Asli & Data Baris 2+ Utuh',
     hdrNonDestructive: 'Non-Destructive',
     hdrSafetyDescPre1: 'Sistem ',
@@ -2595,6 +2597,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     hdrCheckNow: 'Check Now',
     hdrOpenSheets: 'Open Google Sheets',
     sheetIdMissing: 'Spreadsheet ID not configured',
+    sessionExpired: 'Session ended (12 hours), please log in again',
     hdrSafetyTitle: '100% Safety Guarantee: Original Columns & Row 2+ Data Intact',
     hdrNonDestructive: 'Non-Destructive',
     hdrSafetyDescPre1: 'The system ',
@@ -3564,6 +3567,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     hdrCheckNow: '立即检查',
     hdrOpenSheets: '打开 Google Sheets',
     sheetIdMissing: 'Spreadsheet ID 未配置',
+    sessionExpired: '会话已结束（12 小时），请重新登录',
     hdrSafetyTitle: '100% 安全保证：原列与第 2 行以下数据完好',
     hdrNonDestructive: '非破坏性',
     hdrSafetyDescPre1: '系统',

@@ -1,7 +1,7 @@
 /**
  * GATE APP - CENTRALIZED GOOGLE WORKSPACE BRIDGE (Webhook.gs)
  * PT. GEOTEKINDO - PETTY CASH SYSTEM
- * VERSION: v3.18.5
+ * VERSION: v3.18.6
  * 
  * =========================================================================
  * DAFTAR PERBAIKAN 10 BUG UTAMA, TAB CASHONHAND & FITUR IDEMPOTENCY WAJIB:
@@ -38,7 +38,7 @@
  * 7. Tempelkan URL tersebut ke aplikasi GATE di menu 'Google Workspace Terpusat'.
  */
 
-var GATE_BACKEND_VERSION = 'v3.18.5';
+var GATE_BACKEND_VERSION = 'v3.18.6';
 
 var TARGET_SPREADSHEET_ID = (function() {
   try {
@@ -2088,8 +2088,11 @@ function resolveTransactionProjectCode_(sheet, headerRow, rowNumber) {
  * through update_transaction. Switch OFF (default) -> {allowed:true} before
  * any extra sheet read, i.e. byte-identical legacy behaviour.
  */
-function checkProjectWriteScope_(ss, sheet, headerRow, rowNumber, data) {
-  if (!isProjectScopingEnabled_(ss)) return { allowed: true }; // fast path
+function checkProjectWriteScope_(ss, sheet, headerRow, rowNumber, data, opts) {
+  // v3.18.6 (fix 5): opts.force memaksa scope check walau switch
+  // PROJECT_SCOPING_ENABLED = OFF (dipakai delete_transaction). Action tulis
+  // lain tetap byte-identical mengikuti switch.
+  if (!isProjectScopingEnabled_(ss) && !(opts && opts.force)) return { allowed: true }; // fast path
   var actorEmail = (data && data.actorEmail) || '';
   var info = getUserScopeInfo_(ss, actorEmail);
   var verdict = evaluateProjectWriteScope_({
@@ -2843,6 +2846,12 @@ function _fsListSessionDocs_(email) {
 
 // 1) setFirestoreSession — tulis sesi baru ke ScriptProperties/CacheService (selalu berhasil tanpa izin eksternal)
 //    dan best-effort ke Firestore jika izin UrlFetchApp tersedia.
+// --- v3.18.6 (fix 1): SESSION TTL 12 JAM -----------------------------------
+// Sesi berlaku 12 jam sejak login (fixed, TANPA perpanjangan bergulir).
+// Sesi lama tanpa field expiresAtMs diperlakukan KEDALUWARSA (lihat
+// validateSessionToken) — bukan dianggap berlaku selamanya.
+var SESSION_TTL_MS = 12 * 3600 * 1000;
+
 function setFirestoreSession(ss, email, token, deviceInfo) {
   var em = String(email || '').trim().toLowerCase();
   var tk = String(token || '').trim().toLowerCase();
@@ -2867,6 +2876,7 @@ function setFirestoreSession(ss, email, token, deviceInfo) {
       },
       createdAt: nowIso,
       lastActivity: nowIso,
+      expiresAtMs: now.getTime() + SESSION_TTL_MS,
       isActive: true
     });
     _saveNativeSessions_(em, existing);
@@ -2883,6 +2893,7 @@ function setFirestoreSession(ss, email, token, deviceInfo) {
       },
       createdAt: now,
       lastActivity: now,
+      expiresAtMs: now.getTime() + SESSION_TTL_MS,
       isActive: true
     };
     var encoded = {};
@@ -2910,6 +2921,12 @@ function validateSessionToken(email, token) {
       if (ns.isActive !== true) {
         return { valid: false, sessionId: ns.sessionId, error: 'Sesi sudah dicabut.' };
       }
+      var nsExpMs = Number(ns.expiresAtMs || 0);
+      if (!nsExpMs || nsExpMs <= Date.now()) {
+        // v3.18.6 (fix 1): sesi kedaluwarsa (TTL 12 jam) ATAU sesi lama yang
+        // tidak punya expiresAtMs (nsExpMs = 0) — keduanya ditolak di sini.
+        return { valid: false, sessionId: ns.sessionId, expired: true, error: 'Sesi berakhir (12 jam), silakan login kembali.' };
+      }
       ns.lastActivity = new Date().toISOString();
       _saveNativeSessions_(em, nativeList);
       return { valid: true, sessionId: ns.sessionId, lastActivity: ns.lastActivity, email: em };
@@ -2925,6 +2942,12 @@ function validateSessionToken(email, token) {
       var sid = String(list.docs[i].name || '').split('/').pop();
       if (d.isActive !== true) {
         return { valid: false, sessionId: sid, error: 'Sesi sudah dicabut.' };
+      }
+      var dExpMs = Number(d.expiresAtMs || 0);
+      if (!dExpMs || dExpMs <= Date.now()) {
+        // v3.18.6 (fix 1): dokumen sesi legacy tanpa expiresAtMs juga
+        // diperlakukan kedaluwarsa (dExpMs = 0).
+        return { valid: false, sessionId: sid, expired: true, error: 'Sesi berakhir (12 jam), silakan login kembali.' };
       }
       var nowIso = new Date().toISOString();
       try {
@@ -2942,41 +2965,39 @@ function validateSessionToken(email, token) {
 
 /**
  * v3.14.4 (MUST-3): SERVER-SIDE session check for money & admin actions.
- * Mendukung penuh Native Session Store (PropertiesService/CacheService) dan fallback
- * verifikasi user aktif di tab Users apabila sesi dibuat sebelum pembaruan izin UrlFetchApp.
+ * Mendukung penuh Native Session Store (PropertiesService/CacheService) dan Firestore.
+ * v3.18.6: fallback authKey+email SUDAH DIHAPUS — hanya token sesi hidup yang lolos.
  */
 function requireValidSession_(data) {
   var actorEmail = String((data && data.actorEmail) || '').trim().toLowerCase();
   var sessionToken = String((data && data.sessionToken) || '').trim().toLowerCase();
   if (!actorEmail) {
-    return { valid: false, error: 'Sesi ditolak: identitas pengguna (actorEmail) tidak ada.' };
+    return { valid: false, reason: 'INVALID_SESSION', error: 'Sesi ditolak: identitas pengguna (actorEmail) tidak ada.' };
   }
-  if (sessionToken && /^[0-9a-f]{64}$/.test(sessionToken)) {
-    var result = validateSessionToken(actorEmail, sessionToken);
-    if (result && result.valid === true) {
-      var sessionEmail = String(result.email || '').trim().toLowerCase();
-      if (sessionEmail && sessionEmail !== actorEmail) {
-        return { valid: false, error: 'Sesi tidak valid: token bukan milik pengguna ini. Silakan login ulang.' };
-      }
-      return { valid: true, email: actorEmail };
+  // v3.18.6 (fix 2): fallback authKey + email DIHAPUS. Aksi yang memerlukan
+  // sesi kini WAJIB membawa sessionToken yang benar-benar hidup milik
+  // actorEmail; lolos authKey (GATE_SHARED_SECRET) bukan lagi bukti identitas.
+  if (!sessionToken || !/^[0-9a-f]{64}$/.test(sessionToken)) {
+    return { valid: false, reason: 'INVALID_SESSION', error: 'Sesi tidak valid atau sudah berakhir. Silakan login ulang.' };
+  }
+  var result = validateSessionToken(actorEmail, sessionToken);
+  if (result && result.valid === true) {
+    var sessionEmail = String(result.email || '').trim().toLowerCase();
+    if (sessionEmail && sessionEmail !== actorEmail) {
+      return { valid: false, reason: 'INVALID_SESSION', error: 'Sesi tidak valid: token bukan milik pengguna ini. Silakan login ulang.' };
     }
-    if (result && !result.fsUnavailable && result.error === 'Sesi sudah dicabut.') {
-      return { valid: false, error: result.error + ' Silakan login ulang.' };
-    }
+    return { valid: true, email: actorEmail };
   }
-  // Fallback terotorisasi: jika klien sudah lolos authKey (GATE_SHARED_SECRET) dan actorEmail
-  // terbukti terdaftar aktif di tab Users (getActorRole), izinkan operasi tulis agar tidak terkunci
-  // ketika token sesi sebelumnya gagal diterbitkan akibat pembatasan UrlFetchApp.
-  if (isAuthorized(data)) {
-    try {
-      var ssCheck = getSpreadsheet(data && data.spreadsheetId);
-      var verifiedRole = getActorRole(ssCheck, actorEmail);
-      if (verifiedRole) {
-        return { valid: true, email: actorEmail };
-      }
-    } catch (eRole) {}
+  // v3.18.6 (fix 1): sesi kedaluwarsa (12 jam / legacy tanpa expiresAtMs)
+  // menghasilkan penanda khusus SESSION_EXPIRED — frontend membedakannya
+  // dari INVALID_SESSION biasa untuk memaksa login ulang dengan pesan TTL.
+  if (result && result.expired === true) {
+    return { valid: false, reason: 'SESSION_EXPIRED', error: 'Sesi berakhir (12 jam), silakan login kembali.' };
   }
-  return { valid: false, error: 'Sesi tidak valid atau sudah berakhir. Silakan login ulang.' };
+  if (result && !result.fsUnavailable && result.error === 'Sesi sudah dicabut.') {
+    return { valid: false, reason: 'INVALID_SESSION', error: result.error + ' Silakan login ulang.' };
+  }
+  return { valid: false, reason: 'INVALID_SESSION', error: 'Sesi tidak valid atau sudah berakhir. Silakan login ulang.' };
 }
 
 // 3) revokeUserSession — ADMIN action: set semua sesi user target isActive=false.
@@ -3312,6 +3333,18 @@ function doPost(e) {
     var data = JSON.parse(raw);
     return handlePayload(data);
   } catch (err) {
+    // v3.18.6 (fix 4): catat error ke tab Error_Log (best-effort — kegagalan
+    // menulis log TIDAK boleh menelan error asli yang sedang dilaporkan).
+    // Cakupan Error_Log: HANYA exception yang terlempar ke catch teratas
+    // doPost ini (JSON parse gagal, spreadsheet tak dapat dibuka, uncaught
+    // exception). Penolakan yang kembali mulus sebagai success:false — login
+    // gagal, izin/cakupan proyek ditolak, sesi kedaluwarsa, validasi
+    // parameter, aturan bisnis — TIDAK dicatat: semuanya sudah tampil
+    // seketika di layar user; menuliskannya justru akan menenggelamkan
+    // crash langka yang sesungguhnya.
+    try {
+      logError_((data && data.spreadsheetId) || '', String((data && data.action) || ''), String((data && data.actorEmail) || ''), err);
+    } catch (eLog) {}
     return jsonResponse({ success: false, error: err.toString() });
   }
 }
@@ -3646,7 +3679,9 @@ function handlePayload(data) {
   if (SESSION_REQUIRED_ACTIONS.indexOf(action) !== -1) {
     var sessCheck = requireValidSession_(data);
     if (!sessCheck.valid) {
-      return jsonResponse({ success: false, error: sessCheck.error, sessionDenied: true });
+      // v3.18.6 (fix 1): sessionReason membedakan SESSION_EXPIRED (TTL 12 jam
+      // habis / sesi legacy tanpa expiresAtMs) dari INVALID_SESSION biasa.
+      return jsonResponse({ success: false, error: sessCheck.error, sessionDenied: true, sessionReason: String(sessCheck.reason || 'INVALID_SESSION') });
     }
   }
 
@@ -4720,8 +4755,10 @@ function handlePayload(data) {
         // rule as the update_transaction W8 gate (Phase 1), reusing the same
         // function. The soft delete still targets every matched row (induk +
         // pajak derivatives share the txId prefix and the same project
-        // identity). Switch OFF: checkProjectWriteScope_ short-circuits
-        // before any extra sheet read (byte-identical legacy behaviour).
+        // identity). v3.18.6 (fix 5): delete kini memaksa scope check
+        // (opts.force) — tetap berlaku walau PROJECT_SCOPING_ENABLED = OFF,
+        // sehingga non-SUPER_ADMIN/ADMIN hanya boleh menghapus transaksi di
+        // proyeknya sendiri.
         var delFirstMatchRow = -1;
         for (var dm = 0; dm < idValues.length; dm++) {
           var dmId = String(idValues[dm][0] || '').trim();
@@ -4731,7 +4768,7 @@ function handlePayload(data) {
           }
         }
         if (delFirstMatchRow !== -1) {
-          var delScopeGate = checkProjectWriteScope_(ss, sheet, headerRow, delFirstMatchRow, data);
+          var delScopeGate = checkProjectWriteScope_(ss, sheet, headerRow, delFirstMatchRow, data, { force: true });
           if (!delScopeGate.allowed) {
             return jsonResponse({ success: false, error: delScopeGate.error, projectScopeDenied: true });
           }
@@ -4955,6 +4992,147 @@ function handlePayload(data) {
   }
 }
 
+// =========================================================================
+// v3.18.6 (fix 3 + fix 4): BACKUP HARIAN & PENCATATAN ERROR
+// - runDailyBackup (trigger 02:00): salinan utuh spreadsheet ke folder root
+//   'GATE Backups', retensi 14 salinan termuda, hasil di tab Backup_Log.
+// - logError_: baris kesalahan di tab Error_Log, dipanggil HANYA dari catch
+//   teratas doPost — mencatat exception yang terlempar ke atas (JSON parse
+//   gagal, spreadsheet tak dapat dibuka, uncaught exception). Penolakan
+//   bisnis success:false (login gagal, izin ditolak, sesi kedaluwarsa,
+//   validasi parameter, aturan bisnis) TIDAK dicatat — sudah tampil
+//   seketika di layar user.
+// TIDAK ada trigger yang dibuat otomatis saat deploy/migrasi — admin site
+// menjalankan installDailyBackupTrigger() SATU KALI secara manual (manual
+// §15) agar Drive site tidak diutak-atik tanpa sepengetahuannya.
+// =========================================================================
+
+var GATE_BACKUP_FOLDER_NAME = 'GATE Backups';
+var GATE_BACKUP_KEEP_COUNT = 14;
+var BACKUP_LOG_TAB_NAME = 'Backup_Log';
+var BACKUP_LOG_HEADER = ['Timestamp', 'FileId', 'FileName', 'SizeBytes', 'Status', 'Message'];
+var ERROR_LOG_TAB_NAME = 'Error_Log';
+var ERROR_LOG_HEADER = ['Timestamp', 'Version', 'Action', 'UserEmail', 'Message', 'Stack'];
+
+/** Buat tab Backup_Log bila belum ada (pola ensureProjectsSheet_). */
+function ensureBackupLogSheet_(ss) {
+  var s = ss.getSheetByName(BACKUP_LOG_TAB_NAME);
+  if (s) return s;
+  s = ss.insertSheet(BACKUP_LOG_TAB_NAME);
+  s.getRange(1, 1, 1, BACKUP_LOG_HEADER.length).setValues([BACKUP_LOG_HEADER]);
+  s.setFrozenRows(1);
+  return s;
+}
+
+/** Buat tab Error_Log bila belum ada (pola ensureProjectsSheet_). */
+function ensureErrorLogSheet_(ss) {
+  var s = ss.getSheetByName(ERROR_LOG_TAB_NAME);
+  if (s) return s;
+  s = ss.insertSheet(ERROR_LOG_TAB_NAME);
+  s.getRange(1, 1, 1, ERROR_LOG_HEADER.length).setValues([ERROR_LOG_HEADER]);
+  s.setFrozenRows(1);
+  return s;
+}
+
+/**
+ * v3.18.6 (fix 4): tulis satu baris ke Error_Log. Cakupan: HANYA exception
+ * yang terlempar ke catch teratas doPost (JSON parse gagal, spreadsheet tak
+ * dapat dibuka, uncaught exception); penolakan bisnis success:false (login
+ * gagal, izin/cakupan proyek ditolak, sesi kedaluwarsa, validasi parameter,
+ * aturan bisnis) TIDAK dicatat — sudah tampil seketika di layar user,
+ * menuliskannya akan menenggelamkan crash yang sesungguhnya.
+ * Best-effort — kegagalan menulis (spreadsheet tak terbuka dsb.) TIDAK boleh
+ * menelan error asli: semua dibungkus try/catch dan berakhir diam (Logger.log saja).
+ */
+function logError_(ssId, action, userEmail, err) {
+  try {
+    var ss = getSpreadsheet(ssId || '');
+    var s = ensureErrorLogSheet_(ss);
+    var msg = String((err && err.message) ? err.message : err);
+    var stack = String((err && err.stack) ? err.stack : '').substring(0, 500);
+    s.appendRow([new Date(), GATE_BACKEND_VERSION, String(action || ''), String(userEmail || ''), msg, stack]);
+  } catch (eLog) {
+    try { Logger.log('GATE Error_Log write failed: ' + eLog); } catch (e2) {}
+  }
+}
+
+/** Tulis satu baris ke Backup_Log (dipakai runDailyBackup, sukses maupun gagal). */
+function logBackupRow_(ss, fileId, fileName, sizeBytes, status, message) {
+  try {
+    var s = ensureBackupLogSheet_(ss);
+    s.appendRow([new Date(), String(fileId || ''), String(fileName || ''), Number(sizeBytes || 0), String(status || ''), String(message || '')]);
+  } catch (eLog) {
+    try { Logger.log('GATE Backup_Log write failed: ' + eLog); } catch (e2) {}
+  }
+}
+
+/**
+ * v3.18.6 (fix 3): dipanggil oleh time-driven trigger harian. Menyalin
+ * SELURUH spreadsheet ke folder root 'GATE Backups' (BUKAN folder lampiran),
+ * lalu memangkas koleksi ke 14 salinan termuda (yang lebih lama di-trash,
+ * masih bisa dipulihkan dari Recycle Bin). Setiap hasil — sukses maupun
+ * gagal — tercatat di tab Backup_Log.
+ */
+function runDailyBackup() {
+  var ss = null;
+  var ssErr = null;
+  try { ss = getSpreadsheet(''); } catch (eSs) { ssErr = eSs; }
+  if (!ss) {
+    // Spreadsheet sumber tak terbuka: Backup_Log juga tinggal di spreadsheet
+    // itu sehingga tidak bisa ditulis — sisa jalur hanya Logger (dicatat di
+    // log eksekusi Apps Script) agar tidak ada kegagalan sunyi total.
+    try { Logger.log('GATE runDailyBackup ERROR: spreadsheet sumber tidak dapat dibuka: ' + ((ssErr && ssErr.message) ? ssErr.message : String(ssErr))); } catch (e2) {}
+    return;
+  }
+  try {
+    var folderIt = DriveApp.getFoldersByName(GATE_BACKUP_FOLDER_NAME);
+    var folder = folderIt.hasNext() ? folderIt.next() : DriveApp.createFolder(GATE_BACKUP_FOLDER_NAME);
+    var stamp = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH.mm');
+    var fileName = ss.getName() + ' Backup ' + stamp;
+    var copy = DriveApp.getFileById(ss.getId()).makeCopy(fileName, folder);
+    var pruned = 0;
+    var files = [];
+    var it = folder.getFiles();
+    while (it.hasNext()) files.push(it.next());
+    files.sort(function (a, b) { return a.getDateCreated().getTime() - b.getDateCreated().getTime(); });
+    while (files.length > GATE_BACKUP_KEEP_COUNT) {
+      var oldest = files.shift();
+      try { oldest.setTrashed(true); pruned++; } catch (eTrash) {}
+    }
+    logBackupRow_(ss, copy.getId(), fileName, copy.getSize(), 'OK', 'Backup lengkap dibuat' + (pruned ? ('; ' + pruned + ' salinan lama dipindahkan ke Recycle Bin') : ''));
+  } catch (e) {
+    logBackupRow_(ss, '', '', 0, 'ERROR', 'Backup harian gagal: ' + ((e && e.message) ? e.message : String(e)));
+  }
+}
+
+/**
+ * v3.18.6 (fix 3): instal trigger backup harian pukul 02:00. Jalankan SATU
+ * KALI manual dari editor Apps Script (Run > installDailyBackupTrigger)
+ * lalu setujui otorisasi (manual §15 langkah A). Idempotent — strategi
+ * delete-then-create: semua trigger 'runDailyBackup' yang ada dihapus dulu
+ * lalu satu trigger baru dibuat, sehingga menjalankan fungsi ini berulang
+ * tidak pernah menumpuk trigger ganda.
+ */
+function installDailyBackupTrigger() {
+  var removed = 0;
+  var triggers = ScriptApp.getProjectTriggers();
+  for (var i = 0; i < triggers.length; i++) {
+    try {
+      if (String(triggers[i].getHandlerFunction()) === 'runDailyBackup') {
+        ScriptApp.deleteTrigger(triggers[i]);
+        removed++;
+      }
+    } catch (eTrig) {}
+  }
+  ScriptApp.newTrigger('runDailyBackup').timeBased().atHour(2).everyDays(1).create();
+  return {
+    success: true,
+    removedExistingTriggers: removed,
+    schedule: 'runDailyBackup daily at 02:00 (script timezone)',
+    folder: GATE_BACKUP_FOLDER_NAME,
+    keepCount: GATE_BACKUP_KEEP_COUNT
+  };
+}
 
 // =========================================================================
 // FEISHU INTERACTIVE BOT & INTERNAL EMAIL NOTIFICATION — v3.17.7

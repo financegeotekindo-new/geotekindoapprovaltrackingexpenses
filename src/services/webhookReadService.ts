@@ -12,6 +12,7 @@
  */
 
 import { getWebhookEndpoint } from './hashService';
+import { notifySessionExpired } from './sessionExpiredNotifier';
 
 export interface WebhookReadResponse {
   success: boolean;
@@ -100,6 +101,8 @@ export async function callWebhookActionRaw(action: string, extra: Record<string,
     });
     if (!res.ok) return null;
     const json = await res.json();
+    // v3.18.6 (fix 1): sesi kedaluwarsa (TTL 12 jam) -> sinyal logout paksa.
+    notifySessionExpired(json);
     if (json && typeof json === 'object') return json;
   } catch {}
   return null;
