@@ -20,15 +20,25 @@
  *     `cache: 'no-store'` (kept verbatim).
  */
 
+import { notifySessionExpired } from './sessionExpiredNotifier';
+
 export async function postWebhookJson(
   webhookUrl: string,
   payload: Record<string, unknown>,
   options?: { cache?: RequestCache }
 ): Promise<Response> {
-  return fetch(webhookUrl, {
+  const res = await fetch(webhookUrl, {
     ...(options || {}),
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
     body: JSON.stringify(payload)
   });
+  // v3.18.6 (fix 1): deteksi respons sesi kedaluwarsa lewat clone — pemanggil
+  // tetap menerima Response asli (body belum dikonsumsi). Best-effort.
+  try {
+    if (res.ok) {
+      res.clone().json().then(notifySessionExpired).catch(() => {});
+    }
+  } catch {}
+  return res;
 }
