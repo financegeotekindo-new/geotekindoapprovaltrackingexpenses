@@ -3335,6 +3335,13 @@ function doPost(e) {
   } catch (err) {
     // v3.18.6 (fix 4): catat error ke tab Error_Log (best-effort — kegagalan
     // menulis log TIDAK boleh menelan error asli yang sedang dilaporkan).
+    // Cakupan Error_Log: HANYA exception yang terlempar ke catch teratas
+    // doPost ini (JSON parse gagal, spreadsheet tak dapat dibuka, uncaught
+    // exception). Penolakan yang kembali mulus sebagai success:false — login
+    // gagal, izin/cakupan proyek ditolak, sesi kedaluwarsa, validasi
+    // parameter, aturan bisnis — TIDAK dicatat: semuanya sudah tampil
+    // seketika di layar user; menuliskannya justru akan menenggelamkan
+    // crash langka yang sesungguhnya.
     try {
       logError_((data && data.spreadsheetId) || '', String((data && data.action) || ''), String((data && data.actorEmail) || ''), err);
     } catch (eLog) {}
@@ -4989,8 +4996,12 @@ function handlePayload(data) {
 // v3.18.6 (fix 3 + fix 4): BACKUP HARIAN & PENCATATAN ERROR
 // - runDailyBackup (trigger 02:00): salinan utuh spreadsheet ke folder root
 //   'GATE Backups', retensi 14 salinan termuda, hasil di tab Backup_Log.
-// - logError_: baris kesalahan di tab Error_Log, dipanggil dari catch
-//   teratas doPost (dan pemanggil lain yang relevan).
+// - logError_: baris kesalahan di tab Error_Log, dipanggil HANYA dari catch
+//   teratas doPost — mencatat exception yang terlempar ke atas (JSON parse
+//   gagal, spreadsheet tak dapat dibuka, uncaught exception). Penolakan
+//   bisnis success:false (login gagal, izin ditolak, sesi kedaluwarsa,
+//   validasi parameter, aturan bisnis) TIDAK dicatat — sudah tampil
+//   seketika di layar user.
 // TIDAK ada trigger yang dibuat otomatis saat deploy/migrasi — admin site
 // menjalankan installDailyBackupTrigger() SATU KALI secara manual (manual
 // §15) agar Drive site tidak diutak-atik tanpa sepengetahuannya.
@@ -5024,9 +5035,14 @@ function ensureErrorLogSheet_(ss) {
 }
 
 /**
- * v3.18.6 (fix 4): tulis satu baris ke Error_Log. Best-effort — kegagalan
- * menulis (spreadsheet tak terbuka dsb.) TIDAK boleh menelan error asli:
- * semua dibungkus try/catch dan berakhir diam (Logger.log saja).
+ * v3.18.6 (fix 4): tulis satu baris ke Error_Log. Cakupan: HANYA exception
+ * yang terlempar ke catch teratas doPost (JSON parse gagal, spreadsheet tak
+ * dapat dibuka, uncaught exception); penolakan bisnis success:false (login
+ * gagal, izin/cakupan proyek ditolak, sesi kedaluwarsa, validasi parameter,
+ * aturan bisnis) TIDAK dicatat — sudah tampil seketika di layar user,
+ * menuliskannya akan menenggelamkan crash yang sesungguhnya.
+ * Best-effort — kegagalan menulis (spreadsheet tak terbuka dsb.) TIDAK boleh
+ * menelan error asli: semua dibungkus try/catch dan berakhir diam (Logger.log saja).
  */
 function logError_(ssId, action, userEmail, err) {
   try {
