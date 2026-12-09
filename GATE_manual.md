@@ -1052,7 +1052,7 @@ Semua error backend dicatat di sheet **`Error_Log`** (dibuat otomatis jika belum
 
 ## 16. Troubleshooting
 
-### 15.1 Tidak Bisa Login
+### 16.1 Tidak Bisa Login
 
 **Gejala:** "Email atau kata sandi salah."
 
@@ -1063,7 +1063,7 @@ Semua error backend dicatat di sheet **`Error_Log`** (dibuat otomatis jika belum
 3. Apakah status user "active"?
 4. Apakah kena rate limit? (tunggu 10 menit)
 
-### 15.2 "Webhook belum terhubung" / Tampilan MAINTENANCE di Browser Baru & Incognito
+### 16.2 "Webhook belum terhubung" / Tampilan MAINTENANCE di Browser Baru & Incognito
 
 **Gejala:** Halaman login menampilkan status `MAINTENANCE`, atau muncul pesan error "Webhook belum terhubung" saat mencoba login di browser baru, tab incognito, atau perangkat lain.
 
@@ -1075,7 +1075,7 @@ Semua error backend dicatat di sheet **`Error_Log`** (dibuat otomatis jika belum
   3. Cek koneksi internet untuk memastikan perangkat dapat mengakses Firestore.
   4. Bila perlu, Super Admin dapat mengklik tombol "Simpan & Hubungkan" ulang di tab Pengaturan untuk mentrigger self-healing push ke cloud.
 
-### 15.3 Transaksi Tidak Muncul
+### 16.3 Transaksi Tidak Muncul
 
 **Gejala:** Transaksi yang dibuat tidak muncul di list.
 
@@ -1084,7 +1084,7 @@ Semua error backend dicatat di sheet **`Error_Log`** (dibuat otomatis jika belum
 2. Cek Execution log webhook apakah ada error
 3. Cek sheet DB apakah baris sudah masuk
 
-### 15.4 Idempotency Error
+### 16.4 Idempotency Error
 
 **Gejala:** "Transaksi dengan idempotency key ini sudah ada."
 
