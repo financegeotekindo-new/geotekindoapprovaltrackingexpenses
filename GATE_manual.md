@@ -1025,7 +1025,7 @@ Setiap backup (berhasil atau gagal) dicatat di sheet **`Backup_Log`** (dibuat ot
 
 ### 15.5 Tabel `Error_Log`
 
-Semua error backend dicatat di sheet **`Error_Log`** (dibuat otomatis jika belum ada):
+Sheet **`Error_Log`** mencatat **exception (kecelakaan) backend** yang tidak tertangani — yaitu error yang membuat webhook berhenti bekerja dan tidak bisa mengembalikan response normal. Dibuat otomatis jika belum ada.
 
 | Kolom | Isi |
 |---|---|
@@ -1036,10 +1036,25 @@ Semua error backend dicatat di sheet **`Error_Log`** (dibuat otomatis jika belum
 | `Message` | Pesan error |
 | `Stack` | Stack trace (dipotong max 500 karakter) |
 
+**Apa yang dicatat:**
+- JSON payload yang tidak bisa di-parse
+- Spreadsheet tidak bisa dibuka / tidak ditemukan
+- Exception yang tidak tertangani (unhandled error)
+
+**Apa yang TIDAK dicatat (dan alasannya):**
+- Salah password / login gagal
+- Izin ditolak (tidak punya akses ke project ini)
+- Session expired
+- Validasi input salah (format tanggal, amount negatif, dll)
+- Penolakan aturan bisnis (self-approval, melebihi batas, dll)
+
+> 💡 **Alasan:** Error di atas **sudah langsung ditampilkan ke user di layar** pada saat terjadi. Jika semuanya ditulis ke log, crash yang sebenarnya penting akan tertimbun di antara ratusan baris "salah password" — jadi kita sengaja hanya catat hal yang user tidak bisa lihat sendiri.
+
 **Saat melaporkan bug:**
 - Sebutkan **waktu error** (tanggal + jam)
 - Sebutkan **baris mana** di `Error_Log` yang berkaitan
-- Tanpa info ini, debugging jadi tebakan — dengan `Error_Log`, penyebab biasanya ketemu dalam 5 menit
+- Jika user melihat pesan error di layar tapi Error_Log kosong — itu normal, berarti errornya termasuk kategori "tidak dicatat" di atas
+- Tanpa info ini, debugging jadi tebakan — dengan `Error_Log`, penyebab crash biasanya ketemu dalam 5 menit
 
 ### 15.6 Catatan Kapasitas Drive
 
