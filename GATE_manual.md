@@ -22,14 +22,15 @@
 12. [Frontend Architecture](#12-frontend-architecture)
 13. [Deployment](#13-deployment)
 14. [Keamanan](#14-keamanan)
-15. [Troubleshooting](#15-troubleshooting)
-16. [Changelog](#16-changelog)
-17. [v3.14.0 — Persistent Session & Deployment](#17-v3140--persistent-session--deployment)
-18. [v3.15.0 — Audit UI/UX User-Centric & Penataan Kepadatan Tombol](#18-v3150--audit-uiux-user-centric--penataan-kepadatan-tombol)
-19. [v3.15.1 — Tambah & Susulkan Lampiran Nota di Edit Transaksi (Mobile & Lintas Status)](#19-v3151--tambah--susulkan-lampiran-nota-di-edit-transaksi-mobile--lintas-status)
-20. [v3.15.2 — Perbaikan Intent Mobile: Scan Kamera vs Pilih File](#20-v3152--perbaikan-intent-mobile-scan-kamera-vs-pilih-file)
-21. [v3.15.3 — Simplifikasi Scan Kamera: FairScan Magnetic Snap & Auto White Paper True Color](#21-v3153--simplifikasi-scan-kamera-fairscan-magnetic-snap--auto-white-paper-true-color)
-22. [v3.15.4 & v3.15.5 — Percepatan Akses Mobile & Perbaikan Hang Splash Screen "Memverifikasi Akun..."](#22-v3154--v3155--percepatan-akses-mobile--perbaikan-hang-splash-screen-memverifikasi-akun)
+15. [Operasional (Backup, Restore, & Log)](#15-operasional-backup-restore--log)
+16. [Troubleshooting](#16-troubleshooting)
+17. [Changelog](#17-changelog)
+18. [v3.14.0 — Persistent Session & Deployment](#18-v3140--persistent-session--deployment)
+19. [v3.15.0 — Audit UI/UX User-Centric & Penataan Kepadatan Tombol](#19-v3150--audit-uiux-user-centric--penataan-kepadatan-tombol)
+20. [v3.15.1 — Tambah & Susulkan Lampiran Nota di Edit Transaksi (Mobile & Lintas Status)](#20-v3151--tambah--susulkan-lampiran-nota-di-edit-transaksi-mobile--lintas-status)
+21. [v3.15.2 — Perbaikan Intent Mobile: Scan Kamera vs Pilih File](#21-v3152--perbaikan-intent-mobile-scan-kamera-vs-pilih-file)
+22. [v3.15.3 — Simplifikasi Scan Kamera: FairScan Magnetic Snap & Auto White Paper True Color](#22-v3153--simplifikasi-scan-kamera-fairscan-magnetic-snap--auto-white-paper-true-color)
+23. [v3.15.4 & v3.15.5 — Percepatan Akses Mobile & Perbaikan Hang Splash Screen "Memverifikasi Akun..."](#23-v3154--v3155--percepatan-akses-mobile--perbaikan-hang-splash-screen-memverifikasi-akun)
 
 ---
 
@@ -941,6 +942,9 @@ Jika `attachmentFolderId` di frontend **berbeda** dengan `DRIVE_FOLDER_ID` di ba
 | 10 | onUserUpdated callback tidak ter-wiring | P1 | ✅ Wired di App.tsx | v3.11.0 |
 | 11 | Per-user rate limiting login | P1 | ✅ 10/10min per email | v3.9.0 |
 | 12 | Modal tidak bisa close dengan ESC/backdrop | P2 | ✅ ESC + backdrop close | v3.11.0 |
+| 13 | Session tidak pernah expire (permanen) | P1 | ✅ Fixed — TTL 12 jam, non-sliding | v3.18.6 |
+| 14 | authKey + email bisa impersonate user mana saja | P0 | ✅ Fixed — hanya session token yang valid | v3.18.6 |
+| 15 | delete_transaction tidak dibatasi scope project | P1 | ✅ Fixed — project-scoped seperti action lain | v3.18.6 |
 
 ### 14.2 Praktik Aman yang Sudah Diterapkan
 
@@ -950,10 +954,103 @@ Jika `attachmentFolderId` di frontend **berbeda** dengan `DRIVE_FOLDER_ID` di ba
 - ✅ Idempotency key untuk semua write
 - ✅ RBAC server-side di webhook
 - ✅ Change password butuh verifikasi password lama
+- ✅ Session TTL 12 jam (tidak permanen) — otomatis logout setelah 12 jam. Saat expired, user melihat pesan: "Sesi berakhir (12 jam), silakan login kembali" dan diarahkan ke halaman login.
+- ✅ Tidak ada shortcut impersonasi via authKey + email — identitas hanya dari session token
+- ✅ delete_transaction dibatasi scope project — tidak bisa cross-project delete
 
 ---
 
-## 15. Troubleshooting
+## 15. Operasional (Backup, Restore, & Log)
+
+### 15.1 Instalasi Backup Otomatis
+
+Backup harian **tidak diaktifkan otomatis** saat deploy — Anda harus menjalankan satu kali instalasi manual. Ini disengaja agar tidak membuat file di Drive Anda tanpa persetujuan eksplisit.
+
+**Langkah instalasi:**
+1. Buka Apps Script → pilih file `webhook.gs`
+2. Di dropdown fungsi ( sebelah tombol ▶️ Run), pilih **`installDailyBackupTrigger`**
+3. Klik **Run** (▶️)
+4. Saat dialog authorization muncul → **Review permissions** → pilih akun Anda → **Allow**
+5. Jika ada peringatan "Google hasn't verified this app" → **Advanced** → **Go to ... (unsafe)** → Allow
+
+**Apa yang terjadi setelah instalasi:**
+- Trigger harian dibuat pada pukul **02:00** setiap hari
+- Trigger bersifat **idempoten**: jika Anda jalankan `installDailyBackupTrigger` berulang kali, tidak akan ada trigger ganda
+- Untuk mematikan backup: buka Apps Script → menu **Edit** → **All your triggers** → hapus trigger `runDailyBackup`
+
+> ⚠️ **Penting:** Backup berjalan di akun Google Anda sendiri. Sampai Anda jalankan instalasi di atas, **tidak ada backup** yang berjalan.
+
+### 15.2 Output Backup & Retensi
+
+Setiap malam pukul 02:00, sistem:
+1. Membuat **salinan utuh spreadsheet** (semua sheet)
+2. Menyimpannya di folder **`GATE Backups`** (folder terpisah dari folder lampiran — dibuat otomatis jika belum ada)
+3. Memberi nama file dengan format: `GATE-Backup-YYYY-MM-DD.xlsx`
+4. **Menghapus backup tertua** jika total melebihi **14 file** (retensi 14 hari / 2 minggu)
+
+> 💡 **Catatan:** 14 hari adalah nilai trade-off — cukup untuk recovery dari kesalahan beberapa hari lalu, tapi tidak memakan kuota Drive berlebihan.
+
+### 15.3 Tabel `Backup_Log`
+
+Setiap backup (berhasil atau gagal) dicatat di sheet **`Backup_Log`** (dibuat otomatis jika belum ada):
+
+| Kolom | Isi |
+|---|---|
+| `Timestamp` | Waktu backup dijalankan |
+| `FileId` | ID file backup di Drive (jika berhasil) |
+| `FileName` | Nama file backup |
+| `SizeBytes` | Ukuran file dalam byte |
+| `Status` | `SUCCESS` atau `ERROR` |
+| `Message` | Pesan detail (error message jika gagal) |
+
+**Jika Status = ERROR:**
+1. Cek `Message` kolom untuk penyebabnya
+2. Penyebab umum: kuota Drive penuh, folder dihapus, atau izin Apps Script dicabut
+3. Perbaiki penyebabnya, lalu jalankan `runDailyBackup` secara manual dari Apps Script untuk memverifikasi
+
+### 15.4 Restore Drill (Wajib Setiap Kuartal)
+
+> ⚠️ **Aturan emas:** Backup yang belum pernah di-restore bukan backup — itu cuma harapan.
+
+**Jalankan restore drill setiap 3 bulan sekali:**
+
+1. Buka folder **`GATE Backups`** di Drive
+2. Pilih backup dari 1–2 hari yang lalu (buka file)
+3. Buka sheet **db** → hitung jumlah baris transaksi bulan ini
+4. Buka sheet **CashOnHand** → catat saldo akhir project aktif
+5. Bandingkan dengan spreadsheet utama Anda — angka harus cocok
+6. Di sheet **`Backup_Log`**, tambahkan catatan di kolom `Message` baris backup yang Anda test: *"Restore drill OK — [tanggal drill]"*
+
+**Jika angka tidak cocok:** jangan panik — backup adalah snapshot di waktu tertentu. Bandingkan dengan kondisi pada saat backup dibuat (bukan hari ini).
+
+### 15.5 Tabel `Error_Log`
+
+Semua error backend dicatat di sheet **`Error_Log`** (dibuat otomatis jika belum ada):
+
+| Kolom | Isi |
+|---|---|
+| `Timestamp` | Waktu error terjadi |
+| `Version` | Versi backend saat itu |
+| `Action` | Action webhook yang gagal (misal `save_transaction`, `login`) |
+| `UserEmail` | Email user yang sedang login saat error |
+| `Message` | Pesan error |
+| `Stack` | Stack trace (dipotong max 500 karakter) |
+
+**Saat melaporkan bug:**
+- Sebutkan **waktu error** (tanggal + jam)
+- Sebutkan **baris mana** di `Error_Log` yang berkaitan
+- Tanpa info ini, debugging jadi tebakan — dengan `Error_Log`, penyebab biasanya ketemu dalam 5 menit
+
+### 15.6 Catatan Kapasitas Drive
+
+- Setiap backup adalah salinan spreadsheet utuh — ukuran biasanya 50–200 KB
+- 14 backup = ~1–3 MB total (sangat kecil dibandingkan kuota Drive)
+- File backup masuk ke **Recycle Bin** saat dihapus otomatis oleh retensi — Recycle Bin juga pakai kuota
+- Jika kuota Drive hampir penuh: pertimbangkan turunkan retensi atau pindahkan backup ke akun Drive terpisah
+
+---
+
+## 16. Troubleshooting
 
 ### 15.1 Tidak Bisa Login
 
@@ -995,7 +1092,7 @@ Jika `attachmentFolderId` di frontend **berbeda** dengan `DRIVE_FOLDER_ID` di ba
 
 ---
 
-## 16. Changelog
+## 17. Changelog
 
 Untuk changelog lengkap, lihat file **[CHANGELOG.md](./CHANGELOG.md)** di repo.
 
@@ -1042,9 +1139,9 @@ Untuk changelog lengkap, lihat file **[CHANGELOG.md](./CHANGELOG.md)** di repo.
 
 ---
 
-## 17. v3.14.0 — Persistent Session & Deployment
+## 18. v3.14.0 — Persistent Session & Deployment
 
-### 17.1 Arsitektur Sesi Persisten
+### 18.1 Arsitektur Sesi Persisten
 
 Sesi login kini disimpan di Firestore sehingga user tetap login setelah restart browser / pindah perangkat:
 
@@ -1065,13 +1162,13 @@ users/{encodeURIComponent(email)}/sessions/{sessionId}
 - **Ganti kata sandi** (`change_password`) otomatis mencabut SEMUA sesi user → semua perangkat wajib login ulang; flow must-change-password me-reissue sesi baru setelah sandi diganti.
 - Konfigurasi TIDAK hard-coded: Script Properties `FIRESTORE_PROJECT_ID` / `FIRESTORE_DATABASE_ID` meng-override fallback bawaan.
 
-### 17.2 Deviasi Terdokumentasi dari Spec
+### 18.2 Deviasi Terdokumentasi dari Spec
 
 1. **Action ke-5 `validate_session`** — spec menyebut 4 action POST, namun alur restore membutuhkan validasi otoritatif; ditambahkan sebagai action kelima (self-only).
 2. **`firestore.rules` anonymous-read pada sesi** — aplikasi memakai akses Firestore ANONYMOUS (tanpa Firebase Auth per-user), sehingga `request.auth == null` di browser. Read diizinkan untuk anonymous agar restore pra-login berfungsi; write dibatasi owner/admin. Validasi sesungguhnya di webhook.
 3. **Granularitas revoke** — `revokeUserSession` mencabut SEMUA sesi user target (per-user), sesuai fungsi backend di spec; UI "Logout Semua Device" memakai `revoke_all_user_sessions` (self).
 
-### 17.3 Langkah Deployment (WAJIB untuk sesi persisten)
+### 18.3 Langkah Deployment (WAJIB untuk sesi persisten)
 
 1. **Scope Firestore di Apps Script** — tambahkan pada `appsscript.json` (Project Settings → Show "appsscript.json" manifest file in editor):
    ```json
@@ -1088,7 +1185,7 @@ users/{encodeURIComponent(email)}/sessions/{sessionId}
 4. Publish `firestore.rules` terbaru (Firebase Console → Firestore → Rules), pastikan blok `users/{userId}/sessions/{sessionId}` ikut ter-deploy.
 5. Verifikasi: login dari dua perangkat → buka Pengaturan → card "Sesi Aktif" menampilkan kedua perangkat; klik "Logout Semua Device" → perangkat lain ter-logout saat refresh/aksi berikutnya.
 
-### 17.4 Penutupan Gap P0 (Audit Methods 2+3 Removal)
+### 18.4 Penutupan Gap P0 (Audit Methods 2+3 Removal)
 
 | Gap | Solusi v3.14.0 |
 |---|---|
@@ -1097,14 +1194,14 @@ users/{encodeURIComponent(email)}/sessions/{sessionId}
 
 ---
 
-## 18. v3.15.0 — Audit UI/UX User-Centric & Penataan Kepadatan Tombol
+## 19. v3.15.0 — Audit UI/UX User-Centric & Penataan Kepadatan Tombol
 
-### 18.1 Kemudahan Input Transaksi (Fast & Focused Entry)
+### 19.1 Kemudahan Input Transaksi (Fast & Focused Entry)
 - **Fokus 5 Input Utama**: Form **Input Transaksi** kini memprioritaskan pengisian cepat untuk **Kode Proyek**, **Tanggal**, **Nominal (IDR)**, **Keterangan Pengeluaran**, dan **Bukti Nota**.
 - **Panel Lipat Pajak & Biaya Admin (`+ Pajak & Biaya Admin (Opsional)`)**: Pengaturan PPN, PPh (23 / 21 / 4(2)), Pengali Tanpa NPWP, dan Biaya Admin Bank disimpan dalam panel *accordion* yang tertutup secara default agar form tidak penuh bagi penginput kas kecil harian, namun otomatis terbuka saat mengedit transaksi yang memiliki pajak atau menampilkan ringkasan nominal bersih saat aktif.
 - **Unggah & Scan Nota Ringkas**: Area lampiran menyediakan 2 tombol aksi berdampingan: **Pilih File** (unggah langsung) dan **Buka Scanner & PDF Studio** (auto-crop, perspektif, dan konversi PDF A4/A5).
 
-### 18.2 Hierarki & Kepadatan Tombol (Button Density Organization)
+### 19.2 Hierarki & Kepadatan Tombol (Button Density Organization)
 - **Top Header**: Disederhanakan menjadi 4 kontrol inti: indikator **Status Google/Sync**, **Pemilih Bahasa (ID/EN/ZH)**, tombol **Panduan (`?`)**, dan CTA utama **+ Input**.
 - **Sidebar Footer Terpadu**: Menggabungkan informasi profil user, indikator koneksi Google Sheets, tombol **Tarik Sheet**, dan tombol ikon **Keluar** ke dalam satu kartu ringkas di bagian bawah sidebar.
 - **Daftar Transaksi**:
@@ -1119,14 +1216,14 @@ users/{encodeURIComponent(email)}/sessions/{sessionId}
 
 ---
 
-## 19. v3.15.1 — Tambah & Susulkan Lampiran Nota di Edit Transaksi (Mobile & Lintas Status)
+## 20. v3.15.1 — Tambah & Susulkan Lampiran Nota di Edit Transaksi (Mobile & Lintas Status)
 
-### 19.1 Latar Belakang Masalah
+### 20.1 Latar Belakang Masalah
 Sebelumnya, pengguna di perangkat **Mobile** (maupun Desktop) tidak dapat menambahkan file foto/PDF lampiran nota melalui menu **Edit Transaksi** karena:
 1. Komponen `EditTransactionModal.tsx` belum memiliki kontrol unggah file atau pemindai kamera (hanya tersedia saat input transaksi baru).
 2. Tombol **Edit** dikunci begitu transaksi masuk ke tahap `PENDING_PM` atau `APPROVED`, sehingga pengguna tidak bisa menyusulkan foto nota fisik yang baru diterima setelah transaksi disetujui.
 
-### 19.2 Solusi & Alur Penggunaan Baru
+### 20.2 Solusi & Alur Penggunaan Baru
 1. **Bagian "Lampiran Bukti / Nota" di `EditTransactionModal.tsx`**:
    - **Upload File / Foto**: Membuka pemilih file/kamera HP (`image/*,application/pdf`), mendukung unggah banyak file sekaligus.
    - **Scan Kamera**: Membuka `ReceiptScannerModal` untuk foto nota langsung dari kamera HP, memotong otomatis, dan menghasilkan PDF standar bernama `{cleanVoucher}_NOTA.pdf`.
@@ -1141,9 +1238,9 @@ Sebelumnya, pengguna di perangkat **Mobile** (maupun Desktop) tidak dapat menamb
 
 ---
 
-## 20. v3.15.2 — Perbaikan Intent Mobile: Scan Kamera vs Pilih File
+## 21. v3.15.2 — Perbaikan Intent Mobile: Scan Kamera vs Pilih File
 
-### 20.1 Penyebab Masalah di Perangkat Mobile (Android & iOS)
+### 21.1 Penyebab Masalah di Perangkat Mobile (Android & iOS)
 1. **Mengapa `Pilih File` memunculkan akses App Kamera?**
    - Pada versi sebelumnya, input `Pilih File` menggunakan `accept="image/*,application/pdf"`.
    - Di Android Chrome/WebView (`SelectFileDialog.java`), pencampuran `image/*` dan `application/pdf` dalam satu elemen `<input type="file">` membuat browser gagal menggunakan *Photo Picker* dan beralih ke *Intent Chooser* lama yang secara otomatis menyuntikkan intent `MediaStore.ACTION_IMAGE_CAPTURE` (sehingga memunculkan permintaan izin akses Kamera / opsi App Kamera).
@@ -1151,7 +1248,7 @@ Sebelumnya, pengguna di perangkat **Mobile** (maupun Desktop) tidak dapat menamb
    - Pada versi sebelumnya, input di dalam `ReceiptScannerModal.tsx` hanya menggunakan `<input type="file" accept="image/*" />` **tanpa** atribut `capture="environment"`.
    - Di Android 13+ dan iOS, `<input type="file" accept="image/*" />` tanpa `capture` selalu diarahkan ke **Photo Picker / Galeri Foto** (`ACTION_PICK_IMAGES`), bukan ke aplikasi Kamera.
 
-### 20.2 Solusi di v3.15.2
+### 21.2 Solusi di v3.15.2
 1. **Tombol `Scan Kamera` (`accept="image/*" capture="environment"`)**:
    - Menekan tombol **Scan Kamera** di **Input Transaksi Baru** (`App.tsx`), **Edit Transaksi** (`EditTransactionModal.tsx`), **Detail Transaksi** (`AttachmentPreviewSection`), maupun di dalam **Receipt Scanner Studio** (`ReceiptScannerModal.tsx`) kini langsung memicu `<input type="file" accept="image/*" capture="environment" />`.
    - Sistem operasi ponsel langsung membuka **App Kamera belakang**. Setelah foto diambil, file otomatis diteruskan melalui prop `initialFile` ke `ReceiptScannerModal` untuk perataan 4 sudut (*Auto Deskew*), *Auto Contrast*, dan konversi *Auto PDF*.
@@ -1161,9 +1258,9 @@ Sebelumnya, pengguna di perangkat **Mobile** (maupun Desktop) tidak dapat menamb
 
 ---
 
-## 21. v3.15.3 — Simplifikasi Scan Kamera: FairScan Magnetic Snap & Auto White Paper True Color
+## 22. v3.15.3 — Simplifikasi Scan Kamera: FairScan Magnetic Snap & Auto White Paper True Color
 
-### 21.1 Alur Cepat Tanpa Tahap Manual Kontras
+### 22.1 Alur Cepat Tanpa Tahap Manual Kontras
 - Sebelumnya, `ReceiptScannerModal.tsx` mengharuskan pengguna melewati 3 tahap (*1. Deskew 4-Dot → 2. Pilih Kontras/Brightness Manual → 3. Auto PDF*).
 - Mulai **v3.15.3**, tahap manual pemilihan filter/kontras dihapus dan diotomatiskan sepenuhnya:
   1. **Tahap 1 — Sesuaikan 4 Sudut (`Magnetic Snap` Aktif)**:
@@ -1172,7 +1269,7 @@ Sebelumnya, pengguna di perangkat **Mobile** (maupun Desktop) tidak dapat menamb
   2. **Otomatisasi Pasca 4-Dot (1-Klik)**:
      - Pengguna dapat langsung menekan **`Proses & Langsung Lampirkan PDF →`** (1-klik selesai dan kembali ke form) atau **`Preview PDF`** untuk melihat hasil dokumen PDF terlebih dahulu.
 
-### 21.2 Algoritma Otomatis: Kertas Putih, Tulisan Nyata, Warna Tetap Terlihat Warna
+### 22.2 Algoritma Otomatis: Kertas Putih, Tulisan Nyata, Warna Tetap Terlihat Warna
 - Fungsi `applyScanFilter` di `src/utils/imageScanner.ts` menggunakan **24×24 Local Paper Illumination Grid** (estimasi pencahayaan kertas lokal dengan *box-blur smoothing* 2-pass):
   - **Naik Brightness & Turunkan Kontras Bayangan**: Bayangan tangan/meja atau pencahayaan ruangan yang tidak merata pada kertas diangkat secara halus (*softened midtone gamma curve*) tanpa *clipping* kasar.
   - **Kertas Putih Terlihat Putih**: Area kertas (`normLum >= 0.78`) dinormalisasi menuju putih bersih (`236..255`) dan *color cast* kuning/abu-abu lampu ruangan dinetralkan.
@@ -1181,9 +1278,9 @@ Sebelumnya, pengguna di perangkat **Mobile** (maupun Desktop) tidak dapat menamb
 
 ---
 
-## 22. v3.15.4 & v3.15.5 — Percepatan Akses Mobile & Perbaikan Hang Splash Screen "Memverifikasi Akun..."
+## 23. v3.15.4 & v3.15.5 — Percepatan Akses Mobile & Perbaikan Hang Splash Screen "Memverifikasi Akun..."
 
-### 22.1 Akar Masalah Hang di Perangkat Mobile
+### 23.1 Akar Masalah Hang di Perangkat Mobile
 1. **Loop Reset pada `GateSplashScreen.tsx` (`"Memverifikasi Akun..."`)**:
    - Komponen `GateSplashScreen.tsx` menampilkan teks `"Memverifikasi Akun..."` dan sebelumnya memasukkan prop `onFinish` ke dalam *dependency array* `useEffect([minDurationMs, onFinish])`.
    - Karena `App.tsx` melewatkan fungsi *inline* `onFinish={() => setIsGateOpening(false)}`, setiap kali `App.tsx` mengalami *re-render* saat *startup* (dipicu oleh pembacaan *cloud workspace*, sinkronisasi proyek, transaksi, dll.), `useEffect` di `GateSplashScreen` terus-menerus membatalkan interval dan mengulang timer dari `0%`.
@@ -1194,7 +1291,7 @@ Sebelumnya, pengguna di perangkat **Mobile** (maupun Desktop) tidak dapat menamb
 4. **URL Akses AI Studio di Perangkat Mobile (`ais-dev` vs `ais-pre`)**:
    - Jika membuka tautan internal `https://ais-dev-...run.app` di ponsel, proxy Google AI Studio juga melakukan verifikasi akun sesi developer yang sering tertahan oleh pemblokiran *third-party cookie* di Safari/Chrome HP. Untuk akses di ponsel, gunakan **Shared App URL (`https://ais-pre-...run.app`)** atau deploy langsung ke Cloud Run / Vercel.
 
-### 22.2 Solusi di v3.15.4 & v3.15.5
+### 23.2 Solusi di v3.15.4 & v3.15.5
 - **Splash Screen Orisinal Tetap Aktif & Bebas Hang (`isGateOpening = true` + `onFinishRef`)**:
   - Desain **GateSplashScreen** (`"Memverifikasi Akun..."`, animasi *shining light beam* `1.8s`, *ambient glow orbs*, dan *fade-out* `350ms`) tetap ditampilkan dengan utuh saat pertama kali membuka aplikasi maupun sesudah login.
   - Callback `onFinish` kini disimpan di dalam `useRef(onFinish)` (bukan di *dependency array* timer `useEffect`) ditambah *failsafe timer* (`minDurationMs + 600ms`), sehingga *re-render* `App.tsx` tidak pernah lagi me-*reset* progres dan splash screen dijamin selesai tepat waktu (**1,8 detik**).
