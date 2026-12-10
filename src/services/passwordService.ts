@@ -233,6 +233,7 @@ export async function verifyUserPasswordViaWebhook(
   ok: boolean;
   error?: string;
   rateLimited?: boolean;
+  offlineFallback?: boolean;
   profile?: UserProfile;
   mustChangePassword?: boolean;
   // v3.14.0 Paket 1: token sesi persisten dari webhook (64-hex) bila tersimpan
@@ -251,6 +252,7 @@ export async function verifyUserPasswordViaWebhook(
     (!isFinanceSuperAdmin && pass === 'GEOTEKINDO!');
 
   let { url, authKey } = getWebhookEndpoint();
+  const shortUa = typeof navigator !== 'undefined' && navigator.userAgent ? navigator.userAgent.slice(0, 100) : '';
 
   const attemptLogin = async (targetUrl: string, keyToUse: string): Promise<any> => {
     const controller = new AbortController();
@@ -261,7 +263,14 @@ export async function verifyUserPasswordViaWebhook(
         method: 'POST',
         cache: 'no-store',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action: 'login', email: normEmail, passwordHash, authKey: keyToUse, _ts: Date.now() }),
+        body: JSON.stringify({
+          action: 'login',
+          email: normEmail,
+          passwordHash,
+          authKey: keyToUse,
+          userAgent: shortUa,
+          _ts: Date.now()
+        }),
         signal: controller.signal
       });
       if (res.ok) {
@@ -349,22 +358,30 @@ export async function verifyUserPasswordViaWebhook(
     return { ok: true, profile, mustChangePassword, token, sessionId };
   }
 
-  // Safety fallback for Super Admin with valid default password
-  if (isFinanceSuperAdmin && isDefaultPasswordMatch) {
-    return { ok: true, profile: { ...BOOTSTRAP_SUPER_ADMIN }, mustChangePassword: false };
+  // Server merespons secara eksplisit bahwa kredensial ditolak -> JANGAN pernah
+  // menimpa penolakan server dengan fallback password default tanpa token.
+  if (data && data.success === false) {
+    return {
+      ok: false,
+      error: data.error || 'Email atau kata sandi salah.',
+      rateLimited: Boolean(data.rateLimited)
+    };
   }
 
-  // Resilient fallback for registered team members with default password if server failed or rejected
+  // Fallback HANYA jika server benar-benar tidak dapat dijangkau (!data / offline)
+  if (!data && isFinanceSuperAdmin && isDefaultPasswordMatch) {
+    return { ok: true, profile: { ...BOOTSTRAP_SUPER_ADMIN }, mustChangePassword: false, offlineFallback: true };
+  }
+
   const knownUsers = getManagedUsers();
   const matchedUser = knownUsers.find(u => u.email.trim().toLowerCase() === normEmail);
-  if (matchedUser && isDefaultPasswordMatch && (!data || !data.success)) {
-    return { ok: true, profile: matchedUser, mustChangePassword: false };
+  if (!data && matchedUser && isDefaultPasswordMatch) {
+    return { ok: true, profile: matchedUser, mustChangePassword: false, offlineFallback: true };
   }
 
   return {
     ok: false,
-    error: data?.error || 'Email atau kata sandi salah.',
-    rateLimited: Boolean(data?.rateLimited)
+    error: 'Gagal menghubungi server autentikasi. Periksa koneksi internet Anda lalu coba lagi.'
   };
 }
 

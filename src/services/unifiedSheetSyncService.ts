@@ -2,7 +2,8 @@ import { CONTAINER_SPREADSHEET_ID, inspectLiveGoogleSheet, clearSheetInspectionC
 import { fetchCashOnHandFromSheet } from './cashOnHandService';
 import { fetchProjectsFromGoogleSheet } from './projectService';
 import { fetchUsersFromGoogleSheet } from './passwordService';
-import { pushPendingTransactionsToSheets } from './autoSyncService';
+import { pushPendingTransactionsToSheets, getActorEmail } from './autoSyncService';
+import { getSessionTokenForWebhook } from './sessionService';
 import {
   getTransactions,
   saveTransactions,
@@ -140,10 +141,10 @@ export async function autoSyncAllConnectedSheetData(options: {
           let pulledCount = 0;
           let pushedCount = 0;
 
-          // Push pending local changes to sheet first if any
+          // Push pending local changes to sheet first if any AND active session exists
           try {
             const pending = getPendingSyncTransactions();
-            if (pending.length > 0) {
+            if (pending.length > 0 && getActorEmail() && getSessionTokenForWebhook()) {
               const pRes = await pushPendingTransactionsToSheets(options.token);
               if (pRes.success) {
                 pushedCount = pRes.pushedCount;

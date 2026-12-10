@@ -5,7 +5,7 @@ import { useLanguage, LanguageSwitcher, googleAuthErrorText, adminVerifyErrorTex
 import { GeotekindoPolosLogo, GeoharbourPolosLogo } from './BrandLogos';
 import { GATE_LOGO_BASE64 } from '../constants/logoData';
 import { verifyUserPasswordViaWebhook, changePasswordViaWebhook } from '../services/passwordService';
-import { storeLocalSession } from '../services/sessionService';
+import { storeLocalSession, clearLocalSession } from '../services/sessionService';
 import { getWebhookUrl, saveWebhookUrl, saveWebhookAuthKey } from '../services/autoSyncService';
 import { subscribeToSharedWorkspace, fetchSharedWorkspaceFromCloud } from '../services/firestoreService';
 import { resetAllLocalCacheAndReload, sanitizeWebhookUrl, getSiteWebhookDiagnostics } from '../config/webhookConfig';
@@ -214,6 +214,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, webhookUrl
           sessionId: session.sessionId,
           savedAt: new Date().toISOString()
         });
+      } else {
+        clearLocalSession();
       }
       onLoginSuccess(res.profile, session);
     } finally {
@@ -267,12 +269,19 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, webhookUrl
             sessionId: freshSession.sessionId,
             savedAt: new Date().toISOString()
           });
+        } else {
+          clearLocalSession();
         }
         if (relogin.ok && relogin.profile) {
           onLoginSuccess(relogin.profile, freshSession);
           return;
         }
-      } catch {}
+      } catch {
+        clearLocalSession();
+      }
+      if (!freshSession) {
+        clearLocalSession();
+      }
       onLoginSuccess(mustChangeProfile, freshSession);
     } catch (err: any) {
       setMustError(err?.message || 'Terjadi kesalahan tak terduga.');

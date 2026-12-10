@@ -155,7 +155,8 @@ import { sendApprovalReminder } from './services/feishuService';
 import {
   restoreSessionFromFirestore,
   clearLocalSession,
-  storeLocalSession
+  storeLocalSession,
+  getSessionTokenForWebhook
 } from './services/sessionService';
 import {
   inspectLiveGoogleSheet,
@@ -259,6 +260,7 @@ export default function App() {
     } catch {}
     return null;
   });
+  const lastLoginAtRef = useRef<number>(0);
 
   const user = currentUser || FALLBACK_EMPTY_USER;
   // v3.16.4: 'projects' tab added — only reachable when the project-scoping
@@ -921,6 +923,7 @@ export default function App() {
       if (!localStorage.getItem('gate_active_user_v1')) {
         restoreSessionFromFirestore().then(restored => {
           if (restoreCancelled || !restored) return;
+          lastLoginAtRef.current = Date.now();
           try {
             localStorage.setItem('gate_active_user_v1', JSON.stringify(restored.userProfile));
           } catch {}
@@ -960,6 +963,11 @@ export default function App() {
   // respons webhook membawa sessionReason SESSION_EXPIRED.
   useEffect(() => {
     const handleSessionExpired = (ev?: Event) => {
+      let hasActiveSaved = false;
+      try { hasActiveSaved = Boolean(localStorage.getItem('gate_active_user_v1')); } catch {}
+      if (!hasActiveSaved && !currentUser) return;
+      // Anti-loop guard: jangan paksa logout jika user baru saja berhasil login (< 5 detik)
+      if (Date.now() - lastLoginAtRef.current < 5000) return;
       const detail = (ev as CustomEvent<{ reason?: string; message?: string }> | undefined)?.detail;
       setCurrentUser(null);
       try { localStorage.removeItem('gate_active_user_v1'); } catch {}
@@ -968,7 +976,7 @@ export default function App() {
     };
     window.addEventListener('gate_session_expired', handleSessionExpired);
     return () => window.removeEventListener('gate_session_expired', handleSessionExpired);
-  }, [t]);
+  }, [t, currentUser]);
 
   // Guaranteed Auto-Sync for ALL connected Google Sheet data once authenticated (always bypass cache per user login)
   const lastSyncedUserEmailRef = useRef<string | null>(null);
@@ -1079,9 +1087,12 @@ export default function App() {
       }).catch(() => {});
     }
 
-    // 2. Silently flush any local pending sync queue to Google Sheets
+    // 2. Silently flush any local pending sync queue ONLY when logged in with active session token
     const pending = getPendingSyncTransactions();
-    if (pending.length > 0) {
+    const hasLoggedUser = (() => {
+      try { return Boolean(localStorage.getItem('gate_active_user_v1')); } catch { return false; }
+    })();
+    if (pending.length > 0 && hasLoggedUser && getSessionTokenForWebhook()) {
       pushPendingTransactionsToSheets(googleToken).then(pRes => {
         if (pRes.success && pRes.pushedCount > 0) {
           const fresh = getTransactions();
@@ -1091,9 +1102,12 @@ export default function App() {
       }).catch(() => {});
     }
 
-    // 3. Re-sync ONLY when returning to the browser window after >= 30 seconds
+    // 3. Re-sync ONLY when logged in and returning to the browser window after >= 30 seconds
     const handleFocusOrVis = () => {
       if (document.visibilityState === 'visible') {
+        let isLogged = false;
+        try { isLogged = Boolean(localStorage.getItem('gate_active_user_v1')); } catch {}
+        if (!isLogged) return;
         const now = Date.now();
         if (now - lastFocusSyncRef.current > 30000) {
           lastFocusSyncRef.current = now;
@@ -2092,11 +2106,20 @@ export default function App() {
   };
 
   const handleRetryPendingPushOnly = async () => {
+    if (!getSessionTokenForWebhook()) {
+      showToast(
+        'Sesi login server belum aktif. Silakan klik Keluar lalu login kembali saat online, kemudian klik Kirim Ulang ke Sheet.',
+        'err'
+      );
+      return;
+    }
     setInspecting(true);
     try {
       const res = await pushPendingTransactionsToSheets(googleToken, sheetIdInput.trim());
-      setTransactions(getTransactions());
+      const updatedList = getTransactions();
+      setTransactions(updatedList);
       if (res.success && res.pushedCount > 0) {
+        saveTransactionsToCloud(updatedList, true).catch(() => {});
         showToast(res.message, 'ok');
         autoSyncAllConnectedSheetData({
           token: googleToken,
@@ -2817,7 +2840,10 @@ export default function App() {
         sessionId: session.sessionId,
         savedAt: new Date().toISOString()
       });
+    } else {
+      clearLocalSession();
     }
+    lastLoginAtRef.current = Date.now();
     setCurrentUser(profile);
     setIsDesktopSidebarOpen(true);
     showToast(`${t.welcomeBack}, ${profile.name}!`, 'ok');
@@ -4814,76 +4840,95 @@ export default function App() {
               </div>
 
               {/* Offline Pending Sync Banner */}
-              {pendingSyncCount > 0 && (
-                <div className="p-3 bg-gradient-to-r from-amber-500/10 via-amber-500/15 to-amber-500/10 border border-amber-300 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-900 shadow-2xs">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 rounded-lg bg-amber-500/20 text-amber-800 flex items-center justify-center flex-shrink-0">
-                      <RefreshCw className={`w-4 h-4 ${inspecting ? 'animate-spin' : ''}`} />
-                    </div>
-                    <div>
-                      <strong className="font-bold">
-                        {language === 'zh'
-                          ? `有 ${pendingSyncCount} 笔离线录入的交易尚未同步至 Google 表格。`
-                          : language === 'en'
-                            ? `There are ${pendingSyncCount} offline transactions not yet synced to Google Sheets.`
-                            : `Ada ${pendingSyncCount} transaksi input offline yang belum masuk ke Google Sheets.`}
-                      </strong>
-                      <p className="text-[11px] text-amber-800">
-                        {isSuperAdmin
-                          ? (googleToken || webhookUrl
-                              ? (language === 'zh'
-                                  ? '当前设备已连接 Google。点击右侧按钮同步至 db 工作表。'
-                                  : language === 'en'
-                                    ? 'Google connection active on this device. Click the button on the right to sync to the db tab.'
-                                    : 'Koneksi Google aktif di perangkat ini. Klik tombol di kanan untuk menyelaraskan ke tab db.')
+              {pendingSyncCount > 0 && (() => {
+                const hasServerSession = Boolean(getSessionTokenForWebhook());
+                return (
+                  <div className="p-3 bg-gradient-to-r from-amber-500/10 via-amber-500/15 to-amber-500/10 border border-amber-300 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-900 shadow-2xs">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-8 h-8 rounded-lg bg-amber-500/20 text-amber-800 flex items-center justify-center flex-shrink-0">
+                        <RefreshCw className={`w-4 h-4 ${inspecting ? 'animate-spin' : ''}`} />
+                      </div>
+                      <div>
+                        <strong className="font-bold">
+                          {language === 'zh'
+                            ? `有 ${pendingSyncCount} 笔离线录入的交易尚未同步至 Google 表格。`
+                            : language === 'en'
+                              ? `There are ${pendingSyncCount} offline transactions not yet synced to Google Sheets.`
+                              : `Ada ${pendingSyncCount} transaksi input offline yang belum masuk ke Google Sheets.`}
+                        </strong>
+                        <p className="text-[11px] text-amber-800">
+                          {!hasServerSession
+                            ? (language === 'zh'
+                                ? '当前会话为离线状态（无服务器令牌）。请先退出并在联网状态下重新登录，然后点击立即重试同步。'
+                                : language === 'en'
+                                  ? 'No active server session token. Please log out and sign in online, then click Retry Sync Now.'
+                                  : 'Sesi server belum aktif (masuk offline). Silakan klik Login Ulang saat online agar antrean lokal bisa langsung dikirim ke Google Sheets.')
+                            : isSuperAdmin
+                              ? (googleToken || webhookUrl
+                                  ? (language === 'zh'
+                                      ? '当前设备已连接 Google。点击右侧按钮同步至 db 工作表。'
+                                      : language === 'en'
+                                        ? 'Google connection active on this device. Click the button on the right to sync to the db tab.'
+                                        : 'Koneksi Google aktif di perangkat ini. Klik tombol di kanan untuk menyelaraskan ke tab db.')
+                                  : (language === 'zh'
+                                      ? '设备尚未连接 Webhook。请通过连接菜单绑定 Webhook，以便交易自动写入表格。'
+                                      : language === 'en'
+                                        ? 'Device is not connected to Webhook. Connect via the Connection menu so transactions sync automatically.'
+                                        : 'Perangkat belum terhubung ke Webhook. Hubungkan Webhook melalui menu Koneksi agar transaksi otomatis masuk ke Sheets.'))
                               : (language === 'zh'
-                                  ? '设备尚未连接 Webhook。请通过连接菜单绑定 Webhook，以便交易自动写入表格。'
+                                  ? '数据已安全保存在本地队列，点击右侧按钮即可立即上传至 Google 表格。'
                                   : language === 'en'
-                                    ? 'Device is not connected to Webhook. Connect via the Connection menu so transactions sync automatically.'
-                                    : 'Perangkat belum terhubung ke Webhook. Hubungkan Webhook melalui menu Koneksi agar transaksi otomatis masuk ke Sheets.'))
-                          : (language === 'zh'
-                              ? '数据已安全保存在本地队列，超级管理员将自动同步至电子表格。'
-                              : language === 'en'
-                                ? 'Data is safely stored in system queue. Spreadsheet sync runs automatically by Super Admin.'
-                                : 'Data tersimpan aman di Cloud Database dan antrean sistem. Sinkronisasi spreadsheet berjalan otomatis oleh Super Admin.')}
-                      </p>
+                                    ? 'Data is safely stored in your local queue. Click Retry Sync Now to push directly to Google Sheets.'
+                                    : 'Data tersimpan aman di antrean lokal. Klik tombol Kirim Ulang ke Sheet untuk mengirim langsung ke Google Sheets.')}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 flex-shrink-0">
+                      {!hasServerSession && (
+                        <button
+                          type="button"
+                          onClick={handleLogout}
+                          className="px-3.5 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-bold flex items-center justify-center gap-1.5 transition shadow-xs text-xs"
+                        >
+                          <LogOut className="w-3.5 h-3.5" />
+                          <span>{language === 'zh' ? '重新登录同步' : language === 'en' ? 'Re-login to Sync' : 'Login Ulang untuk Sync'}</span>
+                        </button>
+                      )}
+                      {isSuperAdmin && !googleToken && !webhookUrl && (
+                        <button
+                          type="button"
+                          onClick={handleGoogleLogin}
+                          className="px-3.5 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-bold flex items-center justify-center gap-1.5 transition shadow-xs text-xs"
+                        >
+                          <FolderOpen className="w-3.5 h-3.5" />
+                          <span>{language === 'zh' ? '连接 Google' : language === 'en' ? 'Connect Google' : 'Hubungkan Google'}</span>
+                        </button>
+                      )}
+                      {isSuperAdmin ? (
+                        <button
+                          type="button"
+                          onClick={handleQuickSyncFromGoogleSheets}
+                          disabled={inspecting}
+                          className="px-3.5 py-1.5 bg-[#00204A] hover:bg-[#002B7F] text-white rounded-lg font-bold flex items-center justify-center gap-1.5 transition shadow-xs flex-shrink-0 text-xs"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 text-teal-300 ${inspecting ? 'animate-spin' : ''}`} />
+                          <span>{inspecting ? t.syncingBtn : t.syncBtn}</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={handleRetryPendingPushOnly}
+                          disabled={inspecting}
+                          className="px-3.5 py-1.5 bg-[#00204A] hover:bg-[#002B7F] text-white rounded-lg font-bold flex items-center justify-center gap-1.5 transition shadow-xs flex-shrink-0 text-xs"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 text-teal-300 ${inspecting ? 'animate-spin' : ''}`} />
+                          <span>{inspecting ? t.syncingBtn : (language === 'zh' ? '立即重试同步' : language === 'en' ? 'Retry Sync Now' : 'Kirim Ulang ke Sheet')}</span>
+                        </button>
+                      )}
                     </div>
                   </div>
-                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 flex-shrink-0">
-                    {isSuperAdmin && !googleToken && !webhookUrl && (
-                      <button
-                        type="button"
-                        onClick={handleGoogleLogin}
-                        className="px-3.5 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-bold flex items-center justify-center gap-1.5 transition shadow-xs text-xs"
-                      >
-                        <FolderOpen className="w-3.5 h-3.5" />
-                        <span>{language === 'zh' ? '连接 Google' : language === 'en' ? 'Connect Google' : 'Hubungkan Google'}</span>
-                      </button>
-                    )}
-                    {isSuperAdmin ? (
-                      <button
-                        type="button"
-                        onClick={handleQuickSyncFromGoogleSheets}
-                        disabled={inspecting}
-                        className="px-3.5 py-1.5 bg-[#00204A] hover:bg-[#002B7F] text-white rounded-lg font-bold flex items-center justify-center gap-1.5 transition shadow-xs flex-shrink-0 text-xs"
-                      >
-                        <RefreshCw className={`w-3.5 h-3.5 text-teal-300 ${inspecting ? 'animate-spin' : ''}`} />
-                        <span>{inspecting ? t.syncingBtn : t.syncBtn}</span>
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={handleRetryPendingPushOnly}
-                        disabled={inspecting}
-                        className="px-3.5 py-1.5 bg-[#00204A] hover:bg-[#002B7F] text-white rounded-lg font-bold flex items-center justify-center gap-1.5 transition shadow-xs flex-shrink-0 text-xs"
-                      >
-                        <RefreshCw className={`w-3.5 h-3.5 text-teal-300 ${inspecting ? 'animate-spin' : ''}`} />
-                        <span>{inspecting ? t.syncingBtn : (language === 'zh' ? '立即重试同步' : language === 'en' ? 'Retry Sync Now' : 'Kirim Ulang ke Sheet')}</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
+                );
+              })()}
 
               {/* Unified Filter, Search & Sync Card */}
               <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs space-y-3">

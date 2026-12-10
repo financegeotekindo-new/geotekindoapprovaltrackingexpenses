@@ -3,7 +3,8 @@ import { saveSharedWebhookUrl } from './auth';
 import { Transaction } from '../types';
 import { CONTAINER_SPREADSHEET_ID, fetchSheetWithRetry, fetchSheetViaGviz } from './sheetInspector';
 import { fetchSheetViaWebhook } from './webhookReadService';
-import { markTransactionsSynced, getPendingSyncTransactions } from './transactionService';
+import { markTransactionsSynced, getPendingSyncTransactions, updateTransactionAttachment } from './transactionService';
+import { getStoredAttachment } from './attachmentStorage';
 import { formatToDmy } from '../utils/formatters';
 // v3.14.4 (MUST-3): every WRITE request must carry the user's session token;
 // the server rejects money actions without a valid one.
@@ -414,6 +415,16 @@ export async function autoSyncTransactionToWorkspace(
   // PATH A: GOOGLE APPS SCRIPT WEBHOOK (ZERO AUTH)
   // ==========================================
   if (webhookUrl) {
+    const actorEmail = getActorEmail();
+    const sessionToken = getSessionTokenForWebhook();
+    if (!actorEmail || !sessionToken) {
+      return {
+        success: false,
+        uploadedUrls,
+        sheetAppended: false,
+        message: 'Sesi login server belum aktif. Silakan keluar lalu login kembali saat online, kemudian klik Kirim Ulang ke Sheet.'
+      };
+    }
     try {
       // 1. Upload Attachments via Webhook in parallel (v3.17.9 speedup)
       if (attachments && attachments.length > 0) {
@@ -543,49 +554,157 @@ export async function pushPendingTransactionsToSheets(
   success: boolean;
   pushedCount: number;
   message: string;
+  sessionMissing?: boolean;
 }> {
   const pending = getPendingSyncTransactions();
   if (pending.length === 0) {
     return { success: true, pushedCount: 0, message: 'Tidak ada transaksi offline yang menunggu sinkronisasi.' };
   }
 
+  const actorEmail = getActorEmail();
+  const sessionToken = getSessionTokenForWebhook();
+  if (!actorEmail || !sessionToken) {
+    return {
+      success: false,
+      pushedCount: 0,
+      sessionMissing: true,
+      message: 'Sesi login server belum aktif. Silakan klik Keluar lalu login kembali saat online, kemudian klik Kirim Ulang ke Sheet.'
+    };
+  }
+
   const webhookUrl = getWebhookUrl();
   const ssId = customSpreadsheetId || CONTAINER_SPREADSHEET_ID;
 
-  // 1. Try Webhook first (works with 0 token)
+  // 1. Try Webhook first
   if (webhookUrl) {
     try {
-      const dbHeaders = await getDbHeaders(null, ssId);
-      const rowsValues = pending.map(tx => buildRowValuesFromHeaders(tx, dbHeaders));
+      // Best-effort upload lampiran offline dari IndexedDB bila transaksi induk belum punya URL Drive
+      const preparedPending: Transaction[] = await Promise.all(
+        pending.map(async (tx) => {
+          const isChild = /_(PPN|WHT|BC)$/.test(tx.txId);
+          if (isChild || (tx.attachmentUrls && tx.attachmentUrls.trim().length > 0)) {
+            return tx;
+          }
+          try {
+            const stored = await getStoredAttachment(tx.txId);
+            const blobToUpload = stored?.blob;
+            if (blobToUpload && blobToUpload.size > 0) {
+              const base64Data = await blobToBase64(blobToUpload);
+              const upRes = await postWebhookJson(webhookUrl, {
+                action: 'upload_attachment',
+                authKey: getWebhookAuthKey(),
+                actorEmail,
+                sessionToken,
+                folderId: ROOT_ATTACHMENT_FOLDER_ID,
+                projectCode: tx.projectCode || '26IN04',
+                fileName: stored.fileName || tx.attachmentIds || `${tx.voucherNo || tx.txId}_NOTA.pdf`,
+                mimeType: stored.mimeType || 'application/pdf',
+                base64Data
+              });
+              if (upRes.ok) {
+                const upData = await upRes.json();
+                if (upData && upData.success && upData.fileUrl) {
+                  const uploadedUrl = String(upData.fileUrl);
+                  updateTransactionAttachment(tx.txId, uploadedUrl, tx.attachmentIds || stored.fileName);
+                  return { ...tx, attachmentUrls: uploadedUrl };
+                }
+              }
+            }
+          } catch (attErr) {
+            console.warn('Pending attachment recovery notice:', attErr);
+          }
+          return tx;
+        })
+      );
 
-      const appendRes = await postWebhookJson(webhookUrl, {
-        action: 'batch_append',
-        authKey: getWebhookAuthKey(),
-        actorEmail: getActorEmail(),
-        sessionToken: getSessionTokenForWebhook(), // v3.14.4 (MUST-3)
-        idempotencyKey: 'BATCH_' + Date.now() + '_' + pending.length,
-        rows: rowsValues,
-        transactions: pending
-      });
+      const dbHeaders = await getDbHeaders(null, ssId);
+      const sendBatch = async (txsToSend: Transaction[], keySuffix: string) => {
+        const rowsValues = txsToSend.map(tx => buildRowValuesFromHeaders(tx, dbHeaders));
+        return postWebhookJson(webhookUrl, {
+          action: 'batch_append',
+          authKey: getWebhookAuthKey(),
+          actorEmail,
+          sessionToken,
+          idempotencyKey: 'BATCH_' + Date.now() + '_' + txsToSend.length + '_' + keySuffix,
+          rows: rowsValues,
+          transactions: txsToSend
+        });
+      };
+
+      const appendRes = await sendBatch(preparedPending, 'ALL');
 
       if (appendRes.ok) {
         const data = await appendRes.json();
         if (data.success) {
-          markTransactionsSynced(pending.map(t => t.txId));
+          markTransactionsSynced(preparedPending.map(t => t.txId));
           const currentMeta = getAutoSyncMetadata();
           saveAutoSyncMetadata({
             lastSyncTime: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
-            syncedCount: currentMeta.syncedCount + pending.length
+            syncedCount: currentMeta.syncedCount + preparedPending.length
           });
           return {
             success: true,
-            pushedCount: pending.length,
-            message: `${pending.length} transaksi berhasil disinkronkan ke Google Sheet melalui Webhook!`
+            pushedCount: preparedPending.length,
+            message: `${preparedPending.length} transaksi berhasil disinkronkan ke Google Sheet melalui Webhook!`
           };
         }
+
+        // Jika batch berisi >1 grup transaksi dan gagal karena baris tertentu (misal 1 baris lama terkunci PM / beda proyek),
+        // pecah per grup transaksi (induk + anak PPN/WHT/BC) agar antrean baru milik Maker tetap masuk ke Sheet.
+        const groupsMap = new Map<string, Transaction[]>();
+        for (const tx of preparedPending) {
+          const baseId = tx.txId.replace(/_(PPN|WHT|BC)$/, '');
+          const list = groupsMap.get(baseId) || [];
+          list.push(tx);
+          groupsMap.set(baseId, list);
+        }
+        const groups = Array.from(groupsMap.values());
+        if (groups.length > 1 && (data?.makerEditLocked || data?.projectScopeDenied)) {
+          let totalPushed = 0;
+          let failedGroups = 0;
+          let lastGroupErr = String(data?.error || 'Sebagian baris ditolak server.');
+          for (let g = 0; g < groups.length; g++) {
+            const grp = groups[g];
+            try {
+              const gRes = await sendBatch(grp, `G${g}`);
+              if (gRes.ok) {
+                const gData = await gRes.json();
+                if (gData && gData.success) {
+                  markTransactionsSynced(grp.map(t => t.txId));
+                  totalPushed += grp.length;
+                  continue;
+                }
+                if (gData && gData.error) lastGroupErr = String(gData.error);
+              }
+            } catch {}
+            failedGroups++;
+          }
+          if (totalPushed > 0) {
+            const currentMeta = getAutoSyncMetadata();
+            saveAutoSyncMetadata({
+              lastSyncTime: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
+              syncedCount: currentMeta.syncedCount + totalPushed
+            });
+            return {
+              success: true,
+              pushedCount: totalPushed,
+              message:
+                failedGroups > 0
+                  ? `${totalPushed} baris berhasil disinkronkan ke Sheet (${failedGroups} transaksi dilewati: ${lastGroupErr}).`
+                  : `${totalPushed} transaksi berhasil disinkronkan ke Google Sheet!`
+            };
+          }
+          return { success: false, pushedCount: 0, message: lastGroupErr };
+        }
+
         // v3.14.4 (MUST-3): explicit server rejection — show the real error.
         if (data && data.error) {
-          return { success: false, pushedCount: 0, message: String(data.error) };
+          return {
+            success: false,
+            pushedCount: 0,
+            sessionMissing: Boolean(data.sessionDenied),
+            message: String(data.error)
+          };
         }
         return { success: false, pushedCount: 0, message: 'Server webhook menolak sinkronisasi antrean.' };
       }
@@ -595,7 +714,6 @@ export async function pushPendingTransactionsToSheets(
       return { success: false, pushedCount: 0, message: e?.message || 'Gagal terhubung ke server webhook.' };
     }
   }
-
 
   return {
     success: false,

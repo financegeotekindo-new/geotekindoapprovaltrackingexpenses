@@ -15,12 +15,10 @@ export function notifySessionExpired(payload: unknown): void {
   try {
     if (!payload || typeof payload !== 'object') return;
     const p = payload as Record<string, unknown>;
-    if (
-      p.sessionReason === 'SESSION_EXPIRED' ||
-      p.sessionReason === 'INVALID_SESSION' ||
-      p.sessionExpired === true ||
-      p.sessionDenied === true
-    ) {
+    // Hanya paksa logout otomatis saat sesi benar-benar kedaluwarsa (TTL 12 jam).
+    // Jangan auto-logout pada INVALID_SESSION / sessionDenied agar login offline
+    // atau request latar yang belum punya token tidak memicu loop login-logout.
+    if (p.sessionReason === 'SESSION_EXPIRED' || p.sessionExpired === true) {
       window.dispatchEvent(
         new CustomEvent('gate_session_expired', {
           detail: {

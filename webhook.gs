@@ -2727,18 +2727,31 @@ function _saveNativeSessions_(email, sessions) {
       var item = sessions[i];
       if (!item || item.isActive !== true) continue;
       var expMs = Number(item.expiresAtMs || 0);
-      if (expMs > 0 && expMs <= nowMs) continue;
+      if (!expMs || expMs <= nowMs) continue;
+      if (item.deviceInfo && item.deviceInfo.userAgent) {
+        item.deviceInfo.userAgent = String(item.deviceInfo.userAgent).substring(0, 100);
+      }
       activeOnly.push(item);
       if (activeOnly.length >= 8) break;
     }
   }
   var json = JSON.stringify(activeOnly);
+  // Apps Script PropertiesService batas ketat 9KB per key — pangkas entri tertua bila > 8000 byte
+  while (activeOnly.length > 1 && json.length > 8000) {
+    activeOnly.pop();
+    json = JSON.stringify(activeOnly);
+  }
+  var propsOk = false;
+  var cacheOk = false;
   try {
     PropertiesService.getScriptProperties().setProperty(key, json);
+    propsOk = true;
   } catch (e) {}
   try {
     CacheService.getScriptCache().put(key, json, 21600);
+    cacheOk = true;
   } catch (e2) {}
+  return { propsOk: propsOk, cacheOk: cacheOk };
 }
 
 function _fsFetch_(method, path, payload) {
@@ -2898,9 +2911,10 @@ function setFirestoreSession(ss, email, token, deviceInfo) {
   var ts = (deviceInfo && deviceInfo.timestamp instanceof Date) ? deviceInfo.timestamp : now;
 
   // Simpan di native Apps Script storage (PropertiesService + CacheService)
+  var nativeSaved = false;
   try {
     var existing = _loadNativeSessions_(em);
-    var uaShort = String((deviceInfo && deviceInfo.userAgent) || '').substring(0, 120);
+    var uaShort = String((deviceInfo && deviceInfo.userAgent) || '').substring(0, 100);
     existing.unshift({
       sessionId: sessionId,
       token: tk,
@@ -2914,10 +2928,12 @@ function setFirestoreSession(ss, email, token, deviceInfo) {
       expiresAtMs: now.getTime() + SESSION_TTL_MS,
       isActive: true
     });
-    _saveNativeSessions_(em, existing);
+    var saveRes = _saveNativeSessions_(em, existing);
+    nativeSaved = Boolean(saveRes && (saveRes.propsOk || saveRes.cacheOk));
   } catch (eNative) {}
 
   // Best-effort simpan juga ke Firestore jika izin tersedia
+  var fsSaved = false;
   try {
     var docFields = {
       token: tk,
@@ -2935,9 +2951,15 @@ function setFirestoreSession(ss, email, token, deviceInfo) {
     for (var k in docFields) {
       if (docFields.hasOwnProperty(k)) encoded[k] = _fsEncodeValue_(docFields[k]);
     }
-    _fsFetch_('PATCH', _sessionCollectionPath_(em) + '/' + encodeURIComponent(sessionId), { fields: encoded });
+    var fsRes = _fsFetch_('PATCH', _sessionCollectionPath_(em) + '/' + encodeURIComponent(sessionId), { fields: encoded });
+    if (fsRes && fsRes.code >= 200 && fsRes.code < 300) {
+      fsSaved = true;
+    }
   } catch (eFs) {}
 
+  if (!nativeSaved && !fsSaved) {
+    return { success: false, error: 'Gagal menyimpan sesi pada penyimpanan server.' };
+  }
   return { success: true, sessionId: sessionId, createdAt: nowIso };
 }
 
