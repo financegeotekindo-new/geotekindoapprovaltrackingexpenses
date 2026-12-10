@@ -122,16 +122,41 @@ function gateSiteConfig() {
    * Load the committed template ⊕ the gitignored local override (local wins
    * per key) and validate the MERGED result. Returns the merged config plus
    * the raw local file (for the browser-bundle `define` injection).
+   *
+   * During `vite dev` (`allowPlaceholders: true`), missing/placeholder values
+   * log a warning instead of crashing the dev server so preview environments
+   * can boot cleanly even before `gate.config.local.json` is created.
    */
-  const loadGateConfig = (): { cfg: MergedGateConfig; localRaw: Record<string, unknown> | null } => {
+  const loadGateConfig = (
+    opts?: { allowPlaceholders?: boolean }
+  ): { cfg: MergedGateConfig; localRaw: Record<string, unknown> | null } => {
+    const allowPlaceholders = Boolean(opts?.allowPlaceholders);
+    const defaultCfg: MergedGateConfig = {
+      siteId: '',
+      appName: 'GATE',
+      appShortName: 'GATE',
+      appTitle: 'GATE - Approval Tracking Expenses',
+      webhookUrl: '',
+      webhookSecret: '',
+      spreadsheetId: '',
+      attachmentFolderId: '',
+      deployBase: './',
+      themeColor: '#00204A',
+      backgroundColor: '#00204A'
+    };
+
     if (!fs.existsSync(configPath)) {
-      fail(
+      const missingMsg =
         `gate.config.json not found at repo root.\n` +
-          `  It defines siteId, appName, webhookUrl, webhookSecret, attachmentFolderId,\n` +
-          `  deployBase, colors and the optional Firebase config for THIS site.\n` +
-          `  spreadsheetId is OPTIONAL (recommended) — the webhook response stays\n` +
-          `  the canonical source; an empty value disables the frontend fallback.`
-      );
+        `  It defines siteId, appName, webhookUrl, webhookSecret, attachmentFolderId,\n` +
+        `  deployBase, colors and the optional Firebase config for THIS site.\n` +
+        `  spreadsheetId is OPTIONAL (recommended) — the webhook response stays\n` +
+        `  the canonical source; an empty value disables the frontend fallback.`;
+      if (allowPlaceholders) {
+        console.warn(`[gate-site-config] dev mode warning: ${missingMsg}`);
+        return { cfg: defaultCfg, localRaw: null };
+      }
+      fail(missingMsg);
     }
 
     let raw: any;
@@ -177,32 +202,33 @@ function gateSiteConfig() {
 
     const isPlaceholder = (v: string): boolean => !v.trim() || v.indexOf('REPLACE_ME') !== -1;
 
-    if (isPlaceholder(cfg.siteId)) fail('siteId is missing / still a placeholder.');
-    if (isPlaceholder(cfg.appName)) fail('appName is missing / still a placeholder.');
-    if (isPlaceholder(cfg.appTitle)) fail('appTitle is missing / still a placeholder.');
+    const validationErrors: string[] = [];
+    if (isPlaceholder(cfg.siteId)) validationErrors.push('siteId is missing / still a placeholder.');
+    if (isPlaceholder(cfg.appName)) validationErrors.push('appName is missing / still a placeholder.');
+    if (isPlaceholder(cfg.appTitle)) validationErrors.push('appTitle is missing / still a placeholder.');
     if (isPlaceholder(cfg.webhookSecret)) {
-      fail('webhookSecret is missing / still a placeholder (must match GATE_SHARED_SECRET in this site\'s Apps Script Project Settings).');
+      validationErrors.push(
+        'webhookSecret is missing / still a placeholder (must match GATE_SHARED_SECRET in this site\'s Apps Script Project Settings).'
+      );
     }
     if (isPlaceholder(cfg.webhookUrl)) {
-      fail('webhookUrl is missing / still a placeholder.');
-    }
-    if (!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(cfg.webhookUrl)) {
-      fail(
+      validationErrors.push('webhookUrl is missing / still a placeholder.');
+    } else if (!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(cfg.webhookUrl)) {
+      validationErrors.push(
         `webhookUrl is not a valid Apps Script web-app endpoint:\n` +
           `    ${cfg.webhookUrl}\n` +
-        `  Expected: https://script.google.com/macros/s/<deployment id>/exec`
+          `  Expected: https://script.google.com/macros/s/<deployment id>/exec`
       );
     }
     if (isPlaceholder(cfg.attachmentFolderId)) {
-      fail(
+      validationErrors.push(
         `attachmentFolderId is missing / still a placeholder.\n` +
           `  It must be THIS site's Google Drive folder id for receipts — the same\n` +
           `  id as the backend's DRIVE_FOLDER_ID Script Property. A site that has\n` +
           `  not configured its own attachment folder must NOT build.`
       );
-    }
-    if (!/^[A-Za-z0-9_-]{16,}$/.test(cfg.attachmentFolderId)) {
-      fail(
+    } else if (!/^[A-Za-z0-9_-]{16,}$/.test(cfg.attachmentFolderId)) {
+      validationErrors.push(
         `attachmentFolderId does not look like a Drive folder id (expected a long\n` +
           `  alphanumeric id like 'AbCdEf1234567890...') — got: ${cfg.attachmentFolderId}`
       );
@@ -210,20 +236,37 @@ function gateSiteConfig() {
     // deployBase: './' | '/' | '/some-path/' — relative keeps the same
     // bundle working at root and under /repo/ (P3 dual-deploy requirement).
     if (!/^(?:\.\/|\/|\/[\w.-]+\/?)$/.test(cfg.deployBase)) {
-      fail(
+      validationErrors.push(
         `deployBase must be './', '/' or a sub-path like '/repo-name/' — got: ${cfg.deployBase}`
       );
     }
+
+    if (validationErrors.length > 0) {
+      if (allowPlaceholders) {
+        console.warn(
+          `[gate-site-config] dev server started with unconfigured gate.config.json (${validationErrors.length} item(s)): ` +
+            validationErrors[0].split('\n')[0] +
+            ' — create gate.config.local.json (gitignored) with real values to enable backend requests & production builds.'
+        );
+        if (!/^(?:\.\/|\/|\/[\w.-]+\/?)$/.test(cfg.deployBase)) {
+          cfg.deployBase = './';
+        }
+      } else {
+        fail(validationErrors[0]);
+      }
+    }
+
     return { cfg, localRaw };
   };
 
   return {
     name: 'gate-site-config',
-    config(_userConfig: Record<string, unknown>) {
-      const { cfg, localRaw } = loadGateConfig();
+    config(_userConfig: Record<string, unknown>, env?: { command?: string; mode?: string }) {
+      const isServe = env?.command === 'serve';
+      const { cfg, localRaw } = loadGateConfig({ allowPlaceholders: isServe });
 
       return {
-        base: cfg.deployBase,
+        base: isServe && cfg.deployBase === './' ? '/' : cfg.deployBase,
         // v3.18.1: inject the gitignored local override deltas into the
         // browser bundle so siteConfig.ts sees template ⊕ local — the same
         // merged shape validated above. No local file → literal null.

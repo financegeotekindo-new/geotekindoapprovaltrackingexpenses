@@ -8,7 +8,7 @@ import { verifyUserPasswordViaWebhook, changePasswordViaWebhook } from '../servi
 import { storeLocalSession } from '../services/sessionService';
 import { getWebhookUrl, saveWebhookUrl, saveWebhookAuthKey } from '../services/autoSyncService';
 import { subscribeToSharedWorkspace, fetchSharedWorkspaceFromCloud } from '../services/firestoreService';
-import { resetAllLocalCacheAndReload, sanitizeWebhookUrl } from '../config/webhookConfig';
+import { resetAllLocalCacheAndReload, sanitizeWebhookUrl, getSiteWebhookDiagnostics } from '../config/webhookConfig';
 import { VERSION } from '../config/version';
 import ResetCacheConfirmModal from './ResetCacheConfirmModal';
 // v3.16.0 Phase 2 — ADMIN-only Google Drive connection (optional OAuth layer).
@@ -25,19 +25,30 @@ interface LoginPageProps {
 
 export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, webhookUrl }) => {
   const { t } = useLanguage();
-  const [hasWebhook, setHasWebhook] = useState<boolean>(() => Boolean(webhookUrl || getWebhookUrl()));
+  const [hasWebhook, setHasWebhook] = useState<boolean>(() => {
+    try {
+      return getSiteWebhookDiagnostics().ok && Boolean(webhookUrl || getWebhookUrl());
+    } catch {
+      return false;
+    }
+  });
 
   useEffect(() => {
     let isMounted = true;
+    const siteOk = getSiteWebhookDiagnostics().ok;
 
     if (webhookUrl && webhookUrl.trim().length > 0) {
       const clean = sanitizeWebhookUrl(webhookUrl);
-      setHasWebhook(true);
+      setHasWebhook(siteOk && Boolean(clean));
       saveWebhookUrl(clean);
     } else {
-      const local = getWebhookUrl();
-      if (local && local.trim().length > 0) {
-        setHasWebhook(true);
+      try {
+        const local = getWebhookUrl();
+        if (local && local.trim().length > 0) {
+          setHasWebhook(siteOk);
+        }
+      } catch {
+        setHasWebhook(false);
       }
     }
 
@@ -46,7 +57,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, webhookUrl
       if (!isMounted) return;
       if (session?.webhookUrl) {
         const clean = sanitizeWebhookUrl(session.webhookUrl);
-        setHasWebhook(true);
+        setHasWebhook(getSiteWebhookDiagnostics().ok && Boolean(clean));
         saveWebhookUrl(clean);
         if (session.authKey) {
           saveWebhookAuthKey(session.authKey);
@@ -59,13 +70,17 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, webhookUrl
       if (!isMounted) return;
       if (session.isConnected && session.webhookUrl) {
         const clean = sanitizeWebhookUrl(session.webhookUrl);
-        setHasWebhook(true);
+        setHasWebhook(getSiteWebhookDiagnostics().ok && Boolean(clean));
         saveWebhookUrl(clean);
         if (session.authKey) {
           saveWebhookAuthKey(session.authKey);
         }
       } else if (!session.isConnected) {
-        setHasWebhook(Boolean(getWebhookUrl()));
+        try {
+          setHasWebhook(getSiteWebhookDiagnostics().ok && Boolean(getWebhookUrl()));
+        } catch {
+          setHasWebhook(false);
+        }
       }
     });
 
