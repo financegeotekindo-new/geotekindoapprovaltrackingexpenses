@@ -79,6 +79,72 @@ export async function handleFirestoreQuotaExceeded(minutes = 60): Promise<void> 
 // degrade gracefully (localStorage + webhook server-side session).
 const firebaseConfig = getFirebaseConfig();
 
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+export interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
+  };
+}
+
+function readActiveEmailSafe(): string | null {
+  try {
+    const raw = localStorage.getItem('gate_active_user_v1');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed?.email) return String(parsed.email).trim().toLowerCase();
+    }
+  } catch {}
+  return null;
+}
+
+export function isPermissionDeniedError(err: unknown): boolean {
+  const code = String((err as any)?.code || '').toLowerCase();
+  const msg = String((err as any)?.message || err || '').toLowerCase();
+  return code === 'permission-denied' || msg.includes('missing or insufficient permissions');
+}
+
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null
+): never {
+  const activeEmail = readActiveEmailSafe();
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: activeEmail,
+      email: activeEmail,
+      emailVerified: null,
+      isAnonymous: true,
+      tenantId: null,
+      providerInfo: [],
+    },
+    operationType,
+    path,
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
+
 // Initialize Firestore only if enabled and not on quota cooldown
 if (firebaseConfig && !isFirestoreQuotaExhausted()) {
   try {
@@ -93,9 +159,10 @@ if (firebaseConfig && !isFirestoreQuotaExhausted()) {
 
 export { db };
 
-// Validate connection safely without throwing unhandled rejections
+// Validate connection safely while surfacing offline or permission diagnostics
 export async function testFirestoreConnection(): Promise<boolean> {
   if (!db || isFirestoreQuotaExhausted()) return false;
+  const testPath = 'system_config/test_connection';
   try {
     await getDocFromServer(doc(db, 'system_config', 'test_connection'));
     return true;
@@ -107,6 +174,13 @@ export async function testFirestoreConnection(): Promise<boolean> {
     ) {
       await handleFirestoreQuotaExceeded(60);
       return false;
+    }
+    if (err instanceof Error && err.message.includes('the client is offline')) {
+      console.error('Please check your Firebase configuration.');
+      return false;
+    }
+    if (isPermissionDeniedError(err)) {
+      handleFirestoreError(err, OperationType.GET, testPath);
     }
     return false;
   }
@@ -189,6 +263,10 @@ export async function fetchSharedWorkspaceFromCloud(): Promise<SharedWorkspaceDo
       err?.message?.includes('resource-exhausted')
     ) {
       await handleFirestoreQuotaExceeded(60);
+      return null;
+    }
+    if (isPermissionDeniedError(err)) {
+      handleFirestoreError(err, OperationType.GET, 'system_config/google_workspace');
     }
   }
   return null;
@@ -252,6 +330,9 @@ export function subscribeToSharedWorkspace(
           handleFirestoreQuotaExceeded(60);
           return;
         }
+        if (isPermissionDeniedError(err)) {
+          handleFirestoreError(err, OperationType.GET, 'system_config/google_workspace');
+        }
       }
     );
     if (unsub) {
@@ -270,6 +351,8 @@ export function subscribeToSharedWorkspace(
       err?.message?.includes('resource-exhausted')
     ) {
       handleFirestoreQuotaExceeded(60);
+    } else if (isPermissionDeniedError(err)) {
+      handleFirestoreError(err, OperationType.GET, 'system_config/google_workspace');
     }
     return null;
   }
@@ -307,6 +390,9 @@ export async function fetchTransactionsFromCloud(): Promise<Transaction[] | null
     ) {
       await handleFirestoreQuotaExceeded(60);
       return null;
+    }
+    if (isPermissionDeniedError(err)) {
+      handleFirestoreError(err, OperationType.GET, 'system_config/transactions_snapshot');
     }
   }
   return null;

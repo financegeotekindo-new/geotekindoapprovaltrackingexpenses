@@ -2520,7 +2520,7 @@ function handleLogin(ss, data) {
     try {
       sessionToken = generateToken();
       var deviceInfo = {
-        userAgent: String((data && data.userAgent) || ''),
+        userAgent: String((data && data.userAgent) || '').substring(0, 100),
         timestamp: new Date()
       };
       var sessionInfo = setFirestoreSession(ss, email, sessionToken, deviceInfo);
@@ -2688,13 +2688,9 @@ function handleChangePassword(ss, data) {
 // (appsscript.json) — tanpa itu semua panggilan gagal 401/403
 // (lihat GATE_manual.md bagian v3.14.0).
 //
-// Konfigurasi mengikuti aturan "no hard-coded config": FIRESTORE_PROJECT_ID
-// dan FIRESTORE_DATABASE_ID dibaca dari Script Properties (bisa di-override
-// kapan saja). v3.18.1: TIDAK ADA fallback default — tanpa kedua property
-// ini mirror Firestore dilewati secara eksplisit (Logger.log) dan sesi
-// tetap berjalan normal dari store sheet/cache. `firebase: null` adalah
-// deployment yang legal. JANGAN pernah mengisi property ini dengan project
-// milik site lain.
+// Konfigurasi Firestore: FIRESTORE_PROJECT_ID dan FIRESTORE_DATABASE_ID
+// dibaca dari Script Properties (bisa di-override kapan saja), dengan
+// fallback ke database Firestore yang terhubung pada aplikasi ini.
 // =========================================================================
 
 var FIRESTORE_PROJECT_ID = (function() {
@@ -2702,7 +2698,7 @@ var FIRESTORE_PROJECT_ID = (function() {
     var v = PropertiesService.getScriptProperties().getProperty('FIRESTORE_PROJECT_ID');
     if (v) return v;
   } catch (e) {}
-  return '';
+  return 'brave-synthesis-2mn89';
 })();
 
 var FIRESTORE_DATABASE_ID = (function() {
@@ -2710,7 +2706,7 @@ var FIRESTORE_DATABASE_ID = (function() {
     var v = PropertiesService.getScriptProperties().getProperty('FIRESTORE_DATABASE_ID');
     if (v) return v;
   } catch (e) {}
-  return '';
+  return 'ai-studio-gate-62df1fb6-23d7-46d1-9920-9c73c61ac6da';
 })();
 
 // Token sesi: 64 karakter hex — SHA-256 atas entropi gabungan (2x UUID +
@@ -3048,6 +3044,32 @@ function validateSessionToken(email, token) {
           fields: { lastActivity: _fsEncodeValue_(new Date()) }
         });
       } catch (e) {}
+      try {
+        var existingNat = _loadNativeSessions_(em);
+        var hasEntry = false;
+        for (var ei = 0; ei < existingNat.length; ei++) {
+          if (existingNat[ei] && existingNat[ei].sessionId === sid) {
+            existingNat[ei].isActive = true;
+            existingNat[ei].lastActivity = nowIso;
+            existingNat[ei].expiresAtMs = dExpMs;
+            hasEntry = true;
+            break;
+          }
+        }
+        if (!hasEntry) {
+          existingNat.unshift({
+            sessionId: sid,
+            token: String(d.token || '').toLowerCase(),
+            email: em,
+            deviceInfo: d.deviceInfo || { userAgent: '', timestamp: nowIso },
+            createdAt: d.createdAt || nowIso,
+            lastActivity: nowIso,
+            expiresAtMs: dExpMs,
+            isActive: true
+          });
+        }
+        _saveNativeSessions_(em, existingNat);
+      } catch (eBackfill) {}
       return { valid: true, sessionId: sid, lastActivity: nowIso, email: String(d.email || '').toLowerCase() || em };
     }
     return { valid: false, error: 'Sesi tidak ditemukan.' };

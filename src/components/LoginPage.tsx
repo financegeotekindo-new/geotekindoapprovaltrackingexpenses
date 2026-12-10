@@ -295,9 +295,16 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, webhookUrl
 
       // Successful login — profil otoritatif dari sheet Users (via webhook).
       // v3.14.0 Paket 1: simpan sesi persisten lokal bila webhook berhasil
-      // menyimpan sesi ke Firestore (token 64-hex).
+      // menyimpan sesi ke Firestore / server store (token 64-hex).
       const session =
         res.token && res.sessionId ? { token: res.token, sessionId: res.sessionId } : undefined;
+      if (!res.offlineFallback && (!session || !session.token)) {
+        clearLocalSession();
+        setErrorMsg(
+          'Server tidak mengeluarkan token sesi login. Pastikan webhook.gs terbaru sudah di-deploy di Google Apps Script.'
+        );
+        return;
+      }
       if (session) {
         storeLocalSession({
           email: email.trim().toLowerCase(),

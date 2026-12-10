@@ -401,4 +401,84 @@ describe('Login-logout loop prevention & session persistence hardening', () => {
     expect(sheetRows[1][4]).toBe(newHash);
     expect(sheetRows[1][5]).toBe(false);
   });
+
+  test('verifyUserPasswordViaWebhook retries once on transient error and never falls back to tokenless mode while online', async () => {
+    const { verifyUserPasswordViaWebhook } = await import('../src/services/passwordService');
+    const origNav = (globalThis as any).navigator;
+    try {
+      (globalThis as any).navigator = { onLine: true, userAgent: 'BunTest' };
+      let calls = 0;
+      globalThis.fetch = (async () => {
+        calls++;
+        throw new Error('Transient cold-start timeout');
+      }) as unknown as typeof fetch;
+
+      const onlineFail = await verifyUserPasswordViaWebhook('finance.geotekindo@gmail.com', '1sampai8');
+      expect(calls).toBeGreaterThanOrEqual(2);
+      expect(onlineFail.ok).toBe(false);
+      expect(onlineFail.offlineFallback).toBeUndefined();
+
+      (globalThis as any).navigator = { onLine: false, userAgent: 'BunTest' };
+      const offlineOk = await verifyUserPasswordViaWebhook('finance.geotekindo@gmail.com', '1sampai8');
+      expect(offlineOk.ok).toBe(true);
+      expect(offlineOk.offlineFallback).toBe(true);
+    } finally {
+      (globalThis as any).navigator = origNav;
+    }
+  });
+
+  test('siteConfig loads provisioned Firebase config with ai-studio-gate database ID', async () => {
+    const { getFirebaseConfig, isFirebaseEnabled } = await import('../src/config/siteConfig');
+    expect(isFirebaseEnabled()).toBe(true);
+    const fb = getFirebaseConfig();
+    expect(fb?.projectId).toBe('brave-synthesis-2mn89');
+    expect(fb?.firestoreDatabaseId).toBe('ai-studio-gate-62df1fb6-23d7-46d1-9920-9c73c61ac6da');
+    expect(typeof fb?.oAuthClientId).toBe('string');
+    expect(String(fb?.oAuthClientId || '').length).toBeGreaterThan(10);
+  });
+
+  test('webhook.gs sets provisioned Firestore defaults and backfills native store on Firestore session hit', () => {
+    const gsPath = path.resolve(import.meta.dir, '../webhook.gs');
+    const gsSource = fs.readFileSync(gsPath, 'utf-8');
+    expect(gsSource).toContain("return 'brave-synthesis-2mn89';");
+    expect(gsSource).toContain("return 'ai-studio-gate-62df1fb6-23d7-46d1-9920-9c73c61ac6da';");
+
+    const valFn = gsSource.match(/function validateSessionToken\([\s\S]*?\n\}/);
+    expect(valFn).toBeTruthy();
+
+    const tok = 'd'.repeat(64);
+    let backfilled: any[] = [];
+    const futureExp = Date.now() + 3600_000;
+    const ctx: Record<string, any> = {
+      _loadNativeSessions_: () => [],
+      _saveNativeSessions_: (_em: string, list: any[]) => {
+        backfilled = list;
+        return { propsOk: true, cacheOk: true };
+      },
+      _fsListSessionDocs_: () => ({
+        ok: true,
+        docs: [{ name: 'projects/p/databases/d/documents/users/u/sessions/sid-fs-1', fields: {} }]
+      }),
+      _fsDecodeDoc_: () => ({
+        token: tok,
+        email: 'maker@geotekindo.com',
+        isActive: true,
+        expiresAtMs: futureExp,
+        createdAt: new Date().toISOString(),
+        deviceInfo: { userAgent: 'Chrome', timestamp: new Date().toISOString() }
+      }),
+      _fsFetchAbs_: () => ({ code: 200 }),
+      _fsEncodeValue_: (v: any) => v,
+      timingSafeEqual: (a: string, b: string) => a === b
+    };
+    vm.createContext(ctx);
+    vm.runInContext(`${valFn![0]}\nthis.validateSessionToken = validateSessionToken;`, ctx);
+
+    const res = ctx.validateSessionToken('maker@geotekindo.com', tok);
+    expect(res.valid).toBe(true);
+    expect(res.sessionId).toBe('sid-fs-1');
+    expect(backfilled.length).toBe(1);
+    expect(backfilled[0].sessionId).toBe('sid-fs-1');
+    expect(backfilled[0].token).toBe(tok);
+  });
 });

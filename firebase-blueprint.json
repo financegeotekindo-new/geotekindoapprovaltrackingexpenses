@@ -2,12 +2,28 @@
   "entities": {
     "SystemConfig": {
       "title": "System Configuration",
-      "description": "System-wide shared settings including shared Google Workspace integration token",
+      "description": "Shared system settings, Google Workspace connection metadata, and transaction cache snapshots",
       "type": "object",
       "properties": {
         "accessToken": {
           "type": "string",
-          "description": "Shared Google OAuth access token for Google Drive and Sheets"
+          "description": "Shared Google OAuth access token for Google Drive and Sheets",
+          "maxLength": 4096
+        },
+        "token": {
+          "type": "string",
+          "description": "Optional shared workspace token",
+          "maxLength": 4096
+        },
+        "webhookUrl": {
+          "type": "string",
+          "description": "Shared Apps Script webhook endpoint URL",
+          "maxLength": 512
+        },
+        "authKey": {
+          "type": "string",
+          "description": "Shared webhook authentication key",
+          "maxLength": 256
         },
         "isConnected": {
           "type": "boolean",
@@ -15,23 +31,154 @@
         },
         "userEmail": {
           "type": "string",
-          "description": "Connected Google account email"
+          "description": "Connected Google account email",
+          "maxLength": 254
         },
         "displayName": {
           "type": "string",
-          "description": "Connected Google account display name"
+          "description": "Connected Google account display name",
+          "maxLength": 200
+        },
+        "userMeta": {
+          "type": "object",
+          "description": "Connected Google account profile metadata"
+        },
+        "transactions": {
+          "type": "array",
+          "description": "Cached transaction array snapshot synced from Google Sheets"
         },
         "updatedAt": {
           "type": "string",
-          "description": "ISO timestamp of last update"
+          "description": "ISO timestamp of last update",
+          "maxLength": 64
         }
       }
+    },
+    "SharedWorkspace": {
+      "title": "Shared Workspace",
+      "description": "Server-managed shared workspace document",
+      "type": "object",
+      "properties": {
+        "isConnected": {
+          "type": "boolean",
+          "description": "Workspace connection state"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO timestamp",
+          "maxLength": 64
+        }
+      }
+    },
+    "TransactionCache": {
+      "title": "Transaction Cache",
+      "description": "Server-managed cached transaction records synced from Google Sheets",
+      "type": "object",
+      "properties": {
+        "txId": {
+          "type": "string",
+          "description": "Unique transaction identifier",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "voucherNo": {
+          "type": "string",
+          "description": "Voucher number",
+          "maxLength": 64
+        },
+        "status": {
+          "type": "string",
+          "description": "Workflow approval status",
+          "maxLength": 32
+        },
+        "projectCode": {
+          "type": "string",
+          "description": "Project code",
+          "maxLength": 20
+        }
+      },
+      "required": ["txId"]
+    },
+    "UserCache": {
+      "title": "User Cache",
+      "description": "Server-managed user directory container document",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "description": "User email address",
+          "maxLength": 254
+        },
+        "role": {
+          "type": "string",
+          "description": "Authorized application role",
+          "maxLength": 32
+        }
+      }
+    },
+    "UserSession": {
+      "title": "User Login Session",
+      "description": "Persistent login session written server-side by Apps Script webhook for cross-device restore",
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string",
+          "description": "64-hex random session token",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "email": {
+          "type": "string",
+          "description": "Normalized user email",
+          "maxLength": 254
+        },
+        "deviceInfo": {
+          "type": "object",
+          "description": "Truncated user-agent and timestamp metadata"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Session creation timestamp",
+          "maxLength": 64
+        },
+        "lastActivity": {
+          "type": "string",
+          "description": "Last validation timestamp",
+          "maxLength": 64
+        },
+        "expiresAtMs": {
+          "type": "integer",
+          "description": "Fixed 12-hour expiration epoch milliseconds"
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Whether session is currently active"
+        }
+      },
+      "required": ["token", "email", "isActive", "expiresAtMs"]
     }
   },
   "firestore": {
     "/system_config/{configId}": {
       "schema": "SystemConfig",
-      "description": "Shared system settings and Google Workspace connection"
+      "description": "Shared system settings, connection health check doc, and Google Workspace metadata"
+    },
+    "/shared_workspace/{docId}": {
+      "schema": "SharedWorkspace",
+      "description": "Server-managed workspace metadata (client access locked)"
+    },
+    "/transactions/{txId}": {
+      "schema": "TransactionCache",
+      "description": "Server-managed transaction cache (client access locked; Google Sheets is authoritative)"
+    },
+    "/users/{userId}": {
+      "schema": "UserCache",
+      "description": "Server-managed user parent path (client access locked)"
+    },
+    "/users/{userId}/sessions/{sessionId}": {
+      "schema": "UserSession",
+      "description": "Server-written active login sessions scoped per user email for cross-device pre-login restore"
     }
   }
 }

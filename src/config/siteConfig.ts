@@ -53,6 +53,7 @@
  * GATE_SHARED_SECRET rotated per site and never reuse Geotekindo's.
  */
 import gateConfigJson from '../../gate.config.json';
+import firebaseAppletConfigJson from '../../firebase-applet-config.json';
 
 export interface GateFirebaseConfig {
   projectId: string;
@@ -131,8 +132,19 @@ function resolveSiteConfig(): GateSiteConfig {
     } catch {
       firebase = null;
     }
-  } else if (fileCfg.firebase && typeof fileCfg.firebase === 'object') {
+  } else if (
+    fileCfg.firebase &&
+    typeof fileCfg.firebase === 'object' &&
+    (fileCfg.firebase as GateFirebaseConfig).projectId
+  ) {
     firebase = fileCfg.firebase as GateFirebaseConfig;
+  } else if (
+    firebaseAppletConfigJson &&
+    typeof firebaseAppletConfigJson === 'object' &&
+    (firebaseAppletConfigJson as GateFirebaseConfig).projectId &&
+    (firebaseAppletConfigJson as GateFirebaseConfig).projectId !== 'remixed-project-id'
+  ) {
+    firebase = firebaseAppletConfigJson as unknown as GateFirebaseConfig;
   }
 
   return {

@@ -916,11 +916,13 @@ export default function App() {
     );
 
     // v3.14.0 Paket 1: RESTORE SESI PERSISTEN dari Firestore saat aplikasi
-    // dibuka (lintas perangkat / restart browser). Hanya bila belum ada user
-    // login di tab ini. Idempoten — aman dipanggil dua kali oleh StrictMode.
+    // dibuka (lintas perangkat / restart browser). Sekaligus tangani kasus user
+    // yang sempat terjebak di sesi lokal tanpa token: pulihkan token dari Firestore,
+    // atau arahkan ke halaman Login bila online dan tidak ada antrean lokal pending.
     let restoreCancelled = false;
     try {
-      if (!localStorage.getItem('gate_active_user_v1')) {
+      const savedActiveRaw = localStorage.getItem('gate_active_user_v1');
+      if (!savedActiveRaw) {
         restoreSessionFromFirestore().then(restored => {
           if (restoreCancelled || !restored) return;
           lastLoginAtRef.current = Date.now();
@@ -946,6 +948,51 @@ export default function App() {
             })
             .catch(() => {});
         }).catch(() => {});
+      } else if (!getSessionTokenForWebhook()) {
+        let activeEmail = '';
+        try {
+          activeEmail = String(JSON.parse(savedActiveRaw)?.email || '').trim().toLowerCase();
+        } catch {}
+        restoreSessionFromFirestore({ allowUpgradeForEmail: activeEmail || undefined })
+          .then(restored => {
+            if (restoreCancelled) return;
+            if (restored) {
+              lastLoginAtRef.current = Date.now();
+              try {
+                localStorage.setItem('gate_active_user_v1', JSON.stringify(restored.userProfile));
+              } catch {}
+              setCurrentUser(restored.userProfile);
+              showToast(`${t.welcomeBack}, ${restored.userProfile.name}!`, 'info');
+              clearSheetInspectionCache();
+              const restoreSyncStamp = Date.now();
+              autoSyncAllConnectedSheetData({
+                token: googleToken,
+                sheetId: CONTAINER_SPREADSHEET_ID,
+                silent: true,
+                force: true
+              })
+                .then(() => {
+                  setTransactions(getTransactions(), { source: 'autosync', stamp: restoreSyncStamp });
+                  setCashOnHandEntries(getSavedCashOnHandEntries(), { source: 'autosync', stamp: restoreSyncStamp });
+                  setSyncedProjects(getSavedProjects());
+                })
+                .catch(() => {});
+              return;
+            }
+            const isOnlineNow = typeof navigator === 'undefined' || navigator.onLine !== false;
+            if (isOnlineNow && getPendingSyncTransactions().length === 0) {
+              try {
+                localStorage.removeItem('gate_active_user_v1');
+              } catch {}
+              clearLocalSession();
+              setCurrentUser(null);
+              showToast(
+                'Sesi login server belum aktif. Silakan masuk kembali agar transaksi langsung tersimpan ke Google Sheet.',
+                'info'
+              );
+            }
+          })
+          .catch(() => {});
       }
     } catch {}
 

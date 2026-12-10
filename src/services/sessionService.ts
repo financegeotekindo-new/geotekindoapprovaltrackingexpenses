@@ -28,6 +28,7 @@ import {
   collection,
   query,
   where,
+  limit,
   getDocs,
   Firestore
 } from 'firebase/firestore';
@@ -36,7 +37,12 @@ import {
 // firebase-applet-config.json import.
 import { getFirebaseConfig } from '../config/siteConfig';
 import { getWebhookUrl, getWebhookAuthKey, getActorEmail } from './autoSyncService';
-import { isFirestoreQuotaExhausted } from './firestoreService';
+import {
+  isFirestoreQuotaExhausted,
+  isPermissionDeniedError,
+  handleFirestoreError,
+  OperationType
+} from './firestoreService';
 import { UserProfile } from '../types';
 
 // ---------------------------------------------------------------------------
@@ -202,7 +208,11 @@ function getSessionDb(): Firestore | null {
  *      valid, simpan kembali ke localStorage.
  * Idempoten (aman dipanggil dua kali oleh React StrictMode).
  */
-export async function restoreSessionFromFirestore(): Promise<RestoredSession | null> {
+export async function restoreSessionFromFirestore(
+  opts?: { allowUpgradeForEmail?: string }
+): Promise<RestoredSession | null> {
+  const upgradeEmail = String(opts?.allowUpgradeForEmail || '').trim().toLowerCase();
+
   // 1) Fast path — sesi lokal
   const local = getLocalSession();
   if (local) {
@@ -220,25 +230,30 @@ export async function restoreSessionFromFirestore(): Promise<RestoredSession | n
     clearLocalSession();
   }
 
-  // 2) Slow path — hanya bila user pernah memilih "ingat email"
-  let rememberedEmail = '';
-  try {
-    rememberedEmail = String(localStorage.getItem(REMEMBERED_EMAIL_KEY) || '').trim().toLowerCase();
-  } catch {}
-  if (!rememberedEmail) return null;
+  // 2) Slow path — pakai email yang ingin di-upgrade atau gate_remembered_email
+  let targetEmail = upgradeEmail;
+  if (!targetEmail) {
+    try {
+      targetEmail = String(localStorage.getItem(REMEMBERED_EMAIL_KEY) || '').trim().toLowerCase();
+    } catch {}
+  }
+  if (!targetEmail) return null;
 
-  // Jangan ganggu bila sudah ada user aktif di tab ini
-  try {
-    if (localStorage.getItem(ACTIVE_USER_KEY)) return null;
-  } catch {}
+  // Jangan ganggu bila sudah ada user aktif di tab ini KECUALI sedang meng-upgrade sesi tanpa token
+  if (!upgradeEmail) {
+    try {
+      if (localStorage.getItem(ACTIVE_USER_KEY)) return null;
+    } catch {}
+  }
 
   if (isFirestoreQuotaExhausted()) return null;
   const db = getSessionDb();
   if (!db) return null;
 
+  const sessionPath = `users/${encodeURIComponent(targetEmail)}/sessions`;
   try {
-    const sessionsRef = collection(db, 'users', encodeURIComponent(rememberedEmail), 'sessions');
-    const q = query(sessionsRef, where('isActive', '==', true));
+    const sessionsRef = collection(db, 'users', encodeURIComponent(targetEmail), 'sessions');
+    const q = query(sessionsRef, where('isActive', '==', true), limit(10));
     const snap = await Promise.race([
       getDocs(q),
       new Promise<null>(resolve => setTimeout(() => resolve(null), 2500))
@@ -259,11 +274,11 @@ export async function restoreSessionFromFirestore(): Promise<RestoredSession | n
     if (!best) return null;
 
     const candidate = best as { sessionId: string; token: string; lastActivity: string };
-    const check = await validateSessionViaWebhook(rememberedEmail, candidate.token);
+    const check = await validateSessionViaWebhook(targetEmail, candidate.token);
     if (!check.valid) return null;
 
     const restored: LocalSession = {
-      email: rememberedEmail,
+      email: targetEmail,
       token: candidate.token,
       sessionId: check.sessionId || candidate.sessionId,
       savedAt: new Date().toISOString()
@@ -275,7 +290,10 @@ export async function restoreSessionFromFirestore(): Promise<RestoredSession | n
       sessionId: restored.sessionId,
       userProfile: check.userProfile as UserProfile
     };
-  } catch {
+  } catch (err: any) {
+    if (isPermissionDeniedError(err)) {
+      handleFirestoreError(err, OperationType.LIST, sessionPath);
+    }
     return null;
   }
 }

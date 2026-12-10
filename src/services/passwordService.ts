@@ -256,7 +256,7 @@ export async function verifyUserPasswordViaWebhook(
 
   const attemptLogin = async (targetUrl: string, keyToUse: string): Promise<any> => {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 18000);
+    const timeoutId = setTimeout(() => controller.abort(), 25000);
     try {
       const passwordHash = await gateHashPassword(normEmail, pass);
       const res = await fetch(targetUrl, {
@@ -286,13 +286,18 @@ export async function verifyUserPasswordViaWebhook(
 
   let activeUrl = url;
   let data: any = null;
+  const isBrowserOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
 
-  if (activeUrl) {
+  if (activeUrl && !isBrowserOffline) {
     data = await attemptLogin(activeUrl, authKey);
+    // Single transient retry for Apps Script cold starts when online
+    if (!data) {
+      data = await attemptLogin(activeUrl, authKey);
+    }
   }
 
-  // If primary URL was unreachable, try Firestore (bounded to 2s) and candidate deployments before failing
-  if (!data) {
+  // If primary URL was unreachable while online, try Firestore (bounded to 2s) and candidate deployments before failing
+  if (!data && !isBrowserOffline) {
     const candidates: string[] = [];
 
     // 1. Try Firestore shared workspace configuration (max 2000ms wait)
@@ -368,20 +373,23 @@ export async function verifyUserPasswordViaWebhook(
     };
   }
 
-  // Fallback HANYA jika server benar-benar tidak dapat dijangkau (!data / offline)
-  if (!data && isFinanceSuperAdmin && isDefaultPasswordMatch) {
+  // Fallback HANYA jika perangkat benar-benar offline (navigator.onLine === false).
+  // Saat online, user tidak boleh pernah masuk diam-diam ke mode lokal tanpa token server.
+  if (!data && isBrowserOffline && isFinanceSuperAdmin && isDefaultPasswordMatch) {
     return { ok: true, profile: { ...BOOTSTRAP_SUPER_ADMIN }, mustChangePassword: false, offlineFallback: true };
   }
 
   const knownUsers = getManagedUsers();
   const matchedUser = knownUsers.find(u => u.email.trim().toLowerCase() === normEmail);
-  if (!data && matchedUser && isDefaultPasswordMatch) {
+  if (!data && isBrowserOffline && matchedUser && isDefaultPasswordMatch) {
     return { ok: true, profile: matchedUser, mustChangePassword: false, offlineFallback: true };
   }
 
   return {
     ok: false,
-    error: 'Gagal menghubungi server autentikasi. Periksa koneksi internet Anda lalu coba lagi.'
+    error: !data
+      ? 'Server autentikasi tidak merespons atau timeout. Pastikan koneksi internet stabil lalu coba masuk kembali.'
+      : 'Gagal menghubungi server autentikasi. Periksa koneksi internet Anda lalu coba lagi.'
   };
 }
 
