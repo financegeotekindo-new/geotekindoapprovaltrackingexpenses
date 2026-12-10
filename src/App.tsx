@@ -2081,6 +2081,16 @@ export default function App() {
         const retryPush = await pushPendingTransactionsToSheets(activeToken, sheetIdInput.trim());
         if (retryPush.pushedCount > 0) {
           setTransactions(getTransactions());
+        } else if (retryPush.sessionMissing) {
+          showToast(
+            language === 'zh'
+              ? '同步本地队列需要有效服务器登录会话。请点击“立即重新登录”，联网登录后再同步（本地数据已安全保留）。'
+              : language === 'en'
+                ? 'Active server login session required to push local queue. Click "Re-login Now" while online (local data is preserved).'
+                : 'Sesi login server belum aktif. Klik "Login Ulang Sekarang" saat online lalu masuk kembali untuk mengirim antrean lokal (data lokal tetap aman).',
+            'err'
+          );
+          return;
         } else if (!retryPush.success) {
           showToast(`Sinkronisasi antrean lokal gagal: ${retryPush.message}`, 'err');
           return;
@@ -3706,47 +3716,116 @@ export default function App() {
               : 'overflow-y-auto p-4 sm:p-6 md:p-8 pb-24 md:pb-8'
           }`}
         >
-          {/* PENDING SYNC NOTICE */}
-          {pendingSyncCount > 0 && (
-            <div className="w-full mb-5 p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+          {/* SERVER SESSION REQUIRED BANNER (shown when user entered via old/offline fallback without 64-hex token) */}
+          {!getSessionTokenForWebhook() && (
+            <div className="w-full mb-4 p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
               <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-lg bg-amber-500 text-white flex items-center justify-center font-bold text-xs flex-shrink-0 shadow-2xs">
-                  <AlertTriangle className="w-4 h-4 text-white" />
+                <div className="w-8 h-8 rounded-lg bg-rose-600 text-white flex items-center justify-center font-bold text-xs flex-shrink-0 shadow-2xs">
+                  <LogOut className="w-4 h-4 text-white" />
                 </div>
                 <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-xs text-amber-950">
-                      {language === 'zh'
-                        ? `${pendingSyncCount} 笔交易待同步`
-                        : language === 'en'
-                          ? `${pendingSyncCount} Unsynced Transactions`
-                          : `${pendingSyncCount} Transaksi Belum Terkirim`}
-                    </span>
-                    <span className="px-1.5 py-0.2 rounded text-[10px] font-mono bg-amber-200 text-amber-900 font-bold">
-                      {language === 'zh' ? '本地队列' : language === 'en' ? 'Local Queue' : 'Antrean Lokal'}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-amber-800 mt-0.5 leading-snug">
+                  <span className="font-bold text-xs text-rose-950 block">
                     {language === 'zh'
-                      ? '已保存在本地设备。请同步至 Google 表格以进入审批队列。'
+                      ? '服务器登录会话未激活'
                       : language === 'en'
-                        ? 'Saved locally on device. Sync to Google Sheet to enter the approval queue.'
-                        : 'Tersimpan di perangkat lokal. Kirim ke Google Sheet agar diproses ke antrean approval.'}
+                        ? 'Server Login Session Inactive'
+                        : 'Sesi Login Server Belum Aktif'}
+                  </span>
+                  <p className="text-[11px] text-rose-800 mt-0.5 leading-snug">
+                    {language === 'zh'
+                      ? '您当前处于本地/离线会话。请联网后点击右侧按钮重新登录，以便将本地待同步交易发送至 Google 表格（本地数据不会丢失）。'
+                      : language === 'en'
+                        ? 'You are in a local/offline session. Re-login once while online so local queued transactions can sync to Google Sheets (local data stays safe).'
+                        : pendingSyncCount > 0
+                          ? `Ada ${pendingSyncCount} transaksi di antrean lokal. Klik "Login Ulang Sekarang" saat online lalu masuk kembali agar antrean langsung terkirim ke Google Sheet (data lokal tetap aman).`
+                          : 'Klik "Login Ulang Sekarang" saat online agar sinkronisasi otomatis & kirim transaksi ke Google Sheet kembali aktif.'}
                   </p>
                 </div>
               </div>
-
               <button
                 type="button"
-                onClick={handleQuickSyncFromGoogleSheets}
-                disabled={inspecting}
-                className="px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold flex items-center gap-1.5 flex-shrink-0 transition shadow-xs self-start sm:self-auto"
+                onClick={handleLogout}
+                className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-1.5 flex-shrink-0 transition shadow-xs self-start sm:self-auto"
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${inspecting ? 'animate-spin' : ''}`} />
-                <span>{t.syncBtn}</span>
+                <LogOut className="w-3.5 h-3.5" />
+                <span>
+                  {language === 'zh'
+                    ? '立即重新登录'
+                    : language === 'en'
+                      ? 'Re-login Now'
+                      : 'Login Ulang Sekarang'}
+                </span>
               </button>
             </div>
           )}
+
+          {/* PENDING SYNC NOTICE */}
+          {pendingSyncCount > 0 && (() => {
+            const hasServerSession = Boolean(getSessionTokenForWebhook());
+            return (
+              <div className="w-full mb-5 p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+                <div className="flex items-center gap-3">
+                  <div className="w-8 h-8 rounded-lg bg-amber-500 text-white flex items-center justify-center font-bold text-xs flex-shrink-0 shadow-2xs">
+                    <AlertTriangle className="w-4 h-4 text-white" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-xs text-amber-950">
+                        {language === 'zh'
+                          ? `${pendingSyncCount} 笔交易待同步`
+                          : language === 'en'
+                            ? `${pendingSyncCount} Unsynced Transactions`
+                            : `${pendingSyncCount} Transaksi Belum Terkirim`}
+                      </span>
+                      <span className="px-1.5 py-0.2 rounded text-[10px] font-mono bg-amber-200 text-amber-900 font-bold">
+                        {language === 'zh' ? '本地队列' : language === 'en' ? 'Local Queue' : 'Antrean Lokal'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-amber-800 mt-0.5 leading-snug">
+                      {!hasServerSession
+                        ? (language === 'zh'
+                            ? '请先联网重新登录，然后再同步到 Google 表格。'
+                            : language === 'en'
+                              ? 'Re-login once online before syncing local transactions to Google Sheets.'
+                              : 'Sesi login server belum aktif. Silakan Login Ulang saat online terlebih dahulu agar antrean lokal dapat dikirim ke Google Sheet.')
+                        : (language === 'zh'
+                            ? '已保存在本地设备。请同步至 Google 表格以进入审批队列。'
+                            : language === 'en'
+                              ? 'Saved locally on device. Sync to Google Sheet to enter the approval queue.'
+                              : 'Tersimpan di perangkat lokal. Kirim ke Google Sheet agar diproses ke antrean approval.')}
+                    </p>
+                  </div>
+                </div>
+
+                {hasServerSession ? (
+                  <button
+                    type="button"
+                    onClick={handleQuickSyncFromGoogleSheets}
+                    disabled={inspecting}
+                    className="px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold flex items-center gap-1.5 flex-shrink-0 transition shadow-xs self-start sm:self-auto"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${inspecting ? 'animate-spin' : ''}`} />
+                    <span>{t.syncBtn}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold flex items-center gap-1.5 flex-shrink-0 transition shadow-xs self-start sm:self-auto"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>
+                      {language === 'zh'
+                        ? '重新登录同步'
+                        : language === 'en'
+                          ? 'Re-login to Sync'
+                          : 'Login Ulang untuk Sync'}
+                    </span>
+                  </button>
+                )}
+              </div>
+            );
+          })()}
 
           {/* VIEWER READ-ONLY NOTICE */}
           {user.role === 'VIEWER' && (

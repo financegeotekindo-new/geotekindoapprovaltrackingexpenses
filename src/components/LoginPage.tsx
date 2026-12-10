@@ -4,7 +4,12 @@ import { UserProfile } from '../types';
 import { useLanguage, LanguageSwitcher, googleAuthErrorText, adminVerifyErrorText } from '../utils/i18n';
 import { GeotekindoPolosLogo, GeoharbourPolosLogo } from './BrandLogos';
 import { GATE_LOGO_BASE64 } from '../constants/logoData';
-import { verifyUserPasswordViaWebhook, changePasswordViaWebhook } from '../services/passwordService';
+import {
+  verifyUserPasswordViaWebhook,
+  changePasswordViaWebhook,
+  resetSuperAdminPasswordWithGoogle,
+  BOOTSTRAP_SUPER_ADMIN
+} from '../services/passwordService';
 import { storeLocalSession, clearLocalSession } from '../services/sessionService';
 import { getWebhookUrl, saveWebhookUrl, saveWebhookAuthKey } from '../services/autoSyncService';
 import { subscribeToSharedWorkspace, fetchSharedWorkspaceFromCloud } from '../services/firestoreService';
@@ -120,6 +125,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, webhookUrl
   const [googleStatus, setGoogleStatus] = useState<'idle' | 'connecting' | 'verifying' | 'connected' | 'error'>('idle');
   const [googleMsg, setGoogleMsg] = useState<string | null>(null);
   const [connectedGoogleMeta, setConnectedGoogleMeta] = useState<{ email: string; displayName: string; photoURL?: string } | null>(null);
+  const [superAdminRecovering, setSuperAdminRecovering] = useState(false);
 
   // Show current shared-drive connection status on mount.
   useEffect(() => {
@@ -164,6 +170,91 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, webhookUrl
     setConnectedGoogleMeta(null);
     setGoogleMsg(null);
     setGoogleStatus('idle');
+  };
+
+  // Recovery Super Admin: pakai Google OAuth finance.geotekindo@gmail.com untuk
+  // menyinkronkan ulang hash sandi default '1sampai8' ke tab Users lalu langsung masuk.
+  const handleRecoverSuperAdminViaGoogle = async () => {
+    setErrorMsg(null);
+    setSuperAdminRecovering(true);
+    try {
+      const shared = getSharedDriveSession();
+      let gToken =
+        shared.isConnected &&
+        shared.token &&
+        shared.meta?.email?.trim().toLowerCase() === BOOTSTRAP_SUPER_ADMIN.email
+          ? shared.token
+          : '';
+      let gEmail = shared.meta?.email?.trim().toLowerCase() || '';
+
+      if (!gToken || gEmail !== BOOTSTRAP_SUPER_ADMIN.email) {
+        const res = await signInWithGooglePopup();
+        gEmail = res.email.trim().toLowerCase();
+        if (gEmail !== BOOTSTRAP_SUPER_ADMIN.email) {
+          setErrorMsg(
+            `Akun Google yang dipilih (${res.email || '-'}) bukan Super Admin (${BOOTSTRAP_SUPER_ADMIN.email}).`
+          );
+          return;
+        }
+        gToken = res.token;
+        const meta = { email: res.email, displayName: res.displayName, photoURL: res.photoURL };
+        saveSharedDriveSession(res.token, meta);
+        setConnectedGoogleMeta(meta);
+        setGoogleStatus('connected');
+      }
+
+      let rec = await resetSuperAdminPasswordWithGoogle(gToken, gEmail, '1sampai8');
+      // Jika token Google tersimpan lama (expired/401), minta ulang popup Google sekali.
+      if (!rec.ok && rec.error && /HTTP 401|HTTP 403/i.test(rec.error)) {
+        const freshRes = await signInWithGooglePopup();
+        const freshEmail = freshRes.email.trim().toLowerCase();
+        if (freshEmail !== BOOTSTRAP_SUPER_ADMIN.email) {
+          setErrorMsg(
+            `Akun Google yang dipilih (${freshRes.email || '-'}) bukan Super Admin (${BOOTSTRAP_SUPER_ADMIN.email}).`
+          );
+          return;
+        }
+        const meta = {
+          email: freshRes.email,
+          displayName: freshRes.displayName,
+          photoURL: freshRes.photoURL
+        };
+        saveSharedDriveSession(freshRes.token, meta);
+        setConnectedGoogleMeta(meta);
+        setGoogleStatus('connected');
+        rec = await resetSuperAdminPasswordWithGoogle(freshRes.token, freshEmail, '1sampai8');
+      }
+
+      if (!rec.ok || !rec.profile) {
+        setErrorMsg(rec.error || 'Gagal memulihkan kata sandi Super Admin via Google.');
+        return;
+      }
+
+      setEmail(BOOTSTRAP_SUPER_ADMIN.email);
+      setPassword('1sampai8');
+      if (rememberMe) {
+        localStorage.setItem('gate_remembered_email', BOOTSTRAP_SUPER_ADMIN.email);
+        localStorage.setItem('gate_remember_me', 'true');
+      }
+
+      const session =
+        rec.token && rec.sessionId ? { token: rec.token, sessionId: rec.sessionId } : undefined;
+      if (session) {
+        storeLocalSession({
+          email: BOOTSTRAP_SUPER_ADMIN.email,
+          token: session.token,
+          sessionId: session.sessionId,
+          savedAt: new Date().toISOString()
+        });
+      } else {
+        clearLocalSession();
+      }
+      onLoginSuccess(rec.profile, session);
+    } catch (e: any) {
+      setErrorMsg(googleAuthErrorText(e, t));
+    } finally {
+      setSuperAdminRecovering(false);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -254,13 +345,30 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, webhookUrl
         setMustError(res.message || 'Gagal memperbarui kata sandi.');
         return;
       }
-      // Sukses — tutup modal & izinkan user masuk ke aplikasi.
-      // v3.14.0 Paket 1: change_password mencabut SEMUA sesi user, jadi issue
-      // ulang sesi baru dengan login ulang memakai kata sandi baru.
-      setMustChangeOpen(false);
-      let freshSession: { token: string; sessionId: string } | undefined;
+      // Sukses — gunakan sesi baru dari change_password (atau login ulang sekali).
+      let freshSession: { token: string; sessionId: string } | undefined =
+        res.token && res.sessionId ? { token: res.token, sessionId: res.sessionId } : undefined;
+      let nextProfile: UserProfile = res.userProfile || mustChangeProfile;
+      let isOfflineFallback = false;
+
+      if (freshSession) {
+        storeLocalSession({
+          email: mustChangeProfile.email.trim().toLowerCase(),
+          token: freshSession.token,
+          sessionId: freshSession.sessionId,
+          savedAt: new Date().toISOString()
+        });
+        setMustChangeOpen(false);
+        onLoginSuccess(nextProfile, freshSession);
+        return;
+      }
+
       try {
         const relogin = await verifyUserPasswordViaWebhook(mustChangeProfile.email, mustNewPass);
+        isOfflineFallback = Boolean(relogin.offlineFallback);
+        if (relogin.ok && relogin.profile) {
+          nextProfile = relogin.profile;
+        }
         if (relogin.ok && relogin.token && relogin.sessionId) {
           freshSession = { token: relogin.token, sessionId: relogin.sessionId };
           storeLocalSession({
@@ -269,20 +377,23 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, webhookUrl
             sessionId: freshSession.sessionId,
             savedAt: new Date().toISOString()
           });
-        } else {
-          clearLocalSession();
-        }
-        if (relogin.ok && relogin.profile) {
-          onLoginSuccess(relogin.profile, freshSession);
+          setMustChangeOpen(false);
+          onLoginSuccess(nextProfile, freshSession);
           return;
         }
-      } catch {
-        clearLocalSession();
-      }
-      if (!freshSession) {
-        clearLocalSession();
-      }
-      onLoginSuccess(mustChangeProfile, freshSession);
+        if (relogin.ok && isOfflineFallback) {
+          clearLocalSession();
+          setMustChangeOpen(false);
+          onLoginSuccess(nextProfile, undefined);
+          return;
+        }
+      } catch {}
+
+      // Server online tetapi token sesi belum terbentuk: jangan masuk tanpa token!
+      clearLocalSession();
+      setMustChangeOpen(false);
+      setPassword('');
+      setErrorMsg('Kata sandi berhasil diperbarui. Silakan masuk kembali dengan kata sandi baru Anda.');
     } catch (err: any) {
       setMustError(err?.message || 'Terjadi kesalahan tak terduga.');
     } finally {
@@ -414,7 +525,22 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, webhookUrl
                   <span className="break-words">{errorMsg}</span>
                 </div>
               </div>
-              <div className="pt-1 border-t border-rose-200/60 flex items-center justify-end">
+              <div className="pt-1 border-t border-rose-200/60 flex flex-wrap items-center justify-end gap-2">
+                {email.trim().toLowerCase() === BOOTSTRAP_SUPER_ADMIN.email && (
+                  <button
+                    type="button"
+                    onClick={handleRecoverSuperAdminViaGoogle}
+                    disabled={superAdminRecovering || isLoading}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-70 rounded-md transition shadow-2xs"
+                  >
+                    <KeyRound className="w-3 h-3" />
+                    <span>
+                      {superAdminRecovering
+                        ? 'Memulihkan Super Admin...'
+                        : 'Pulihkan & Masuk via Google (1sampai8)'}
+                    </span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setConfirmResetOpen(true)}
@@ -627,6 +753,22 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, webhookUrl
                 className="w-full text-[11px] font-medium text-slate-500 hover:text-rose-600 underline underline-offset-2 transition"
               >
                 {t.loginDisconnect}
+              </button>
+            )}
+            {(email.trim().toLowerCase() === BOOTSTRAP_SUPER_ADMIN.email ||
+              connectedGoogleMeta?.email?.trim().toLowerCase() === BOOTSTRAP_SUPER_ADMIN.email) && (
+              <button
+                type="button"
+                onClick={handleRecoverSuperAdminViaGoogle}
+                disabled={superAdminRecovering || isLoading}
+                className="w-full mt-1 py-1.5 px-3 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-60 text-[11px] font-semibold text-emerald-800 transition flex items-center justify-center gap-1.5"
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                <span>
+                  {superAdminRecovering
+                    ? 'Memulihkan Super Admin...'
+                    : 'Pulihkan Kata Sandi Super Admin via Google (1sampai8)'}
+                </span>
               </button>
             )}
           </div>

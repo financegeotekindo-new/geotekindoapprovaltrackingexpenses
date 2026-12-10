@@ -249,4 +249,156 @@ describe('Login-logout loop prevention & session persistence hardening', () => {
     const parsed = JSON.parse(savedPropJson);
     expect(parsed[0].deviceInfo.userAgent.length).toBeLessThanOrEqual(100);
   });
+
+  test('changePasswordViaWebhook forwards token, sessionId, and userProfile from webhook response', async () => {
+    const { changePasswordViaWebhook } = await import('../src/services/passwordService');
+    const tok = 'c'.repeat(64);
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          success: true,
+          message: 'Password updated successfully.',
+          token: tok,
+          sessionId: 'sess-cp-1',
+          userProfile: {
+            email: '22in06ph@gmail.com',
+            name: 'RAHMAD HADIANSYAH',
+            role: 'MAKER',
+            department: 'COMMERCIAL ENGINEERING',
+            assignedProject: '26IN04'
+          }
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )) as unknown as typeof fetch;
+
+    const res = await changePasswordViaWebhook('22in06ph@gmail.com', 'GEOTEKINDO!', 'Baru1234!');
+    expect(res.success).toBe(true);
+    expect(res.token).toBe(tok);
+    expect(res.sessionId).toBe('sess-cp-1');
+    expect(res.userProfile?.name).toBe('RAHMAD HADIANSYAH');
+    expect(res.userProfile?.assignedProject).toBe('26IN04');
+  });
+
+  test('resetSuperAdminPasswordWithGoogle rejects non-super-admin email and fails cleanly on Sheets write HTTP error', async () => {
+    const { resetSuperAdminPasswordWithGoogle } = await import('../src/services/passwordService');
+
+    const denied = await resetSuperAdminPasswordWithGoogle('tok-1', 'maker@geotekindo.com', '1sampai8');
+    expect(denied.ok).toBe(false);
+    expect(denied.error).toContain('finance.geotekindo@gmail.com');
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('fields=sheets.properties.title')) {
+        return new Response(JSON.stringify({ sheets: [{ properties: { title: 'Users' } }] }), { status: 200 });
+      }
+      if (url.includes('/values/') && (!init?.method || init.method === 'GET')) {
+        return new Response(
+          JSON.stringify({
+            values: [
+              ['Email', 'Nama', 'Role', 'Password', 'must_change_password'],
+              ['finance.geotekindo@gmail.com', 'SUPER ADMIN', 'ADMIN', 'oldhash', 'TRUE']
+            ]
+          }),
+          { status: 200 }
+        );
+      }
+      if (init?.method === 'PUT') {
+        return new Response(JSON.stringify({ error: { message: 'Permission denied' } }), { status: 403 });
+      }
+      return new Response('{}', { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const writeFailed = await resetSuperAdminPasswordWithGoogle('tok-1', 'finance.geotekindo@gmail.com', '1sampai8');
+    expect(writeFailed.ok).toBe(false);
+    expect(writeFailed.error).toContain('HTTP 403');
+  });
+
+  test('webhook.gs handleLogin clears failures on success and handleChangePassword issues a fresh session token', () => {
+    const gsPath = path.resolve(import.meta.dir, '../webhook.gs');
+    const gsSource = fs.readFileSync(gsPath, 'utf-8');
+    const clearFn = gsSource.match(/function clearLoginFailures\([\s\S]*?\n\}/);
+    const loginFn = gsSource.match(/function handleLogin\([\s\S]*?\n\}/);
+    const changeFn = gsSource.match(/function handleChangePassword\([\s\S]*?\n\}/);
+    expect(clearFn).toBeTruthy();
+    expect(loginFn).toBeTruthy();
+    expect(changeFn).toBeTruthy();
+
+    let removedKey = '';
+    const oldHash = '1'.repeat(64);
+    const newHash = '2'.repeat(64);
+    const sheetRows = [
+      ['Email', 'Nama', 'Role', 'Project', 'Password', 'must_change_password'],
+      ['finance.geotekindo@gmail.com', 'SUPER ADMIN', 'ADMIN', 'ALL', oldHash, 'TRUE']
+    ];
+    const mockUsersSheet = {
+      getLastRow: () => sheetRows.length,
+      getLastColumn: () => sheetRows[0].length,
+      getRange: (row: number, col: number, numRows = 1, numCols = 1) => ({
+        getValues: () =>
+          sheetRows.slice(row - 1, row - 1 + numRows).map(r => r.slice(col - 1, col - 1 + numCols)),
+        setValue: (v: any) => {
+          sheetRows[row - 1][col - 1] = v;
+        }
+      })
+    };
+    const mockSs = {
+      getSheetByName: (name: string) => (name === 'Users' ? mockUsersSheet : null)
+    };
+
+    const ctx: Record<string, any> = {
+      DEFAULT_USER_PASSWORD: 'GEOTEKINDO!',
+      DEFAULT_SUPER_ADMIN_PASSWORD: '1sampai8',
+      cleanKey: (s: string) => String(s || '').replace(/[^a-z0-9]/gi, ''),
+      checkLoginRateLimit: () => true,
+      recordLoginFailure: () => {},
+      getActorRole: () => 'ADMIN',
+      generateToken: () => 'f'.repeat(64),
+      setFirestoreSession: () => ({ success: true, sessionId: 'sid-fresh-99' }),
+      revokeAllUserSessions: () => ({ success: true, sessionsRevoked: 1 }),
+      buildUserProfileFromSheet: (_ss: any, em: string) => ({
+        email: em,
+        name: 'SUPER ADMIN',
+        role: 'ADMIN',
+        department: 'FINANCE',
+        assignedProject: 'ALL',
+        mustChangePassword: false
+      }),
+      CacheService: {
+        getScriptCache: () => ({
+          remove: (k: string) => {
+            removedKey = k;
+          }
+        })
+      }
+    };
+    vm.createContext(ctx);
+    vm.runInContext(
+      `${clearFn![0]}\n${loginFn![0]}\n${changeFn![0]}\nthis.handleLogin = handleLogin;\nthis.handleChangePassword = handleChangePassword;`,
+      ctx
+    );
+
+    const loginRes = ctx.handleLogin(mockSs, {
+      email: 'finance.geotekindo@gmail.com',
+      passwordHash: oldHash,
+      userAgent: 'TestAgent'
+    });
+    expect(loginRes.success).toBe(true);
+    expect(loginRes.token).toBe('f'.repeat(64));
+    expect(removedKey).toBe('LOGINFAIL_financegeotekindogmailcom');
+
+    removedKey = '';
+    const cpRes = ctx.handleChangePassword(mockSs, {
+      email: 'finance.geotekindo@gmail.com',
+      oldPasswordHash: oldHash,
+      newPasswordHash: newHash,
+      userAgent: 'TestAgent'
+    });
+    expect(cpRes.success).toBe(true);
+    expect(cpRes.token).toBe('f'.repeat(64));
+    expect(cpRes.sessionId).toBe('sid-fresh-99');
+    expect(cpRes.userProfile.role).toBe('ADMIN');
+    expect(removedKey).toBe('LOGINFAIL_financegeotekindogmailcom');
+    expect(sheetRows[1][4]).toBe(newHash);
+    expect(sheetRows[1][5]).toBe(false);
+  });
 });

@@ -399,7 +399,16 @@ export async function changePasswordViaWebhook(
   email: string,
   oldPass: string,
   newPass: string
-): Promise<{ success: boolean; message: string; sheetSynced: boolean; mustChangePassword?: boolean }> {
+): Promise<{
+  success: boolean;
+  message: string;
+  sheetSynced: boolean;
+  mustChangePassword?: boolean;
+  token?: string;
+  sessionId?: string;
+  userProfile?: UserProfile;
+  rateLimited?: boolean;
+}> {
   const normEmail = email.trim().toLowerCase();
 
   if (!oldPass || !newPass) {
@@ -435,6 +444,7 @@ export async function changePasswordViaWebhook(
   try {
     const oldPasswordHash = await gateHashPassword(normEmail, oldPass);
     const newPasswordHash = await gateHashPassword(normEmail, newPass);
+    const shortUa = typeof navigator !== 'undefined' && navigator.userAgent ? navigator.userAgent.slice(0, 100) : '';
 
     const res = await fetch(url, {
       method: 'POST',
@@ -443,7 +453,8 @@ export async function changePasswordViaWebhook(
         action: 'change_password',
         email: normEmail,
         oldPasswordHash,
-        newPasswordHash
+        newPasswordHash,
+        userAgent: shortUa
       })
     });
     if (!res.ok) {
@@ -457,19 +468,43 @@ export async function changePasswordViaWebhook(
     if (data && data.success) {
       // Update local cache agar login offline berikutnya konsisten.
       saveUserPasswordLocally(normEmail, newPass);
+      const token =
+        typeof data.token === 'string' && /^[0-9a-f]{64}$/.test(data.token) ? data.token : undefined;
+      const sessionId = typeof data.sessionId === 'string' ? data.sessionId : undefined;
+      const p = data.userProfile;
+      const userProfile: UserProfile | undefined = p
+        ? {
+            email: normEmail,
+            name: p.name || normEmail.split('@')[0].toUpperCase(),
+            role: (p.role as AppRole) || (normEmail === 'finance.geotekindo@gmail.com' ? 'ADMIN' : 'MAKER'),
+            department: p.department || '',
+            assignedProject: p.assignedProject || 'ALL',
+            initials:
+              (p.name || '')
+                .split(' ')
+                .filter(Boolean)
+                .map((x: string) => x[0])
+                .join('')
+                .slice(0, 2)
+                .toUpperCase() || normEmail.slice(0, 2).toUpperCase()
+          }
+        : undefined;
       return {
         success: true,
         message: data.message || 'Kata sandi berhasil diperbarui.',
         sheetSynced: true,
-        mustChangePassword: false
+        mustChangePassword: false,
+        token,
+        sessionId,
+        userProfile
       };
     }
     return {
       success: false,
       message: data?.error || 'Gagal memperbarui kata sandi.',
       sheetSynced: false,
-      rateLimited: Boolean(data?.rateLimited) as any
-    } as any;
+      rateLimited: Boolean(data?.rateLimited)
+    };
   } catch (err: any) {
     return {
       success: false,
@@ -825,9 +860,10 @@ export function parseUsersSheetHeaders(headerRow: string[]): UsersSheetColumnMap
  */
 export async function updateUserProfileInGoogleSheet(
   email: string,
-  updates: Partial<UserProfile> & { newPassword?: string; mustChangePassword?: boolean }
+  updates: Partial<UserProfile> & { newPassword?: string; mustChangePassword?: boolean },
+  overrideAccessToken?: string
 ): Promise<{ success: boolean; message: string }> {
-  const token = await getAccessToken();
+  const token = overrideAccessToken || (await getAccessToken());
   if (!token) {
     return {
       success: false,
@@ -899,7 +935,7 @@ export async function updateUserProfileInGoogleSheet(
 
     if (updatedHeader) {
       const endColLetter = columnToLetter(newHeaderList.length - 1);
-      await fetch(
+      const hdrRes = await fetch(
         `https://sheets.googleapis.com/v4/spreadsheets/${ssId}/values/'${encodeURIComponent(tabName)}'!A1:${endColLetter}1?valueInputOption=USER_ENTERED`,
         {
           method: 'PUT',
@@ -910,6 +946,9 @@ export async function updateUserProfileInGoogleSheet(
           body: JSON.stringify({ values: [newHeaderList] })
         }
       );
+      if (!hdrRes.ok) {
+        return { success: false, message: `Gagal memperbarui header Google Sheet (HTTP ${hdrRes.status}).` };
+      }
     }
 
     // Find row index for this email (1-based)
@@ -1086,7 +1125,14 @@ export async function updateUserProfileInGoogleSheet(
         }
       }
 
-      await Promise.all(updatePromises);
+      const results: Response[] = await Promise.all(updatePromises);
+      const failedRes = results.find(r => r && !r.ok);
+      if (failedRes) {
+        return {
+          success: false,
+          message: `Gagal menulis perubahan akun ${normEmail} ke Google Sheet (HTTP ${failedRes.status}). Pastikan akun Google Anda memiliki akses edit ke spreadsheet.`
+        };
+      }
       return { success: true, message: `Data akun ${normEmail} berhasil diperbarui di Google Sheet (Tab '${tabName}').` };
     } else {
       // Append new user row using detected headers
@@ -1126,7 +1172,7 @@ export async function updateUserProfileInGoogleSheet(
         }
       }
 
-      await fetch(
+      const appendRes = await fetch(
         `https://sheets.googleapis.com/v4/spreadsheets/${ssId}/values/'${encodeURIComponent(tabName)}'!A1:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
         {
           method: 'POST',
@@ -1134,12 +1180,70 @@ export async function updateUserProfileInGoogleSheet(
           body: JSON.stringify({ values: [newRow] })
         }
       );
+      if (!appendRes.ok) {
+        return {
+          success: false,
+          message: `Gagal menambahkan akun ${normEmail} ke Google Sheet (HTTP ${appendRes.status}).`
+        };
+      }
       return { success: true, message: `Akun baru ${normEmail} berhasil ditambahkan ke Google Sheet (Tab '${tabName}').` };
     }
   } catch (err: any) {
     console.error('Update user profile error in Google Sheets:', err);
     return { success: false, message: err.message || 'Gagal menyinkronkan data pengguna.' };
   }
+}
+
+/**
+ * Pulihkan kata sandi Super Admin (finance.geotekindo@gmail.com) menggunakan
+ * Google OAuth token terverifikasi milik akun Google finance.geotekindo@gmail.com,
+ * menulis hash SHA-256 kata sandi default ('1sampai8') ke tab Users di Google Sheet,
+ * lalu melakukan login ulang via webhook agar mendapat token sesi server 64-hex.
+ */
+export async function resetSuperAdminPasswordWithGoogle(
+  googleToken: string,
+  googleEmail: string,
+  newPass = '1sampai8'
+): Promise<{
+  ok: boolean;
+  error?: string;
+  rateLimited?: boolean;
+  offlineFallback?: boolean;
+  profile?: UserProfile;
+  token?: string;
+  sessionId?: string;
+}> {
+  const normGoogleEmail = String(googleEmail || '').trim().toLowerCase();
+  if (normGoogleEmail !== BOOTSTRAP_SUPER_ADMIN.email) {
+    return {
+      ok: false,
+      error: `Akun Google harus ${BOOTSTRAP_SUPER_ADMIN.email} untuk memulihkan akses Super Admin.`
+    };
+  }
+  if (!googleToken) {
+    return { ok: false, error: 'Token Google OAuth tidak tersedia.' };
+  }
+
+  const sheetUpdate = await updateUserProfileInGoogleSheet(
+    BOOTSTRAP_SUPER_ADMIN.email,
+    { newPassword: newPass, mustChangePassword: false },
+    googleToken
+  );
+  if (!sheetUpdate.success) {
+    return { ok: false, error: sheetUpdate.message };
+  }
+
+  saveUserPasswordLocally(BOOTSTRAP_SUPER_ADMIN.email, newPass);
+  const loginRes = await verifyUserPasswordViaWebhook(BOOTSTRAP_SUPER_ADMIN.email, newPass);
+  if (!loginRes.ok && loginRes.rateLimited) {
+    return {
+      ok: false,
+      rateLimited: true,
+      error:
+        'Kata sandi Super Admin di Google Sheet sudah dipulihkan ke 1sampai8, namun akun masih terkena batas percobaan login 10 menit. Tunggu sebentar lalu masuk kembali dengan 1sampai8.'
+    };
+  }
+  return loginRes;
 }
 
 /**
@@ -1343,7 +1447,11 @@ export async function syncPasswordToGoogleSheet(
       }
     }
 
-    return { success: true, tabUsed: tabName, message: `Tersimpan secara lokal (Google Sheet pending sync).` };
+    return {
+      success: false,
+      tabUsed: tabName,
+      message: `Gagal memperbarui kata sandi di Google Sheet (Tab '${tabName}').`
+    };
   } catch (error: any) {
     console.warn('Sync password to Google Sheets error:', error);
     return {

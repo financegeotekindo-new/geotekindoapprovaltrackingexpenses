@@ -1540,6 +1540,14 @@ function recordLoginFailure(email) {
   } catch (e) {}
 }
 
+function clearLoginFailures(email) {
+  try {
+    var cache = CacheService.getScriptCache();
+    var key = 'LOGINFAIL_' + cleanKey(email);
+    cache.remove(key);
+  } catch (e) {}
+}
+
 // Migrasi satu-kali: hash semua password plaintext di tab Users.
 // Hanya ADMIN (authKey + RBAC). Idempoten: cell yang sudah hash 64-hex atau
 // kosong dilewati. Memakai hashPassword() yang sama dengan login.
@@ -2481,6 +2489,7 @@ function handleLogin(ss, data) {
       recordLoginFailure(email);
       return { success: false, error: 'Email atau kata sandi salah.' };
     }
+    clearLoginFailures(email);
 
     var status = statusIdx >= 0 ? String(vals[r][statusIdx] || '').trim().toLowerCase() : 'active';
     if (status && status !== 'active' && status !== 'aktif') {
@@ -2604,6 +2613,7 @@ function handleChangePassword(ss, data) {
       recordLoginFailure(email);
       return { success: false, error: 'Kata sandi lama salah.' };
     }
+    clearLoginFailures(email);
 
     // Tulis hash baru
     usersSheet.getRange(r + 2, passIdx + 1).setValue(newHash);
@@ -2614,19 +2624,45 @@ function handleChangePassword(ss, data) {
     }
 
     // [v3.14.0 Paket 1] Cabut SEMUA sesi aktif user ini (force re-login di
-    // semua perangkat setelah ganti sandi). Best-effort — kegagalan revoke
-    // tidak membatalkan keberhasilan ganti sandi.
+    // semua perangkat setelah ganti sandi), lalu langsung terbitkan 1 sesi
+    // baru agar user tidak tertinggal tanpa token sesi.
     var sessionsRevoked = 0;
     try {
       var revokeRes = revokeAllUserSessions(email);
       if (revokeRes && revokeRes.success) sessionsRevoked = revokeRes.sessionsRevoked || 0;
     } catch (eRevoke) {}
 
+    var cpSessionToken = null;
+    var cpSessionId = null;
+    var cpUserProfile = null;
+    try {
+      cpSessionToken = generateToken();
+      var cpDeviceInfo = {
+        userAgent: String((data && data.userAgent) || '').substring(0, 100),
+        timestamp: new Date()
+      };
+      var cpSessionInfo = setFirestoreSession(ss, email, cpSessionToken, cpDeviceInfo);
+      if (cpSessionInfo && cpSessionInfo.success) {
+        cpSessionId = cpSessionInfo.sessionId;
+      } else {
+        cpSessionToken = null;
+      }
+    } catch (eCpSession) {
+      cpSessionToken = null;
+      cpSessionId = null;
+    }
+    try {
+      cpUserProfile = buildUserProfileFromSheet(ss, email);
+    } catch (eCpProfile) {}
+
     return {
       success: true,
       message: 'Password updated successfully.',
       email: email,
-      sessionsRevoked: sessionsRevoked
+      sessionsRevoked: sessionsRevoked,
+      token: cpSessionToken,
+      sessionId: cpSessionId,
+      userProfile: cpUserProfile
     };
   }
   recordLoginFailure(email);
