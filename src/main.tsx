@@ -28,7 +28,12 @@ try {
 try {
   const diag = getSiteWebhookDiagnostics();
   if (!diag.ok) {
-    console.error('[GATE] Konfigurasi situs tidak valid:', diag.reason, '— isi gate.config.json (webhookUrl/webhookSecret) sebelum deploy.');
+    const msg = `[GATE] Konfigurasi situs tidak valid: ${diag.reason} — isi gate.config.json (webhookUrl/webhookSecret) sebelum deploy.`;
+    if (import.meta.env.DEV) {
+      console.warn(msg);
+    } else {
+      console.error(msg);
+    }
   }
 } catch {}
 

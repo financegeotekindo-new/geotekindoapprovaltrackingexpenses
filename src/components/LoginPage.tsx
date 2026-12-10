@@ -382,6 +382,19 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, webhookUrl
             </div>
           </div>
 
+          {/* Setup Notice when gate.config.json still uses template placeholders */}
+          {!getSiteWebhookDiagnostics().ok && (
+            <div className="bg-amber-50 border border-amber-200 text-amber-900 p-3 rounded-xl text-xs flex items-start gap-2.5">
+              <AlertCircle className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
+              <div className="flex-1 leading-relaxed">
+                <span className="font-semibold block">Konfigurasi situs belum diisi</span>
+                <span className="text-amber-800">
+                  Mode pratinjau berjalan tanpa koneksi backend (status <span className="font-mono font-semibold">MAINTENANCE</span>). Isi <span className="font-mono">gate.config.json</span> atau <span className="font-mono">gate.config.local.json</span> untuk mengaktifkan login &amp; sinkronisasi.
+                </span>
+              </div>
+            </div>
+          )}
+
           {/* Error Alert */}
           {errorMsg && (
             <div className="bg-rose-50 border border-rose-200 text-rose-800 p-3 rounded-xl text-xs space-y-2 animate-fadeIn">

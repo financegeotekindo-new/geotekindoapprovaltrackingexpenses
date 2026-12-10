@@ -177,7 +177,7 @@ import {
   syncApprovalStatusToWorkspace,
   deleteTransactionFromWorkspace
 } from './services/autoSyncService';
-import { getResolvedWebhookEndpoint } from './config/webhookConfig';
+import { getResolvedWebhookEndpoint, getSiteWebhookDiagnostics } from './config/webhookConfig';
 import {
   updateTransactionData,
   deleteTransactionData
@@ -785,9 +785,14 @@ export default function App() {
     setTransactions(localTxs, { source: 'local', stamp: 0 });
 
     // 2. Check local shared drive session & Webhook
-    const localWebhook = getWebhookUrl();
-    if (localWebhook) {
-      setWebhookUrlState(localWebhook);
+    const siteDiag = getSiteWebhookDiagnostics();
+    if (siteDiag.ok) {
+      try {
+        const localWebhook = getWebhookUrl();
+        if (localWebhook) {
+          setWebhookUrlState(localWebhook);
+        }
+      } catch {}
     }
     const sharedSession = getSharedDriveSession();
     if (sharedSession.isConnected && sharedSession.token) {
@@ -810,12 +815,14 @@ export default function App() {
       }
       // Self-healing: If Cloud Firestore has no webhook yet, but this browser (e.g. Super Admin's testing browser)
       // already has a valid webhook connected locally, automatically propagate it to Cloud Firestore so all devices sync!
-      if (!cloudSession?.webhookUrl) {
-        const localUrl = getWebhookUrl();
-        const localKey = getWebhookAuthKey();
-        if (localUrl && localUrl.trim().length > 0) {
-          saveWebhookToCloud(localUrl, localKey).catch(() => {});
-        }
+      if (!cloudSession?.webhookUrl && siteDiag.ok) {
+        try {
+          const localUrl = getWebhookUrl();
+          const localKey = getWebhookAuthKey();
+          if (localUrl && localUrl.trim().length > 0) {
+            saveWebhookToCloud(localUrl, localKey).catch(() => {});
+          }
+        } catch {}
       }
 
       if (cloudSession && cloudSession.token) {

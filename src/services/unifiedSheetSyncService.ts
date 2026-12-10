@@ -48,7 +48,11 @@ export async function autoSyncAllConnectedSheetData(options: {
   const configuredSheetId = (options.sheetId || CONTAINER_SPREADSHEET_ID).trim();
   if (!configuredSheetId) {
     const configMsg = 'spreadsheetId belum dikonfigurasi — isi spreadsheetId di gate.config.local.json (atau GitHub variable GATE_SPREADSHEET_ID), lalu rebuild aplikasi.';
-    console.error('autoSyncAllConnectedSheetData: ' + configMsg);
+    if (import.meta.env.DEV) {
+      console.warn('autoSyncAllConnectedSheetData: ' + configMsg);
+    } else {
+      console.error('autoSyncAllConnectedSheetData: ' + configMsg);
+    }
     // Pemanggil silent:true membuang summary yang dikembalikan — siarkan event
     // satu kali per sesi agar App.tsx bisa menampilkan toast error yang terlihat.
     if (!configMissingNotified) {
