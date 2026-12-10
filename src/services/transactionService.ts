@@ -960,6 +960,7 @@ export function submitInflowTransaction(
     flow: 'IN',
     source: 'webapp',
     createdAt: now.toISOString().replace('T', ' ').slice(0, 16),
+    syncStatus: 'pending_sync',
     idempotencyKey: payload.idempotencyKey || baseTxId
   };
 
@@ -1246,6 +1247,7 @@ export function processApproval(
       child.smApproveTime = target.smApproveTime;
       child.approvalPm = target.approvalPm;
       child.pmApproveTime = target.pmApproveTime;
+      child.syncStatus = 'pending_sync';
     });
   };
 
@@ -1283,6 +1285,7 @@ export function processApproval(
           child.status = 'PENDING_PM';
           child.approvalSm = target.approvalSm;
           child.smApproveTime = target.smApproveTime;
+          child.syncStatus = 'pending_sync';
         });
       }
     } else {
@@ -1306,12 +1309,14 @@ export function processApproval(
 
   target.status = newStatus;
   target.updatedAt = dateFmt;
+  target.syncStatus = 'pending_sync';
 
   // Update children status if rejected
   if (action === 'reject') {
     all.filter(c => c.txId.startsWith(txId + '_')).forEach(child => {
       child.status = newStatus;
       child.rejectReason = note;
+      child.syncStatus = 'pending_sync';
     });
   }
 
@@ -1448,6 +1453,7 @@ export function processBulkApproval(
             child.smApproveTime = target.smApproveTime;
             child.approvalPm = target.approvalPm;
             child.pmApproveTime = target.pmApproveTime;
+            child.syncStatus = 'pending_sync';
           });
         } else if (isProjMgr) {
           // v3.17.15 PM DIRECT APPROVE (bulk): PENDING_SM -> APPROVED, SM auto
@@ -1473,6 +1479,7 @@ export function processBulkApproval(
             child.smApproveTime = target.smApproveTime;
             child.approvalPm = target.approvalPm;
             child.pmApproveTime = target.pmApproveTime;
+            child.syncStatus = 'pending_sync';
           });
         } else {
           // SITE MANAGER: advances to Project Manager queue (PENDING_PM)
@@ -1484,6 +1491,7 @@ export function processBulkApproval(
             child.status = 'PENDING_PM';
             child.approvalSm = target.approvalSm;
             child.smApproveTime = target.smApproveTime;
+            child.syncStatus = 'pending_sync';
           });
         }
       } else {
@@ -1492,9 +1500,11 @@ export function processBulkApproval(
         all.filter(c => c.txId.startsWith(id + '_')).forEach(child => {
           child.status = 'REJECT_SM';
           child.rejectReason = note || 'Ditolak massal';
+          child.syncStatus = 'pending_sync';
         });
       }
       target.updatedAt = dateFmt;
+      target.syncStatus = 'pending_sync';
       processedCount++;
     } else if (target.status === 'PENDING_PM') {
       if (!isAdmin && !isProjMgr) {
@@ -1522,6 +1532,7 @@ export function processBulkApproval(
           child.smApproveTime = target.smApproveTime;
           child.approvalPm = target.approvalPm;
           child.pmApproveTime = target.pmApproveTime;
+          child.syncStatus = 'pending_sync';
         });
       } else {
         target.status = 'REJECT_PM';
@@ -1529,9 +1540,11 @@ export function processBulkApproval(
         all.filter(c => c.txId.startsWith(id + '_')).forEach(child => {
           child.status = 'REJECT_PM';
           child.rejectReason = note || 'Ditolak massal';
+          child.syncStatus = 'pending_sync';
         });
       }
       target.updatedAt = dateFmt;
+      target.syncStatus = 'pending_sync';
       processedCount++;
     } else {
       skippedCount++;
@@ -1608,27 +1621,70 @@ export function markTransactionsSynced(txIds: string[]): void {
 }
 
 /**
+ * Returns true only when the freshly pulled Google Sheet row already reflects
+ * the same state as a local `pending_sync` row (so local unsynced edits,
+ * approvals, rejections, or deletions are never clobbered by stale sheet data).
+ */
+function doesSheetRowMatchPendingLocal(sheetRow: Transaction, localRow: Transaction): boolean {
+  const normStatus = (v?: string) => String(v || '').trim().toUpperCase();
+  const normStr = (v?: string) => String(v || '').trim();
+  const normNum = (v?: number) => Math.round(Number(v || 0));
+
+  if (normStatus(localRow.status) !== normStatus(sheetRow.status)) return false;
+  if (normStatus(localRow.status) === 'DELETED') return true;
+  if (normStr(localRow.approvalSm) !== normStr(sheetRow.approvalSm)) return false;
+  if (normStr(localRow.approvalPm) !== normStr(sheetRow.approvalPm)) return false;
+  if (normNum(localRow.paidIdr) !== normNum(sheetRow.paidIdr)) return false;
+  if (normNum(localRow.receivedIdr) !== normNum(sheetRow.receivedIdr)) return false;
+  if (normNum(localRow.ppn) !== normNum(sheetRow.ppn)) return false;
+  if (normNum(localRow.wht) !== normNum(sheetRow.wht)) return false;
+  if (normStr(localRow.description) !== normStr(sheetRow.description)) return false;
+  if (normStr(localRow.vendor) !== normStr(sheetRow.vendor)) return false;
+  if (normStr(localRow.txDate) && normStr(sheetRow.txDate) && normStr(localRow.txDate) !== normStr(sheetRow.txDate)) {
+    return false;
+  }
+  if (
+    normStr(localRow.projectCode).toUpperCase() &&
+    normStr(sheetRow.projectCode).toUpperCase() &&
+    normStr(localRow.projectCode).toUpperCase() !== normStr(sheetRow.projectCode).toUpperCase()
+  ) {
+    return false;
+  }
+  if (normStr(localRow.rejectReason) && normStr(localRow.rejectReason) !== normStr(sheetRow.rejectReason)) {
+    return false;
+  }
+  if (normStr(localRow.attachmentUrls) && !normStr(sheetRow.attachmentUrls).includes(normStr(localRow.attachmentUrls))) {
+    return false;
+  }
+  return true;
+}
+
+/**
  * Merges freshly pulled Google Sheets transactions with local un-synced/pending transactions.
- * IDEMPOTENT: Prevents duplicate rows when transactions have already landed in the sheet.
+ * IDEMPOTENT: Prevents duplicate rows while preserving unsynced local creations, edits,
+ * approvals/rejections, deletions, and offline rows whose voucher numbers collide.
  */
 export function mergeSheetWithLocalPending(sheetTxs: Transaction[]): Transaction[] {
   const local = getTransactions();
-  const sheetTxIdSet = new Set(sheetTxs.map(s => s.txId).filter(Boolean));
-  const sheetVoucherSet = new Set(sheetTxs.map(s => s.voucherNo).filter(Boolean));
+  const sheetById = new Map<string, Transaction>();
+  for (const s of sheetTxs) {
+    if (s.txId) sheetById.set(s.txId, s);
+  }
 
-  // If local transactions have landed in the Google Sheet, mark them synced
-  local.forEach(l => {
-    if ((l.txId && sheetTxIdSet.has(l.txId)) || (l.voucherNo && sheetVoucherSet.has(l.voucherNo))) {
+  // Only mark a local pending_sync row as synced when the exact same txId exists
+  // in the sheet AND its sheet fields already match the local pending mutation.
+  // Never drop pending_sync rows by voucherNo alone (two offline Makers can generate
+  // the same voucherNo for different txIds).
+  const pendingLocal: Transaction[] = [];
+  for (const l of local) {
+    if (l.syncStatus !== 'pending_sync') continue;
+    const sheetMatch = l.txId ? sheetById.get(l.txId) : undefined;
+    if (sheetMatch && doesSheetRowMatchPendingLocal(sheetMatch, l)) {
       l.syncStatus = 'synced';
+    } else {
+      pendingLocal.push(l);
     }
-  });
-
-  // Find local transactions that are genuinely pending sync AND not yet present in the sheet
-  const pendingLocal = local.filter(l => {
-    if (l.txId && sheetTxIdSet.has(l.txId)) return false;
-    if (l.voucherNo && sheetVoucherSet.has(l.voucherNo)) return false;
-    return l.syncStatus === 'pending_sync';
-  });
+  }
 
   // Combine and deduplicate strictly by txId, preserving local-only tax metadata
   // (whtTaxName, bankCharge, vendorNpwp, tanpaNpwp) that Google Sheets does not store in separate columns.
@@ -1648,11 +1704,6 @@ export function mergeSheetWithLocalPending(sheetTxs: Transaction[]): Transaction
           c.txId === `${s.txId}_WHT` ||
           (s.voucherNo && c.voucherNo === `${s.voucherNo}_WHT`)
       );
-      // Preserve local whtTaxName when:
-      // - sheet row has no whtTaxName, OR
-      // - local row is pending_sync, OR
-      // - sheet has no _WHT child row (so s.whtTaxName was just defaulted by normalizeProjectMonthlyVouchers), OR
-      // - local and sheet WHT amounts match and local had an explicit whtTaxName
       const preferLocalWhtName =
         Boolean(prev?.whtTaxName) &&
         (!s.whtTaxName ||
@@ -1681,8 +1732,11 @@ export function mergeSheetWithLocalPending(sheetTxs: Transaction[]): Transaction
       });
     }
   }
+
+  // Preserve ALL genuinely unsynced local rows (new offline rows, pending edits,
+  // pending approvals/rejections, and pending deletions) over stale sheet rows.
   for (const p of pendingLocal) {
-    if (p.txId && !map.has(p.txId)) {
+    if (p.txId) {
       map.set(p.txId, p);
     }
   }

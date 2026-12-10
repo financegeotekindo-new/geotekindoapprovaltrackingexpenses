@@ -311,7 +311,8 @@ export async function logoutAllDevices(): Promise<{ success: boolean; message: s
   const data = await postWebhook({
     action: 'revoke_all_user_sessions',
     email,
-    actorEmail: email
+    actorEmail: email,
+    sessionToken: getSessionTokenForWebhook()
   });
   if (data && data.success) {
     clearLocalSession();
@@ -334,7 +335,8 @@ export async function getActiveSessionList(email: string): Promise<SessionInfo[]
   const data = await postWebhook({
     action: 'get_active_session_list',
     email: normEmail,
-    actorEmail: getActorEmail() || normEmail
+    actorEmail: getActorEmail() || normEmail,
+    sessionToken: getSessionTokenForWebhook()
   });
   if (!data || !data.success || !Array.isArray(data.sessions)) return [];
 
@@ -356,6 +358,7 @@ export async function getLoginLog(email: string, limit = 50): Promise<any[]> {
     action: 'get_login_log',
     email: normEmail,
     actorEmail: getActorEmail() || normEmail,
+    sessionToken: getSessionTokenForWebhook(),
     limit
   });
   if (!data || !data.success || !Array.isArray(data.entries)) return [];

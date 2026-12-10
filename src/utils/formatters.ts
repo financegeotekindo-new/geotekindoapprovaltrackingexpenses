@@ -282,30 +282,48 @@ export function formatNumberID(val: number | string | undefined | null): string 
  * supporting =HYPERLINK("...", "..."), quoted URLs, or plain URLs.
  * Returns empty string if the value is not a valid web URL.
  */
+function sanitizeHttpUrl(candidate: string): string {
+  const trimmed = String(candidate || '').trim();
+  if (!trimmed) return '';
+  let toParse = trimmed;
+  if (/^drive\.google\.com\//i.test(toParse)) {
+    toParse = `https://${toParse}`;
+  }
+  try {
+    const parsed = new URL(toParse);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.href;
+    }
+  } catch {
+    return '';
+  }
+  return '';
+}
+
 export function extractCleanUrl(val: string | null | undefined): string {
   if (!val) return '';
   const str = String(val).trim();
   // 1. Decode =HYPERLINK("URL", "Label") formula
   const formulaMatch = str.match(/=HYPERLINK\(\s*["']([^"']+)["']/i);
   if (formulaMatch) {
-    const candidate = formulaMatch[1].trim();
-    if (candidate.startsWith('http://') || candidate.startsWith('https://') || candidate.includes('drive.google.com')) {
-      return candidate;
-    }
+    const safe = sanitizeHttpUrl(formulaMatch[1]);
+    if (safe) return safe;
   }
   // 2. Extract standard http/https link
   const httpMatch = str.match(/https?:\/\/[^\s"'<>]+/i);
   if (httpMatch) {
-    return httpMatch[0].trim();
+    const safe = sanitizeHttpUrl(httpMatch[0]);
+    if (safe) return safe;
   }
-  // 3. Check for drive.google.com without scheme
-  if (str.includes('drive.google.com')) {
-    const driveMatch = str.match(/drive\.google\.com[^\s"'<>]+/i);
+  // 3. Check for bare drive.google.com/... path (strictly at start or whitespace boundary, never inside javascript: URLs)
+  if (!/^\s*(javascript|data|vbscript):/i.test(str)) {
+    const driveMatch = str.match(/(?:^|\s)(drive\.google\.com\/[^\s"'<>]+)/i);
     if (driveMatch) {
-      return `https://${driveMatch[0].trim()}`;
+      const safe = sanitizeHttpUrl(driveMatch[1]);
+      if (safe) return safe;
     }
   }
-  // If not a valid web URL, return empty string so relative paths are never passed to iframes
+  // If not a valid http/https web URL, return empty string so unsafe schemes or relative paths are never rendered
   return '';
 }
 

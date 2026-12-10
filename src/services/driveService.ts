@@ -1,6 +1,7 @@
 // Service to upload attachments to Google Drive via Workspace REST API (Client-side)
 // Adheres strictly to least privilege scope and bearer token pattern
 import { getWebhookUrl, getWebhookAuthKey, getActorEmail } from './autoSyncService';
+import { getSessionTokenForWebhook } from './sessionService';
 import { SITE_CONFIG } from '../config/siteConfig';
 
 export interface UploadResult {
@@ -221,6 +222,7 @@ export async function fetchDriveFileBlobViaWebhook(
         action: 'download_attachment',
         authKey: getWebhookAuthKey(),
         actorEmail: getActorEmail(),
+        sessionToken: getSessionTokenForWebhook(),
         fileId
       })
     });

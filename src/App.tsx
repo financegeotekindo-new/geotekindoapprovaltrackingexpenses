@@ -108,7 +108,8 @@ import {
   clearAllTransactions,
   updateTransactionAttachment,
   mergeSheetWithLocalPending,
-  getPendingSyncTransactions
+  getPendingSyncTransactions,
+  markTransactionsSynced
 } from './services/transactionService';
 import {
   getSavedProjects,
@@ -215,6 +216,16 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { VersionCheckBanner } from './components/VersionCheckBanner';
 // v3.18.0 P2 — installable PWA hint (Android install banner / iOS Add-to-Home-Screen guidance).
 import { PwaInstallHint } from './components/PwaInstallHint';
+import { SystemModeControlCard } from './components/SystemModeControlCard';
+import { MaintenanceOverlay } from './components/MaintenanceOverlay';
+import {
+  AppSystemMode,
+  SystemModeState,
+  getCachedSystemMode,
+  fetchSystemMode,
+  watchSystemMode,
+  updateSystemMode
+} from './services/systemModeService';
 import { getSavedCashOnHandEntries, CashOnHandEntry, collectOwnedDepartments, normalizeDepartmentName } from './services/cashOnHandService';
 // v3.15.7 FIX-1: single-source-of-truth arbitration for transactions & CoH state.
 import { reconcile, stableContentHash, ReconcileSource } from './services/dataReconciler';
@@ -372,6 +383,12 @@ export default function App() {
   const [showQrOnVoucher, setShowQrOnVoucher] = useState<boolean>(
     () => getSettings().SHOW_QR_ON_VOUCHER !== 'FALSE'
   );
+
+  // Live / Maintenance operational mode (Super Admin controlled)
+  const [systemMode, setSystemMode] = useState<SystemModeState>(() => getCachedSystemMode());
+  const [isUpdatingSystemMode, setIsUpdatingSystemMode] = useState(false);
+  const [isCheckingSystemMode, setIsCheckingSystemMode] = useState(false);
+  const [showAdminLoginDuringMaintenance, setShowAdminLoginDuringMaintenance] = useState(false);
 
   // Google Workspace Connection Modal State (v3.14.2: webhook-only — OAuth &
   // manual-token connection methods removed)
@@ -689,7 +706,7 @@ export default function App() {
   // Background auto-sync listener when browser reconnects to internet
   useEffect(() => {
     const handleOnline = async () => {
-      if ((webhookUrl || googleToken) && pendingSyncCount > 0) {
+      if ((webhookUrl || getWebhookUrl() || googleToken) && pendingSyncCount > 0) {
         try {
           const res = await pushPendingTransactionsToSheets(googleToken, sheetIdInput.trim());
           if (res.pushedCount > 0) {
@@ -891,9 +908,12 @@ export default function App() {
         isFirstWorkspaceSnapshot = false;
       } else {
         isFirstWorkspaceSnapshot = false;
-        // Disconnected by Super Admin
-        setWebhookUrlState(null);
-        saveWebhookUrl('');
+        // Keep canonical gate.config.json webhook endpoint active if configured
+        const canonicalWebhook = getWebhookUrl();
+        setWebhookUrlState(canonicalWebhook || null);
+        if (!canonicalWebhook) {
+          saveWebhookUrl('');
+        }
         setGoogleToken(null);
         setGoogleUser(null);
       }
@@ -1207,6 +1227,110 @@ export default function App() {
     setTimeout(() => setToastMsg(null), 3500);
   };
 
+  // Sync global Live / Maintenance mode on boot, Firestore realtime updates, and tab focus
+  useEffect(() => {
+    let mounted = true;
+    fetchSystemMode()
+      .then((next) => {
+        if (mounted) setSystemMode(next);
+      })
+      .catch(() => {});
+
+    const unsubscribe = watchSystemMode((next) => {
+      if (mounted) {
+        setSystemMode(next);
+        if (next.mode === 'live') {
+          setShowAdminLoginDuringMaintenance(false);
+        }
+      }
+    });
+
+    const handleVisibility = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        fetchSystemMode()
+          .then((next) => {
+            if (mounted) setSystemMode(next);
+          })
+          .catch(() => {});
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibility);
+    }
+
+    return () => {
+      mounted = false;
+      unsubscribe();
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibility);
+      }
+    };
+  }, []);
+
+  // Gentle auto-recovery poll while in Maintenance mode so blocked users return to Live automatically
+  useEffect(() => {
+    if (systemMode.mode !== 'maintenance') return;
+    let mounted = true;
+    const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      fetchSystemMode()
+        .then((next) => {
+          if (mounted) {
+            setSystemMode(next);
+            if (next.mode === 'live') {
+              setShowAdminLoginDuringMaintenance(false);
+            }
+          }
+        })
+        .catch(() => {});
+    }, 60000);
+    return () => {
+      mounted = false;
+      clearInterval(timer);
+    };
+  }, [systemMode.mode]);
+
+  const handleRefreshSystemMode = async () => {
+    setIsCheckingSystemMode(true);
+    try {
+      const latest = await fetchSystemMode();
+      setSystemMode(latest);
+      if (latest.mode === 'live') {
+        setShowAdminLoginDuringMaintenance(false);
+      }
+    } finally {
+      setIsCheckingSystemMode(false);
+    }
+  };
+
+  const handleChangeSystemMode = async (
+    nextMode: AppSystemMode,
+    customMessage: string,
+    messageOnly = false
+  ) => {
+    if (!isSuperAdmin) return;
+    setIsUpdatingSystemMode(true);
+    try {
+      const result = await updateSystemMode({
+        mode: nextMode,
+        message: customMessage,
+        actorName: currentUser?.email || currentUser?.name,
+        messageOnly
+      });
+      setSystemMode(result.state);
+      showToast(
+        result.message,
+        result.success ? (result.needsBackendRedeploy ? 'info' : 'ok') : 'err'
+      );
+    } finally {
+      setIsUpdatingSystemMode(false);
+    }
+  };
+
+  const handleSaveMaintenanceMessage = async (customMessage: string) => {
+    await handleChangeSystemMode(systemMode.mode, customMessage, true);
+  };
+
   // v3.16.0 Phase 2 — the in-app "Login Google / Hubungkan Google" buttons now
   // trigger the GIS token popup directly (ADMIN-only optional Drive layer).
   // The Koneksi Webhook modal stays reachable via the sidebar "Webhook Status"
@@ -1454,8 +1578,28 @@ export default function App() {
         'ok'
       );
 
-      // Sync parent update to Webhook / Sheets in background
-      syncApprovalStatusToWorkspace(editingTx.txId, finalUpdates, googleToken).catch(() => {});
+      // Sync parent update to Webhook / Sheets and update local syncStatus accurately
+      const targetSheetId = sheetIdInput.trim();
+      const parentSyncUpdates: Record<string, any> = { ...finalUpdates };
+      if (updatedParent && updatedParent.status !== editingTx.status) {
+        parentSyncUpdates.status = updatedParent.status;
+      } else {
+        delete parentSyncUpdates.status;
+      }
+
+      syncApprovalStatusToWorkspace(editingTx.txId, parentSyncUpdates, googleToken, targetSheetId)
+        .then(syncRes => {
+          if (syncRes.success) {
+            markTransactionsSynced([editingTx.txId]);
+            setTransactions(getTransactions());
+          } else {
+            showToast(
+              `Perubahan tersimpan di antrean lokal (belum masuk Spreadsheet): ${syncRes.message}`,
+              'err'
+            );
+          }
+        })
+        .catch(() => {});
 
       // Also sync affected child rows (_PPN, _WHT, _BC) so Google Sheets never retains stale WHT/PPN rows
       for (const suffix of ['_PPN', '_WHT', '_BC'] as const) {
@@ -1470,32 +1614,44 @@ export default function App() {
         );
         if (childRow) {
           if (prevChildIds.has(childRow.txId)) {
-            syncApprovalStatusToWorkspace(
-              childRow.txId,
-              {
-                txDate: childRow.txDate,
-                projectCode: childRow.projectCode,
-                vendor: childRow.vendor,
-                invNo: childRow.invNo,
-                pic: childRow.pic,
-                dept: childRow.dept,
-                simplifiedCategory: childRow.simplifiedCategory,
-                costCode: childRow.costCode,
-                description: childRow.description,
-                paidIdr: childRow.paidIdr,
-                receivedIdr: childRow.receivedIdr,
-                ppn: childRow.ppn,
-                wht: childRow.wht,
-                voucherNo: childRow.voucherNo,
-                status: childRow.status
-              },
-              googleToken
-            ).catch(() => {});
+            const childUpdates: Record<string, any> = {
+              txDate: childRow.txDate,
+              projectCode: childRow.projectCode,
+              vendor: childRow.vendor,
+              invNo: childRow.invNo,
+              pic: childRow.pic,
+              dept: childRow.dept,
+              simplifiedCategory: childRow.simplifiedCategory,
+              costCode: childRow.costCode,
+              description: childRow.description,
+              paidIdr: childRow.paidIdr,
+              receivedIdr: childRow.receivedIdr,
+              ppn: childRow.ppn,
+              wht: childRow.wht,
+              voucherNo: childRow.voucherNo
+            };
+            if (updatedParent && updatedParent.status !== editingTx.status) {
+              childUpdates.status = childRow.status;
+            }
+            syncApprovalStatusToWorkspace(childRow.txId, childUpdates, googleToken, targetSheetId)
+              .then(cRes => {
+                if (cRes.success) {
+                  markTransactionsSynced([childRow.txId]);
+                  setTransactions(getTransactions());
+                }
+              })
+              .catch(() => {});
           } else {
-            autoSyncTransactionToWorkspace([childRow]).catch(() => {});
+            autoSyncTransactionToWorkspace([childRow])
+              .then(cRes => {
+                if (cRes.success && cRes.sheetAppended) {
+                  setTransactions(getTransactions());
+                }
+              })
+              .catch(() => {});
           }
         } else if (prevChildIds.has(childId)) {
-          deleteTransactionFromWorkspace(childId).catch(() => {});
+          deleteTransactionFromWorkspace(childId, targetSheetId).catch(() => {});
         }
       }
 
@@ -1514,10 +1670,22 @@ export default function App() {
       setTransactions(fresh);
       saveTransactionsToCloud(fresh, true).catch(() => {});
       showToast(res.message, 'ok');
-
-      // Delete from Webhook / Sheets in background
-      deleteTransactionFromWorkspace(txId).catch(() => {});
       setDeletingTx(null);
+
+      // Delete from Webhook / Sheets and clear pending_sync only when server confirms
+      const deletedIds = fresh
+        .filter(t => t.txId === txId || t.txId.startsWith(`${txId}_`))
+        .map(t => t.txId);
+      const delRes = await deleteTransactionFromWorkspace(txId, sheetIdInput.trim());
+      if (delRes.success) {
+        markTransactionsSynced(deletedIds.length > 0 ? deletedIds : [txId]);
+        setTransactions(getTransactions());
+      } else {
+        showToast(
+          `Penghapusan tersimpan di antrean lokal (belum masuk Spreadsheet): ${delRes.message}`,
+          'err'
+        );
+      }
     } else {
       showToast(res.message, 'err');
     }
@@ -1845,14 +2013,22 @@ export default function App() {
 
   const handleApprove = async (txId: string) => {
     const res = processApproval(txId, 'approve', '', user);
+    if (!res.success) {
+      showToast(res.message, 'err');
+      return;
+    }
     showToast(res.message, 'ok');
     const updated = getTransactions();
     setTransactions(updated);
     saveTransactionsToCloud(updated, true).catch(() => {});
 
     const target = updated.find(t => t.txId === txId);
+    const affectedIds = updated
+      .filter(t => t.txId === txId || t.txId.startsWith(`${txId}_`))
+      .map(t => t.txId);
+
     if (target) {
-      syncApprovalStatusToWorkspace(
+      const syncRes = await syncApprovalStatusToWorkspace(
         txId,
         {
           status: target.status,
@@ -1862,26 +2038,42 @@ export default function App() {
           pmApproveTime: target.pmApproveTime,
           voucherNo: target.voucherNo
         },
-        googleToken
-      ).catch(() => {});
+        googleToken,
+        sheetIdInput.trim()
+      );
+      if (syncRes.success) {
+        markTransactionsSynced(affectedIds.length > 0 ? affectedIds : [txId]);
+        const syncedList = getTransactions();
+        setTransactions(syncedList);
+        saveTransactionsToCloud(syncedList, true).catch(() => {});
+      } else {
+        showToast(
+          `Persetujuan tersimpan di antrean lokal (belum masuk Spreadsheet): ${syncRes.message}`,
+          'err'
+        );
+      }
     }
 
     if (googleToken) {
       try {
-        await syncApprovedTransactionsBackToSheet(googleToken, updated, sheetIdInput.trim());
+        await syncApprovedTransactionsBackToSheet(googleToken, getTransactions(), sheetIdInput.trim());
       } catch (err) {
         console.warn('Auto write-back error:', err);
       }
     }
   };
 
-  const handleReject = (txId: string, customReason?: string) => {
+  const handleReject = async (txId: string, customReason?: string) => {
     const reason = (customReason || rejectNote).trim();
     if (!reason) {
       showToast('Alasan penolakan wajib diisi', 'err');
       return;
     }
     const res = processApproval(txId, 'reject', reason, user);
+    if (!res.success) {
+      showToast(res.message, 'err');
+      return;
+    }
     showToast(res.message, 'ok');
     setRejectingTxId(null);
     setRejectNote('');
@@ -1890,8 +2082,11 @@ export default function App() {
     saveTransactionsToCloud(fresh, true).catch(() => {});
 
     const target = fresh.find(t => t.txId === txId);
+    const affectedIds = fresh
+      .filter(t => t.txId === txId || t.txId.startsWith(`${txId}_`))
+      .map(t => t.txId);
     if (target) {
-      syncApprovalStatusToWorkspace(
+      const syncRes = await syncApprovalStatusToWorkspace(
         txId,
         {
           status: target.status,
@@ -1899,8 +2094,20 @@ export default function App() {
           approvalPm: target.approvalPm,
           rejectReason: reason
         },
-        googleToken
-      ).catch(() => {});
+        googleToken,
+        sheetIdInput.trim()
+      );
+      if (syncRes.success) {
+        markTransactionsSynced(affectedIds.length > 0 ? affectedIds : [txId]);
+        const syncedList = getTransactions();
+        setTransactions(syncedList);
+        saveTransactionsToCloud(syncedList, true).catch(() => {});
+      } else {
+        showToast(
+          `Penolakan tersimpan di antrean lokal (belum masuk Spreadsheet): ${syncRes.message}`,
+          'err'
+        );
+      }
     }
   };
 
@@ -1930,33 +2137,62 @@ export default function App() {
     }
     const res = processBulkApproval(ids, 'approve', '', user, transactions);
     showToast(res.message, res.success ? 'ok' : 'info');
+    if (!res.success || res.processedCount === 0) return;
+
     const updated = getTransactions();
     setTransactions(updated);
     saveTransactionsToCloud(updated, true).catch(() => {});
     setSelectedApprovalIds([]);
     setSelectedTxTableIds([]);
 
-    ids.forEach(id => {
-      const target = updated.find(t => t.txId === id);
-      if (target) {
-        syncApprovalStatusToWorkspace(
-          id,
-          {
-            status: target.status,
-            approvalSm: target.approvalSm,
-            smApproveTime: target.smApproveTime,
-            approvalPm: target.approvalPm,
-            pmApproveTime: target.pmApproveTime,
-            voucherNo: target.voucherNo
-          },
-          googleToken
-        ).catch(() => {});
+    const syncedIds: string[] = [];
+    let failedCount = 0;
+    let lastFailMsg = '';
+    const targetSheetId = sheetIdInput.trim();
+
+    for (const id of ids) {
+      const target = updated.find(t => t.txId === id && t.syncStatus === 'pending_sync');
+      if (!target) continue;
+      const syncRes = await syncApprovalStatusToWorkspace(
+        id,
+        {
+          status: target.status,
+          approvalSm: target.approvalSm,
+          smApproveTime: target.smApproveTime,
+          approvalPm: target.approvalPm,
+          pmApproveTime: target.pmApproveTime,
+          voucherNo: target.voucherNo
+        },
+        googleToken,
+        targetSheetId
+      );
+      if (syncRes.success) {
+        const groupIds = updated
+          .filter(t => t.txId === id || t.txId.startsWith(`${id}_`))
+          .map(t => t.txId);
+        syncedIds.push(...(groupIds.length > 0 ? groupIds : [id]));
+      } else {
+        failedCount++;
+        lastFailMsg = syncRes.message;
       }
-    });
+    }
+
+    if (syncedIds.length > 0) {
+      markTransactionsSynced(syncedIds);
+      const syncedList = getTransactions();
+      setTransactions(syncedList);
+      saveTransactionsToCloud(syncedList, true).catch(() => {});
+    }
+    if (failedCount > 0) {
+      showToast(
+        `${failedCount} persetujuan tersimpan di antrean lokal (belum masuk Spreadsheet): ${lastFailMsg}`,
+        'err'
+      );
+    }
 
     if (googleToken) {
       try {
-        const syncRes = await syncApprovedTransactionsBackToSheet(googleToken, updated, sheetIdInput.trim());
+        const syncRes = await syncApprovedTransactionsBackToSheet(googleToken, getTransactions(), targetSheetId);
         if (syncRes.updatedRows > 0) {
           showToast(`Sinkronisasi Google Sheet: ${syncRes.updatedRows} baris diperbarui otomatis.`, 'ok');
         }
@@ -1979,7 +2215,7 @@ export default function App() {
   };
 
   // CONFIRM BULK REJECT
-  const handleBulkRejectConfirm = () => {
+  const handleBulkRejectConfirm = async () => {
     const ids = bulkRejectSource === 'approval' ? selectedApprovalIds : selectedTxTableIds;
     if (!ids.length) return;
     const note = bulkRejectNote.trim() || 'Ditolak secara massal';
@@ -1988,25 +2224,55 @@ export default function App() {
     const fresh = getTransactions();
     setTransactions(fresh);
     saveTransactionsToCloud(fresh, true).catch(() => {});
-    ids.forEach(id => {
-      const target = fresh.find(t => t.txId === id);
-      if (target) {
-        syncApprovalStatusToWorkspace(
-          id,
-          {
-            status: target.status,
-            approvalSm: target.approvalSm,
-            approvalPm: target.approvalPm,
-            rejectReason: note
-          },
-          googleToken
-        ).catch(() => {});
-      }
-    });
     setSelectedApprovalIds([]);
     setSelectedTxTableIds([]);
     setShowBulkRejectModal(false);
     setBulkRejectNote('');
+
+    if (!res.success || res.processedCount === 0) return;
+
+    const syncedIds: string[] = [];
+    let failedCount = 0;
+    let lastFailMsg = '';
+    const targetSheetId = sheetIdInput.trim();
+
+    for (const id of ids) {
+      const target = fresh.find(t => t.txId === id && t.syncStatus === 'pending_sync');
+      if (!target) continue;
+      const syncRes = await syncApprovalStatusToWorkspace(
+        id,
+        {
+          status: target.status,
+          approvalSm: target.approvalSm,
+          approvalPm: target.approvalPm,
+          rejectReason: note
+        },
+        googleToken,
+        targetSheetId
+      );
+      if (syncRes.success) {
+        const groupIds = fresh
+          .filter(t => t.txId === id || t.txId.startsWith(`${id}_`))
+          .map(t => t.txId);
+        syncedIds.push(...(groupIds.length > 0 ? groupIds : [id]));
+      } else {
+        failedCount++;
+        lastFailMsg = syncRes.message;
+      }
+    }
+
+    if (syncedIds.length > 0) {
+      markTransactionsSynced(syncedIds);
+      const syncedList = getTransactions();
+      setTransactions(syncedList);
+      saveTransactionsToCloud(syncedList, true).catch(() => {});
+    }
+    if (failedCount > 0) {
+      showToast(
+        `${failedCount} penolakan tersimpan di antrean lokal (belum masuk Spreadsheet): ${lastFailMsg}`,
+        'err'
+      );
+    }
   };
 
   // BULK PRINT VOUCHER HANDLER (Consolidated multi-page A5 Landscape PDF)
@@ -2066,8 +2332,13 @@ export default function App() {
       const createdInflow = allTx.find(t => t.txId === res.txId);
       if (createdInflow) {
         autoSyncTransactionToWorkspace(createdInflow).then(syncRes => {
+          const refreshed = getTransactions();
+          setTransactions(refreshed);
           if (syncRes.success && syncRes.sheetAppended) {
+            saveTransactionsToCloud(refreshed, true).catch(() => {});
             showToast(`Kas Masuk ${res.voucherNo} berhasil disinkronkan ke Google Sheet db!`, 'ok');
+          } else if (!syncRes.success) {
+            showToast(`Kas Masuk ${res.voucherNo} tersimpan di antrean lokal: ${syncRes.message}`, 'err');
           }
         }).catch(() => {});
       }
@@ -2106,6 +2377,7 @@ export default function App() {
     setInspecting(true);
     setInspectError(null);
     try {
+      const targetSheetId = sheetIdInput.trim();
       // 1. Dapatkan token aktif untuk sinkronisasi jika tersedia
       let activeToken = googleToken;
       if (!activeToken) {
@@ -2115,43 +2387,66 @@ export default function App() {
         }
       }
 
-      // 2. Auto-sync SELURUH data yang terhubung ke Google Sheets:
+      // 2. Push antrean lokal ke Google Sheets TERLEBIH DAHULU sebelum pull,
+      // agar semua perubahan lokal (create, edit, approve, reject, delete, top-up)
+      // milik Admin, Maker, maupun Approver pasti ditulis ke Spreadsheet dan error
+      // server tidak pernah tertelan oleh proses pull.
+      const initialPending = getPendingSyncTransactions();
+      let localPushRes: Awaited<ReturnType<typeof pushPendingTransactionsToSheets>> | null = null;
+      if (initialPending.length > 0) {
+        localPushRes = await pushPendingTransactionsToSheets(activeToken, targetSheetId);
+        const afterPush = getTransactions();
+        setTransactions(afterPush);
+        if (localPushRes.pushedCount > 0) {
+          saveTransactionsToCloud(afterPush, true).catch(() => {});
+        }
+      }
+
+      // 3. Auto-sync SELURUH data yang terhubung ke Google Sheets:
       // (1) Transaksi & status approval, (2) Cash on Hand & Direct Expense, (3) Proyek, (4) Pengguna
       const summary = await autoSyncAllConnectedSheetData({
         token: activeToken,
-        sheetId: sheetIdInput.trim(),
+        sheetId: targetSheetId,
         force: true
       });
 
+      const pushedTotal = (localPushRes?.pushedCount || 0) + (summary.transactions.pushedPending || 0);
       const remainingPending = getPendingSyncTransactions();
-      if (remainingPending.length > 0) {
-        const retryPush = await pushPendingTransactionsToSheets(activeToken, sheetIdInput.trim());
-        if (retryPush.pushedCount > 0) {
-          setTransactions(getTransactions());
-        } else if (retryPush.sessionMissing) {
-          showToast(
-            language === 'zh'
-              ? '同步本地队列需要有效服务器登录会话。请点击“立即重新登录”，联网登录后再同步（本地数据已安全保留）。'
-              : language === 'en'
-                ? 'Active server login session required to push local queue. Click "Re-login Now" while online (local data is preserved).'
-                : 'Sesi login server belum aktif. Klik "Login Ulang Sekarang" saat online lalu masuk kembali untuk mengirim antrean lokal (data lokal tetap aman).',
-            'err'
-          );
-          return;
-        } else if (!retryPush.success) {
-          showToast(`Sinkronisasi antrean lokal gagal: ${retryPush.message}`, 'err');
-          return;
-        }
+
+      if (localPushRes?.sessionMissing || summary.transactions.sessionMissing) {
+        showToast(
+          language === 'zh'
+            ? '同步本地队列需要有效服务器登录会话。请点击“立即重新登录”，联网登录后再同步（本地数据已安全保留）。'
+            : language === 'en'
+              ? 'Active server login session required to push local queue. Click "Re-login Now" while online (local data is preserved).'
+              : 'Sesi login server belum aktif. Klik "Login Ulang Sekarang" saat online lalu masuk kembali untuk mengirim antrean lokal (data lokal tetap aman).',
+          'err'
+        );
+        return;
+      }
+
+      if (localPushRes && !localPushRes.success) {
+        showToast(`Sinkronisasi antrean lokal gagal: ${localPushRes.message}`, 'err');
+        return;
+      }
+
+      if (remainingPending.length > 0 && (localPushRes?.failedCount || summary.transactions.pushError)) {
+        showToast(
+          localPushRes?.message || summary.transactions.pushError || `${remainingPending.length} transaksi masih menunggu di antrean lokal.`,
+          pushedTotal > 0 ? 'info' : 'err'
+        );
+        return;
       }
 
       const txCount = summary.transactions.count || getTransactions().length;
       const cohStatus = summary.cashOnHand.success ? 'Cash on Hand OK' : '';
       const projCount = summary.projects.count ? `${summary.projects.count} Proyek` : '';
       const userCount = summary.users.count ? `${summary.users.count} Pengguna` : '';
+      const pushNote = pushedTotal > 0 ? `${pushedTotal} antrean lokal ditulis ke Sheet, ` : '';
 
       const details = [cohStatus, projCount, userCount].filter(Boolean).join(', ');
       showToast(
-        `Berhasil auto-sync seluruh data Google Sheets (${txCount} Transaksi${details ? `, ${details}` : ''})!`,
+        `Berhasil auto-sync Google Sheets (${pushNote}${txCount} Transaksi${details ? `, ${details}` : ''})!`,
         'ok'
       );
     } catch (e: any) {
@@ -2172,15 +2467,16 @@ export default function App() {
     }
     setInspecting(true);
     try {
-      const res = await pushPendingTransactionsToSheets(googleToken, sheetIdInput.trim());
+      const targetSheetId = sheetIdInput.trim();
+      const res = await pushPendingTransactionsToSheets(googleToken, targetSheetId);
       const updatedList = getTransactions();
       setTransactions(updatedList);
-      if (res.success && res.pushedCount > 0) {
+      if (res.pushedCount > 0) {
         saveTransactionsToCloud(updatedList, true).catch(() => {});
-        showToast(res.message, 'ok');
-        autoSyncAllConnectedSheetData({
+        showToast(res.message, (res.failedCount || 0) > 0 ? 'info' : 'ok');
+        await autoSyncAllConnectedSheetData({
           token: googleToken,
-          sheetId: sheetIdInput.trim(),
+          sheetId: targetSheetId,
           force: true
         }).catch(() => {});
       } else {
@@ -2194,15 +2490,24 @@ export default function App() {
   };
 
   const handleWriteBackApprovalsToSheet = async () => {
-    if (!googleUser || !googleToken) {
-      showToast('Hubungkan akun Google Drive / Workspace terlebih dahulu untuk sinkronisasi ke Spreadsheet.', 'info');
-      if (isSuperAdmin) setActiveTab('sheet_inspect');
-      return;
-    }
     setIsWritingBack(true);
     try {
-      const res = await syncApprovedTransactionsBackToSheet(googleToken, transactions, sheetIdInput.trim());
-      showToast(res.message, res.success ? 'ok' : 'err');
+      const targetSheetId = sheetIdInput.trim();
+      if (googleUser && googleToken) {
+        const res = await syncApprovedTransactionsBackToSheet(googleToken, transactions, targetSheetId);
+        showToast(res.message, res.success ? 'ok' : 'err');
+      } else if (getWebhookUrl()) {
+        const res = await pushPendingTransactionsToSheets(null, targetSheetId);
+        const updatedList = getTransactions();
+        setTransactions(updatedList);
+        if (res.pushedCount > 0) {
+          saveTransactionsToCloud(updatedList, true).catch(() => {});
+        }
+        showToast(res.message, res.success ? 'ok' : 'err');
+      } else {
+        showToast('Hubungkan akun Google Drive / Workspace terlebih dahulu untuk sinkronisasi ke Spreadsheet.', 'info');
+        if (isSuperAdmin) setActiveTab('sheet_inspect');
+      }
     } catch (e: any) {
       showToast(e.message || 'Gagal menulis persetujuan ke Google Sheets', 'err');
     } finally {
@@ -2901,6 +3206,7 @@ export default function App() {
       clearLocalSession();
     }
     lastLoginAtRef.current = Date.now();
+    setShowAdminLoginDuringMaintenance(false);
     setCurrentUser(profile);
     setIsDesktopSidebarOpen(true);
     showToast(`${t.welcomeBack}, ${profile.name}!`, 'ok');
@@ -3425,8 +3731,43 @@ export default function App() {
         />
       );
     }
+    if (systemMode.mode === 'maintenance' && !showAdminLoginDuringMaintenance) {
+      return (
+        <>
+          <MaintenanceOverlay
+            systemMode={systemMode}
+            isLoggedIn={false}
+            checking={isCheckingSystemMode}
+            onRefreshStatus={handleRefreshSystemMode}
+            onLogoutOrAdminLogin={() => setShowAdminLoginDuringMaintenance(true)}
+          />
+          <VersionCheckBanner />
+        </>
+      );
+    }
     return (
       <>
+        {systemMode.mode === 'maintenance' && showAdminLoginDuringMaintenance && (
+          <div className="bg-amber-50 border-b border-amber-300 px-4 py-2.5 flex items-center justify-between gap-3 text-xs text-amber-950">
+            <div className="flex items-center gap-2 font-semibold">
+              <AlertTriangle className="w-4 h-4 text-amber-600 flex-shrink-0" />
+              <span>
+                {language === 'zh'
+                  ? '维护模式已开启 — 仅限超级管理员登录'
+                  : language === 'en'
+                  ? 'Maintenance mode is active — Super Admin sign in only'
+                  : 'Mode Maintenance aktif — Login khusus Super Admin'}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowAdminLoginDuringMaintenance(false)}
+              className="px-2.5 py-1 rounded-md bg-white border border-amber-300 hover:bg-amber-100 font-semibold text-amber-900 transition cursor-pointer flex-shrink-0"
+            >
+              {language === 'zh' ? '返回' : language === 'en' ? 'Back' : 'Kembali'}
+            </button>
+          </div>
+        )}
         <LoginPage onLoginSuccess={handleLoginSuccess} webhookUrl={webhookUrl} />
         {/* v3.16.3 — mount the version check (FIX-4) on the login branch too, so
             stale bundles parked on the login page auto-reload once (sessionStorage
@@ -3438,6 +3779,24 @@ export default function App() {
         {/* v3.18.0 P2 — PWA install hint, login branch (dismissible; hidden
             when already running standalone). */}
         <PwaInstallHint />
+      </>
+    );
+  }
+
+  if (systemMode.mode === 'maintenance' && !isSuperAdmin) {
+    return (
+      <>
+        <MaintenanceOverlay
+          systemMode={systemMode}
+          isLoggedIn={true}
+          checking={isCheckingSystemMode}
+          onRefreshStatus={handleRefreshSystemMode}
+          onLogoutOrAdminLogin={() => {
+            setShowAdminLoginDuringMaintenance(false);
+            handleLogout();
+          }}
+        />
+        <VersionCheckBanner />
       </>
     );
   }
@@ -3763,6 +4122,45 @@ export default function App() {
               : 'overflow-y-auto p-4 sm:p-6 md:p-8 pb-24 md:pb-8'
           }`}
         >
+          {/* SUPER ADMIN ACTIVE MAINTENANCE BANNER */}
+          {isSuperAdmin && systemMode.mode === 'maintenance' && (
+            <div className="w-full mb-4 p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+              <div className="flex items-center gap-3">
+                <div className="w-8 h-8 rounded-lg bg-amber-500 text-white flex items-center justify-center flex-shrink-0 shadow-2xs">
+                  <AlertTriangle className="w-4 h-4 text-white" />
+                </div>
+                <div>
+                  <span className="font-bold text-xs text-amber-950 block">
+                    {language === 'zh'
+                      ? '维护模式已激活'
+                      : language === 'en'
+                        ? 'Maintenance Mode is Active'
+                        : 'Mode Maintenance Sedang Aktif'}
+                  </span>
+                  <p className="text-[11px] text-amber-900 mt-0.5 leading-snug">
+                    {language === 'zh'
+                      ? '所有非超级管理员用户暂时无法访问 GATE。维护完成后请切换回 Live 模式。'
+                      : language === 'en'
+                        ? 'All non-Super Admin users are currently seeing the maintenance screen. Switch back to Live when ready.'
+                        : 'Seluruh pengguna non-Super Admin saat ini melihat halaman pemeliharaan. Kembalikan ke Live jika sudah selesai.'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={isUpdatingSystemMode}
+                onClick={() => handleChangeSystemMode('live', systemMode.message)}
+                className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition shadow-xs flex-shrink-0 cursor-pointer disabled:opacity-50"
+              >
+                {language === 'zh'
+                  ? '切换回 Live'
+                  : language === 'en'
+                    ? 'Switch to Live'
+                    : 'Aktifkan Live'}
+              </button>
+            </div>
+          )}
+
           {/* SERVER SESSION REQUIRED BANNER (shown when user entered via old/offline fallback without 64-hex token) */}
           {!getSessionTokenForWebhook() && (
             <div className="w-full mb-4 p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
@@ -6711,6 +7109,16 @@ export default function App() {
                 </h3>
               </div>
 
+              {/* Super Admin Live / Maintenance Operational Mode Toggle */}
+              {isSuperAdmin && (
+                <SystemModeControlCard
+                  systemMode={systemMode}
+                  updating={isUpdatingSystemMode}
+                  onChangeMode={handleChangeSystemMode}
+                  onSaveMessage={handleSaveMaintenanceMessage}
+                />
+              )}
+
               {/* Unified Admin Quick Tools Card */}
               {(isSuperAdmin || canAccessUserManagement) && (
                 <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs space-y-3">
@@ -7134,7 +7542,7 @@ export default function App() {
                               </div>
                             </div>
                             <a
-                              href={item.webViewLink || `https://drive.google.com/file/d/${item.id}/view`}
+                              href={extractCleanUrl(item.webViewLink) || `https://drive.google.com/file/d/${encodeURIComponent(String(item.id || ''))}/view`}
                               target="_blank"
                               rel="noopener noreferrer"
                               className="px-2 py-1 rounded bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-[10px] font-semibold flex items-center gap-1 flex-shrink-0"

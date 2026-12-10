@@ -244,11 +244,11 @@ function getActorRole(ss, email) {
 /* ==RBAC-PURE-BEGIN== */
 // v3.17.0: RBAC section dibungkus marker PURE agar bisa diuji unit oleh
 // scripts/test_fix_voucher_rbac.cjs (pola sama dengan PS-PURE / PS2-PURE).
-var RBAC_READ_ACTIONS = ['get_transactions', 'read_transactions', 'read', 'list', 'get_cash_on_hand', 'read_cash_on_hand', 'read_users', 'read_sheet', 'inspect_header_setup', 'list_projects'];
+var RBAC_READ_ACTIONS = ['get_transactions', 'read_transactions', 'read', 'list', 'get_cash_on_hand', 'read_cash_on_hand', 'read_users', 'read_sheet', 'inspect_header_setup', 'list_projects', 'get_system_mode'];
 var RBAC_CREATE_ACTIONS = ['upload_attachment', 'append_transaction', 'batch_append', 'send_approval_reminder'];
 // v3.17.0: 'fix_voucher_numbers' terdaftar di sini sebagai registri kanonik + jaring
 // pengaman (ADMIN-only). Jalur aktifnya adalah cabang khusus di checkRbac di bawah.
-var RBAC_ADMIN_ACTIONS = ['delete_transaction', 'init_cash_on_hand', 'add_cash_on_hand', 'update_user', 'apply_header_format', 'fix_voucher_numbers', 'get_feishu_admin_data', 'save_feishu_config', 'upsert_feishu_mapping', 'lookup_feishu_open_id', 'test_feishu_notify'];
+var RBAC_ADMIN_ACTIONS = ['init_cash_on_hand', 'add_cash_on_hand', 'update_user', 'apply_header_format', 'fix_voucher_numbers', 'get_feishu_admin_data', 'save_feishu_config', 'upsert_feishu_mapping', 'lookup_feishu_open_id', 'test_feishu_notify', 'set_system_mode'];
 
 function checkRbac(action, role, data) {
   // Login & baca: sudah digerbang authKey/rate-limit sendiri; semua user internal boleh.
@@ -284,6 +284,15 @@ function checkRbac(action, role, data) {
   // pengaman bila cabang ini dihapus di masa depan).
   if (action === 'fix_voucher_numbers') {
     return checkFixVoucherNumbersRbac_(role);
+  }
+
+  if (action === 'delete_transaction') {
+    if (role === 'VIEWER') {
+      return { allowed: false, error: 'Akses ditolak: role VIEWER tidak boleh menghapus transaksi.' };
+    }
+    // ADMIN boleh hapus dalam scope proyek; role internal lain hanya boleh hapus
+    // transaksi buatannya sendiri yang masih berstatus PENDING_SM (diverifikasi di handler).
+    return { allowed: true };
   }
 
   if (RBAC_ADMIN_ACTIONS.indexOf(action) !== -1) {
@@ -336,8 +345,8 @@ function checkUpdateRbac(role, data) {
       if (role === 'PROJECT_MANAGER') return { allowed: true };
       return { allowed: false, error: 'Akses ditolak: hanya PM yang boleh reject level 2.' };
     }
-    if (role === 'SITE_MANAGER') return { allowed: true };
-    return { allowed: false, error: 'Akses ditolak: hanya SM yang boleh reject level 1.' };
+    if (role === 'SITE_MANAGER' || role === 'PROJECT_MANAGER') return { allowed: true };
+    return { allowed: false, error: 'Akses ditolak: hanya SM / PM yang boleh reject level 1.' };
   }
   return { allowed: false, error: 'Akses ditolak: perubahan status "' + status + '" memerlukan ADMIN.' };
 }
@@ -3391,6 +3400,131 @@ function handleUpdateUser(ss, data) {
   };
 }
 
+// =========================================================================
+// SYSTEM OPERATIONAL MODE (LIVE / MAINTENANCE)
+// Super Admin toggle persisted in ScriptProperties + ScriptCache + Firestore
+// (/system_config/app_status) for instant cross-device propagation.
+// =========================================================================
+var SYSTEM_MODE_PROP_KEY = 'GATE_SYSTEM_MODE_V1';
+
+function handleGetSystemMode_() {
+  var fallback = { mode: 'live', message: '', updatedBy: '', updatedAt: '' };
+  try {
+    var cachedRaw = CacheService.getScriptCache().get(SYSTEM_MODE_PROP_KEY);
+    if (cachedRaw) {
+      var parsedCache = JSON.parse(cachedRaw);
+      if (parsedCache && (parsedCache.mode === 'live' || parsedCache.mode === 'maintenance')) {
+        return {
+          success: true,
+          mode: parsedCache.mode,
+          message: String(parsedCache.message || '').slice(0, 300),
+          updatedBy: String(parsedCache.updatedBy || '').slice(0, 254),
+          updatedAt: String(parsedCache.updatedAt || '').slice(0, 64)
+        };
+      }
+    }
+  } catch (eCache) {}
+
+  try {
+    var propRaw = PropertiesService.getScriptProperties().getProperty(SYSTEM_MODE_PROP_KEY);
+    if (propRaw) {
+      var parsedProp = JSON.parse(propRaw);
+      if (parsedProp && (parsedProp.mode === 'live' || parsedProp.mode === 'maintenance')) {
+        try { CacheService.getScriptCache().put(SYSTEM_MODE_PROP_KEY, propRaw, 300); } catch (ePut) {}
+        return {
+          success: true,
+          mode: parsedProp.mode,
+          message: String(parsedProp.message || '').slice(0, 300),
+          updatedBy: String(parsedProp.updatedBy || '').slice(0, 254),
+          updatedAt: String(parsedProp.updatedAt || '').slice(0, 64)
+        };
+      }
+    }
+  } catch (eProp) {}
+
+  try {
+    var fsRes = _fsFetch_('GET', '/system_config/shared_workspace', null);
+    if (fsRes && fsRes.code === 200 && fsRes.body) {
+      var doc = _fsDecodeDoc_(fsRes.body);
+      if (doc && (doc.mode === 'live' || doc.mode === 'maintenance')) {
+        var fsMode = String(doc.mode).trim().toLowerCase() === 'maintenance' ? 'maintenance' : 'live';
+        var normalized = {
+          mode: fsMode,
+          message: String(doc.message || '').trim().slice(0, 300),
+          updatedBy: String(doc.updatedBy || '').trim().slice(0, 254),
+          updatedAt: String(doc.updatedAt || '').trim().slice(0, 64)
+        };
+        var serialized = JSON.stringify(normalized);
+        try { PropertiesService.getScriptProperties().setProperty(SYSTEM_MODE_PROP_KEY, serialized); } catch (eSp) {}
+        try { CacheService.getScriptCache().put(SYSTEM_MODE_PROP_KEY, serialized, 300); } catch (eSc) {}
+        return {
+          success: true,
+          mode: normalized.mode,
+          message: normalized.message,
+          updatedBy: normalized.updatedBy,
+          updatedAt: normalized.updatedAt
+        };
+      }
+    }
+  } catch (eFs) {}
+
+  return {
+    success: true,
+    mode: fallback.mode,
+    message: fallback.message,
+    updatedBy: fallback.updatedBy,
+    updatedAt: fallback.updatedAt
+  };
+}
+
+function handleSetSystemMode_(data) {
+  var rawMode = String((data && data.mode) || '').trim().toLowerCase();
+  if (rawMode !== 'live' && rawMode !== 'maintenance') {
+    return { success: false, error: 'Mode sistem tidak valid (harus "live" atau "maintenance").' };
+  }
+  var cleanMessage = String((data && data.message) || '').trim().slice(0, 300);
+  var actorEmail = String((data && data.actorEmail) || '').trim().toLowerCase().slice(0, 254);
+  var updatedAt = new Date().toISOString();
+
+  var record = {
+    mode: rawMode,
+    message: cleanMessage,
+    updatedBy: actorEmail,
+    updatedAt: updatedAt
+  };
+  var serialized = JSON.stringify(record);
+
+  try {
+    PropertiesService.getScriptProperties().setProperty(SYSTEM_MODE_PROP_KEY, serialized);
+  } catch (eProp) {}
+  try {
+    CacheService.getScriptCache().put(SYSTEM_MODE_PROP_KEY, serialized, 300);
+  } catch (eCache) {}
+
+  var fsMirrored = false;
+  try {
+    var patchPath = '/system_config/shared_workspace?updateMask.fieldPaths=mode&updateMask.fieldPaths=message&updateMask.fieldPaths=updatedBy&updateMask.fieldPaths=updatedAt';
+    var fsRes = _fsFetch_('PATCH', patchPath, {
+      fields: {
+        mode: _fsEncodeValue_(rawMode),
+        message: _fsEncodeValue_(cleanMessage),
+        updatedBy: _fsEncodeValue_(actorEmail),
+        updatedAt: _fsEncodeValue_(updatedAt)
+      }
+    });
+    fsMirrored = !!(fsRes && fsRes.code >= 200 && fsRes.code < 300);
+  } catch (eFs) {}
+
+  return {
+    success: true,
+    mode: rawMode,
+    message: cleanMessage,
+    updatedBy: actorEmail,
+    updatedAt: updatedAt,
+    firestoreMirrored: fsMirrored
+  };
+}
+
 // GET REQUEST: Ping & Read via Browser / HTTP GET
 function doGet(e) {
   try {
@@ -3410,7 +3544,7 @@ function doGet(e) {
 
     // CSRF guard (P1-5 audit): GET hanya boleh aksi baca, TIDAK boleh
     // aksi ubah state (tulis/hapus/upload). Semua perubahan wajib via POST.
-    var readOnlyActions = ['ping', 'test', 'status', 'get_transactions', 'read_transactions', 'read', 'list', 'inspect_header_setup'];
+    var readOnlyActions = ['ping', 'test', 'status', 'get_transactions', 'read_transactions', 'read', 'list', 'inspect_header_setup', 'get_system_mode'];
     var payload = params.data ? safeParse(params.data) : params;
     var reqAction = (payload && payload.action) || action || '';
     if (readOnlyActions.indexOf(reqAction) === -1) {
@@ -3590,6 +3724,12 @@ function handlePayload(data) {
     return jsonResponse(changeResult);
   }
 
+  // Fast read path for Live / Maintenance status (no spreadsheet lock needed).
+  if (action === 'get_system_mode') {
+    if (!isAuthorized(data)) return unauthorizedResponse();
+    return jsonResponse(handleGetSystemMode_());
+  }
+
   // =========================================================================
   // v3.14.0 PAKET 1 — SESSION ACTIONS (validate / revoke / log / list).
   // Ditempatkan SEBELUM gerbang AUTH generik karena aksi-aksi ini tidak butuh
@@ -3629,6 +3769,10 @@ function handlePayload(data) {
     if (!data.actorEmail || String(data.actorEmail).trim().toLowerCase() !== raEmail) {
       return jsonResponse({ success: false, error: 'Akses ditolak: hanya bisa logout semua device untuk akun sendiri.', rbacDenied: true });
     }
+    var sessRa = requireValidSession_(data);
+    if (!sessRa.valid) {
+      return jsonResponse({ success: false, error: sessRa.error, sessionDenied: true, sessionReason: String(sessRa.reason || 'INVALID_SESSION') });
+    }
     return jsonResponse(revokeAllUserSessions(raEmail));
   }
 
@@ -3636,6 +3780,10 @@ function handlePayload(data) {
     if (!isAuthorized(data)) return unauthorizedResponse();
     var logEmail = String(data.email || '').trim().toLowerCase();
     if (!logEmail) return jsonResponse({ success: false, error: 'Email wajib diisi.' });
+    var sessLog = requireValidSession_(data);
+    if (!sessLog.valid) {
+      return jsonResponse({ success: false, error: sessLog.error, sessionDenied: true, sessionReason: String(sessLog.reason || 'INVALID_SESSION') });
+    }
     var ssLog = getSpreadsheet(data.spreadsheetId);
     var logRole = getActorRole(ssLog, data.actorEmail);
     var actorEmailNorm = String(data.actorEmail || '').trim().toLowerCase();
@@ -3651,6 +3799,10 @@ function handlePayload(data) {
     if (!isAuthorized(data)) return unauthorizedResponse();
     var listEmail = String(data.email || '').trim().toLowerCase();
     if (!listEmail) return jsonResponse({ success: false, error: 'Email wajib diisi.' });
+    var sessList = requireValidSession_(data);
+    if (!sessList.valid) {
+      return jsonResponse({ success: false, error: sessList.error, sessionDenied: true, sessionReason: String(sessList.reason || 'INVALID_SESSION') });
+    }
     var ssList = getSpreadsheet(data.spreadsheetId);
     var listRole = getActorRole(ssList, data.actorEmail);
     var listActorNorm = String(data.actorEmail || '').trim().toLowerCase();
@@ -3664,10 +3816,14 @@ function handlePayload(data) {
   // v3.14.0 PAKET 2 — P0-1: download_attachment (padanan fetchDriveFileBlob
   // yang dulu lewat OAuth client-side). Semua role internal (Maker / Checker /
   // Approver / Admin) bisa melihat bukti transaksi; fail-closed: actorEmail
-  // harus user yang dikenal di sheet Users.
+  // harus user yang dikenal di sheet Users DAN membawa sesi login valid.
   // =========================================================================
   if (action === 'download_attachment') {
     if (!isAuthorized(data)) return unauthorizedResponse();
+    var sessDl = requireValidSession_(data);
+    if (!sessDl.valid) {
+      return jsonResponse({ success: false, error: sessDl.error, sessionDenied: true, sessionReason: String(sessDl.reason || 'INVALID_SESSION') });
+    }
     var ssDl = getSpreadsheet(data.spreadsheetId);
     var dlRole = getActorRole(ssDl, data.actorEmail);
     if (!dlRole) {
@@ -3783,13 +3939,15 @@ function handlePayload(data) {
     'upload_attachment',
     'append_transaction', 'batch_append',
     'update_transaction', 'delete_transaction',
+    'fix_voucher_numbers',
     'init_cash_on_hand', 'add_cash_on_hand',
     'apply_header_format',
     // v3.16.0 Phase 2 — ADMIN gap-filling actions (all fail-closed on
     // missing/invalid session, same as the write actions above).
     // v3.17.12: 5 dead route entries removed here (Batch B cleanup).
     'get_feishu_admin_data', 'save_feishu_config', 'upsert_feishu_mapping',
-    'lookup_feishu_open_id', 'test_feishu_notify', 'send_approval_reminder'
+    'lookup_feishu_open_id', 'test_feishu_notify', 'send_approval_reminder',
+    'set_system_mode'
   ];
   if (SESSION_REQUIRED_ACTIONS.indexOf(action) !== -1) {
     var sessCheck = requireValidSession_(data);
@@ -3797,6 +3955,18 @@ function handlePayload(data) {
       // v3.18.6 (fix 1): sessionReason membedakan SESSION_EXPIRED (TTL 12 jam
       // habis / sesi legacy tanpa expiresAtMs) dari INVALID_SESSION biasa.
       return jsonResponse({ success: false, error: sessCheck.error, sessionDenied: true, sessionReason: String(sessCheck.reason || 'INVALID_SESSION') });
+    }
+    // Server-side Maintenance Mode enforcement: block non-ADMIN write mutations
+    // while Maintenance Mode is active so stale tabs or direct POSTs cannot bypass the UI gate.
+    if (action !== 'set_system_mode' && rbacRole !== 'ADMIN') {
+      var activeSysMode = handleGetSystemMode_();
+      if (activeSysMode && activeSysMode.mode === 'maintenance') {
+        return jsonResponse({
+          success: false,
+          maintenanceActive: true,
+          error: 'Sistem sedang dalam mode Maintenance. Operasi tulis sementara dinonaktifkan.'
+        });
+      }
     }
   }
 
@@ -4447,12 +4617,20 @@ function handlePayload(data) {
       if (data.transactions && Array.isArray(data.transactions) && data.transactions.length > 0) {
         for (var t = 0; t < data.transactions.length; t++) {
           var tx = data.transactions[t];
-          // v3.12.0 P1-1: Server-side tax recalculation (jangan percaya client)
-          var taxCalc = recalculateTaxes_(ss, tx);
-          tx.ppn = taxCalc.ppn;
-          tx.wht = taxCalc.wht;
-          if (taxCalc.adjustments && taxCalc.adjustments.length > 0) {
-            tx.taxAdjustments = JSON.stringify(taxCalc.adjustments);
+          // v3.12.0 P1-1: Server-side tax recalculation when explicit tax flags are supplied;
+          // when syncing queued Transaction objects without hasPpn/pphType flags, preserve
+          // the numeric ppn/wht amounts rather than zeroing them out.
+          var hasExplicitTaxFlags_ = tx && (tx.hasPpn !== undefined || tx.pphType !== undefined || tx.taxType !== undefined);
+          if (hasExplicitTaxFlags_) {
+            var taxCalc = recalculateTaxes_(ss, tx);
+            tx.ppn = taxCalc.ppn;
+            tx.wht = taxCalc.wht;
+            if (taxCalc.adjustments && taxCalc.adjustments.length > 0) {
+              tx.taxAdjustments = JSON.stringify(taxCalc.adjustments);
+            }
+          } else if (tx) {
+            if (tx.ppn !== undefined) tx.ppn = parseIdrNumber(tx.ppn);
+            if (tx.wht !== undefined) tx.wht = parseIdrNumber(tx.wht);
           }
           var curTxId = String(tx.txId || '').trim();
           var rowArr = mapTxToRowArray(tx);
@@ -4555,11 +4733,24 @@ function handlePayload(data) {
 
           // v3.14.4 (MUST-4): force the fresh approval state on this NEW row —
           // whatever the client claimed is overwritten server-side.
-          if (forceStatusIdx !== -1) rowsToAppend[r][forceStatusIdx] = 'PENDING_SM';
-          if (forceApprovalSmIdx !== -1) rowsToAppend[r][forceApprovalSmIdx] = '';
-          if (forceApprovalPmIdx !== -1) rowsToAppend[r][forceApprovalPmIdx] = '';
-          if (forceSmTimeIdx !== -1) rowsToAppend[r][forceSmTimeIdx] = '';
-          if (forcePmTimeIdx !== -1) rowsToAppend[r][forcePmTimeIdx] = '';
+          // Exception: server-verified ADMIN recording a TOPUP cash inflow (FLOW=IN, TYPE=TOPUP / TX_ID=TOPUP_*).
+          var forceFlowIdx = matchHeaderIndex(headerRow, 'FLOW');
+          var forceTypeIdx = matchHeaderIndex(headerRow, 'TYPE');
+          var rowTxIdForForce = txIdColIdx !== -1 ? String(rowsToAppend[r][txIdColIdx] || '').trim().toUpperCase() : '';
+          var rowFlowForForce = forceFlowIdx !== -1 ? String(rowsToAppend[r][forceFlowIdx] || '').trim().toUpperCase() : '';
+          var rowTypeForForce = forceTypeIdx !== -1 ? String(rowsToAppend[r][forceTypeIdx] || '').trim().toUpperCase() : '';
+          var isAdminTopupInflow =
+            makerBatchRole_ === 'ADMIN' &&
+            rowFlowForForce === 'IN' &&
+            (rowTypeForForce === 'TOPUP' || rowTxIdForForce.indexOf('TOPUP_') === 0);
+
+          if (!isAdminTopupInflow) {
+            if (forceStatusIdx !== -1) rowsToAppend[r][forceStatusIdx] = 'PENDING_SM';
+            if (forceApprovalSmIdx !== -1) rowsToAppend[r][forceApprovalSmIdx] = '';
+            if (forceApprovalPmIdx !== -1) rowsToAppend[r][forceApprovalPmIdx] = '';
+            if (forceSmTimeIdx !== -1) rowsToAppend[r][forceSmTimeIdx] = '';
+            if (forcePmTimeIdx !== -1) rowsToAppend[r][forcePmTimeIdx] = '';
+          }
 
           // NO_URUT berurutan mulai dari maxVal + 1
           if (noUrutIdx !== -1) {
@@ -4741,10 +4932,16 @@ function handlePayload(data) {
           var wnIdx = matchHeaderIndex(taxHdr, 'WHT_TAX_NAME');
           if (wnIdx !== -1) syntheticTx.whtTaxName = String(taxRowArr[wnIdx] || '').trim();
         }
-        var taxResult = recalculateTaxes_(ss, syntheticTx);
-        // Override nilai tax dengan hasil server
-        updates.ppn = taxResult.ppn;
-        updates.wht = taxResult.wht;
+        var hasExplicitUpdateTaxFlags_ =
+          updates.hasPpn !== undefined || updates.pphType !== undefined || updates.taxType !== undefined;
+        var taxResult = hasExplicitUpdateTaxFlags_
+          ? recalculateTaxes_(ss, syntheticTx)
+          : { ppn: parseIdrNumber(syntheticTx.ppn), wht: parseIdrNumber(syntheticTx.wht), adjustments: [] };
+        if (hasExplicitUpdateTaxFlags_) {
+          // Override nilai tax dengan hasil server saat flag pajak eksplisit dikirim
+          updates.ppn = taxResult.ppn;
+          updates.wht = taxResult.wht;
+        }
         // v3.17.19 (F2): backfill nama pasal ke dalam updates. recalculateTaxes_
         // TIDAK membaca whtTaxName (rate-nya murni dari pphType/simplifiedCategory),
         // jadi syntheticTx.whtTaxName hanya dipakai di sini — memastikan update
@@ -4939,7 +5136,44 @@ function handlePayload(data) {
           if (!delScopeGate.allowed) {
             return jsonResponse({ success: false, error: delScopeGate.error, projectScopeDenied: true });
           }
+
+          // Server-side ownership & status enforcement for non-ADMIN delete requests:
+          // creators (MAKER/OPERATOR/SM/PM) may only soft-delete their own rows while still PENDING_SM.
+          var delActorRole = '';
+          try { delActorRole = String(getActorRole(ss, (data && data.actorEmail) || '') || '').trim().toUpperCase(); } catch (e) {}
+          if (delActorRole !== 'ADMIN') {
+            var delActorEmail = String((data && data.actorEmail) || '').trim().toLowerCase();
+            var delCreatedByCol = matchHeaderIndex(headerRow, 'CREATED_BY');
+            var delPmCol = matchHeaderIndex(headerRow, 'APPROVAL_PM');
+            var delRowCreator = delCreatedByCol >= 0
+              ? String(sheet.getRange(delFirstMatchRow, delCreatedByCol + 1).getValue() || '').trim().toLowerCase()
+              : '';
+            var delRowStatus = String(sheet.getRange(delFirstMatchRow, statusColIdx + 1).getValue() || '').trim().toUpperCase();
+            var delRowPm = delPmCol >= 0
+              ? String(sheet.getRange(delFirstMatchRow, delPmCol + 1).getValue() || '').trim()
+              : '';
+            if (!delRowCreator || delRowCreator !== delActorEmail) {
+              return jsonResponse({
+                success: false,
+                error: 'Akses ditolak: Anda hanya dapat menghapus transaksi yang Anda buat sendiri.',
+                rbacDenied: true
+              });
+            }
+            var delIsPendingSm =
+              delRowStatus === 'PENDING_SM' || delRowStatus === 'PENDING' || delRowStatus === 'DRAFT' || delRowStatus === 'DELETED';
+            if (!delIsPendingSm || (delRowStatus !== 'DELETED' && isMakerLockedAtPmOrBeyond_(delRowStatus, delRowPm))) {
+              return jsonResponse({
+                success: false,
+                error: 'Akses ditolak: hanya transaksi berstatus PENDING_SM yang dapat dihapus oleh pembuatnya.',
+                rbacDenied: true
+              });
+            }
+          }
         }
+        var delProjCol = matchHeaderIndex(headerRow, 'PROJECT_CODE');
+        var delAffectedProj = (delFirstMatchRow !== -1 && delProjCol >= 0)
+          ? String(sheet.getRange(delFirstMatchRow, delProjCol + 1).getValue() || '').trim()
+          : '';
         var softDeletedCount = 0;
         for (var r = 0; r < idValues.length; r++) {
           var rowId = String(idValues[r][0] || '').trim();
@@ -4948,6 +5182,11 @@ function handlePayload(data) {
             softDeletedCount++;
           }
         }
+        try {
+          if (softDeletedCount > 0 && delAffectedProj) {
+            recomputeBalance(sheet, delAffectedProj);
+          }
+        } catch (delBalErr) {}
         return jsonResponse({
           success: true,
           idempotent: true,
@@ -5149,6 +5388,11 @@ function handlePayload(data) {
     }
     if (action === 'send_approval_reminder') {
       return jsonResponse(handleSendApprovalReminder_(ss, sheet, data), reqIdempotencyKey);
+    }
+
+    // 13. SYSTEM OPERATIONAL MODE (LIVE / MAINTENANCE) — Super Admin only
+    if (action === 'set_system_mode') {
+      return jsonResponse(handleSetSystemMode_(data), reqIdempotencyKey);
     }
 
     return jsonResponse({ success: false, error: 'Aksi "' + action + '" tidak dikenali' });

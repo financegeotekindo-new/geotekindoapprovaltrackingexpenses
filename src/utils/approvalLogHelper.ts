@@ -1,5 +1,6 @@
 import QRCode from 'qrcode';
 import { Transaction } from '../types';
+import { extractCleanUrl } from './formatters';
 
 export const PUBLIC_SHARED_APP_URL = 'https://gate-app.ai.studio';
 
@@ -126,7 +127,7 @@ export function parseApprovalLogFromUrl(): {
     pic: params.get('pic') || 'Site Team',
     smApproveTime: params.get('smt') || undefined,
     pmApproveTime: params.get('pmt') || undefined,
-    attachmentUrls: params.get('att') || undefined,
+    attachmentUrls: extractCleanUrl(params.get('att')) || undefined,
     smBypassed: params.get('bp') === '1'
   };
 }

@@ -19,7 +19,15 @@ export interface SheetSyncSummary {
   cashOnHand: { success: boolean; count?: number; message?: string };
   projects: { success: boolean; count?: number; message?: string };
   users: { success: boolean; count?: number; message?: string };
-  transactions: { success: boolean; count?: number; pushedPending?: number; message?: string };
+  transactions: {
+    success: boolean;
+    count?: number;
+    pushedPending?: number;
+    failedPending?: number;
+    pushError?: string;
+    sessionMissing?: boolean;
+    message?: string;
+  };
 }
 
 let isSyncingInProgress = false;
@@ -71,11 +79,18 @@ export async function autoSyncAllConnectedSheetData(options: {
   }
   const now = Date.now();
 
-  // Single-flight coalescing: if a sync is already in-flight right now (e.g. triggered
-  // within the last 8 seconds during startup/login), reuse the active promise so we
-  // never fire 4x duplicate parallel webhook requests that block the main thread.
+  // Single-flight coalescing: if a non-forced sync is already in-flight right now
+  // (e.g. triggered within the last 8 seconds during startup/login), reuse the active
+  // promise so we never fire duplicate parallel webhook requests. When `options.force`
+  // is true (explicit user Sync click), wait for any active round to finish first and
+  // then run a fresh push+pull so newly queued local items are never skipped.
   if (isSyncingInProgress && inFlightSyncPromise && now - inFlightStartTimestamp < 8000) {
-    return inFlightSyncPromise;
+    if (!options.force) {
+      return inFlightSyncPromise;
+    }
+    try {
+      await inFlightSyncPromise;
+    } catch {}
   }
 
   if (!options.force && now - lastSyncTimestamp < MIN_SYNC_INTERVAL_MS) {
@@ -140,18 +155,33 @@ export async function autoSyncAllConnectedSheetData(options: {
         (async () => {
           let pulledCount = 0;
           let pushedCount = 0;
+          let failedPending = 0;
+          let pushError = '';
+          let sessionMissing = false;
 
-          // Push pending local changes to sheet first if any AND active session exists
+          // Push pending local changes to sheet first if any
           try {
             const pending = getPendingSyncTransactions();
-            if (pending.length > 0 && getActorEmail() && getSessionTokenForWebhook()) {
-              const pRes = await pushPendingTransactionsToSheets(options.token);
-              if (pRes.success) {
-                pushedCount = pRes.pushedCount;
+            if (pending.length > 0) {
+              if (getActorEmail() && getSessionTokenForWebhook()) {
+                const pRes = await pushPendingTransactionsToSheets(options.token, targetSheetId);
+                pushedCount = pRes.pushedCount || 0;
+                failedPending = pRes.failedCount || 0;
+                if (pRes.sessionMissing) sessionMissing = true;
+                if (!pRes.success) {
+                  pushError = pRes.message || 'Gagal mengirim antrean lokal ke Spreadsheet.';
+                } else if (failedPending > 0 && pRes.message) {
+                  pushError = pRes.message;
+                }
+              } else {
+                sessionMissing = true;
+                failedPending = pending.length;
+                pushError = 'Sesi login server belum aktif. Silakan Login Ulang saat online untuk mengirim antrean lokal.';
               }
             }
-          } catch (pushErr) {
+          } catch (pushErr: any) {
             console.warn('Auto-sync push pending error:', pushErr);
+            pushError = pushErr?.message || 'Gagal mengirim antrean lokal ke Spreadsheet.';
           }
 
           // Pull live sheet transactions (always bypass cache so spreadsheet is single source of truth)
@@ -169,10 +199,11 @@ export async function autoSyncAllConnectedSheetData(options: {
               window.dispatchEvent(new CustomEvent('gate_transactions_updated', { detail: { items: normalized, stamp: pullStamp } }));
               saveTransactionsToCloud(normalized, false).catch(() => {});
             } else {
-              // Fallback to cloud if sheet returned empty
+              // Fallback to cloud if sheet returned empty (still preserve pending local rows)
               const cloudTxs = await fetchTransactionsFromCloud();
               if (cloudTxs && cloudTxs.length > 0) {
-                const normalized = normalizeProjectMonthlyVouchers(cloudTxs);
+                const merged = mergeSheetWithLocalPending(cloudTxs);
+                const normalized = normalizeProjectMonthlyVouchers(merged);
                 saveTransactions(normalized);
                 pulledCount = normalized.length;
                 window.dispatchEvent(new CustomEvent('gate_transactions_updated', { detail: { items: normalized, stamp: pullStamp } }));
@@ -185,7 +216,10 @@ export async function autoSyncAllConnectedSheetData(options: {
           return {
             success: true,
             pulledCount,
-            pushedCount
+            pushedCount,
+            failedPending,
+            pushError,
+            sessionMissing
           };
         })()
       ]);
@@ -226,7 +260,12 @@ export async function autoSyncAllConnectedSheetData(options: {
           success: txResult.value.success,
           count: txResult.value.pulledCount,
           pushedPending: txResult.value.pushedCount,
-          message: `Tarik ${txResult.value.pulledCount} tx, push ${txResult.value.pushedCount} pending.`
+          failedPending: txResult.value.failedPending,
+          pushError: txResult.value.pushError || undefined,
+          sessionMissing: txResult.value.sessionMissing || undefined,
+          message: txResult.value.pushError
+            ? `Tarik ${txResult.value.pulledCount} tx, push ${txResult.value.pushedCount} pending (${txResult.value.pushError}).`
+            : `Tarik ${txResult.value.pulledCount} tx, push ${txResult.value.pushedCount} pending.`
         };
       } else {
         summary.transactions = { success: false, message: txResult.reason?.message || 'Error Transactions' };

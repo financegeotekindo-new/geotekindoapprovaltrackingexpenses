@@ -47,6 +47,22 @@
           "type": "array",
           "description": "Cached transaction array snapshot synced from Google Sheets"
         },
+        "mode": {
+          "type": "string",
+          "description": "Global application operational mode controlled by Super Admin",
+          "enum": ["live", "maintenance"],
+          "maxLength": 16
+        },
+        "message": {
+          "type": "string",
+          "description": "Optional maintenance notice shown to non-admin users",
+          "maxLength": 300
+        },
+        "updatedBy": {
+          "type": "string",
+          "description": "Display name or email of the Super Admin who last updated system mode",
+          "maxLength": 254
+        },
         "updatedAt": {
           "type": "string",
           "description": "ISO timestamp of last update",

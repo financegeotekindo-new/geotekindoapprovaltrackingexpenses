@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ShieldCheck,
   CheckCircle2,
@@ -9,7 +9,7 @@ import {
   Clock
 } from 'lucide-react';
 import { Transaction } from '../types';
-import { formatRupiah, extractDriveFileId } from '../utils/formatters';
+import { formatRupiah, extractDriveFileId, extractCleanUrl } from '../utils/formatters';
 import { GEOTEKINDO_WARNA_LOGO_BASE64 } from '../constants/logoData';
 import { useTranslation } from '../utils/i18n';
 import { AnimatedModalBackdrop, AnimatedModalCard } from './MotionPrimitives';
@@ -42,11 +42,13 @@ export const ApprovalLogModal: React.FC<ApprovalLogModalProps> = ({
   isStandalonePage = false
 }) => {
   const { t, language } = useTranslation();
+  const [thumbFailed, setThumbFailed] = useState(false);
   const tx = transaction;
   const amountVal = 'amount' in tx ? tx.amount : (tx.paidIdr || tx.receivedIdr || 0);
   const formattedAmount = formatRupiah(amountVal);
   const txDateStr = 'date' in tx ? tx.date : (tx.txDate || '-');
   const picName = tx.pic || '-';
+  const safeAttachmentUrl = extractCleanUrl(tx.attachmentUrls);
 
   const content = (
     <AnimatedModalCard className="bg-white rounded-2xl max-w-sm sm:max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden text-slate-800 flex flex-col">
@@ -169,48 +171,42 @@ export const ApprovalLogModal: React.FC<ApprovalLogModalProps> = ({
             preview so a scanned QR shows the receipt image inline, not just
             a text link. Falls back gracefully when the Drive file ID cannot
             be extracted or the thumbnail fails to load (e.g. private file). */}
-        {tx.attachmentUrls ? (
+        {safeAttachmentUrl ? (
           <div className="p-2 bg-teal-50 border border-teal-200 rounded-lg space-y-1.5">
             <div className="flex items-center gap-1.5">
               <FileText className="w-3.5 h-3.5 text-teal-700 flex-shrink-0" />
               <span className="font-bold text-teal-950 text-[10px]">Lampiran Nota (Google Drive)</span>
             </div>
             {(() => {
-              const fileId = extractDriveFileId(tx.attachmentUrls);
+              const fileId = extractDriveFileId(safeAttachmentUrl);
               if (!fileId) return null;
               const thumbUrl = `https://drive.google.com/thumbnail?id=${fileId}&sz=w320`;
               return (
                 <a
-                  href={tx.attachmentUrls}
+                  href={safeAttachmentUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   title="Ketuk untuk membuka nota di Google Drive"
                   className="block"
                 >
-                  <img
-                    src={thumbUrl}
-                    alt="Preview Lampiran"
-                    loading="lazy"
-                    className="w-full h-24 object-cover rounded border border-teal-200 bg-white hover:opacity-90 transition"
-                    onError={(e) => {
-                      // v3.12.11: graceful fallback when thumbnail 404s
-                      // (e.g. private file, deleted, not yet indexed by Drive).
-                      const el = e.currentTarget as HTMLImageElement;
-                      el.style.display = 'none';
-                      const parent = el.parentElement;
-                      if (parent && !parent.querySelector('.att-fallback')) {
-                        const fb = document.createElement('div');
-                        fb.className = 'att-fallback w-full h-12 flex items-center justify-center bg-white border border-teal-200 rounded text-[10px] text-teal-700 gap-1.5';
-                        fb.innerHTML = '<span>📎</span><span>Thumbnail tidak tersedia — ketuk untuk membuka di Drive</span>';
-                        parent.appendChild(fb);
-                      }
-                    }}
-                  />
+                  {thumbFailed ? (
+                    <div className="att-fallback w-full h-12 flex items-center justify-center bg-white border border-teal-200 rounded text-[10px] text-teal-700 gap-1.5">
+                      <span>Thumbnail tidak tersedia — ketuk untuk membuka di Drive</span>
+                    </div>
+                  ) : (
+                    <img
+                      src={thumbUrl}
+                      alt="Preview Lampiran"
+                      loading="lazy"
+                      className="w-full h-24 object-cover rounded border border-teal-200 bg-white hover:opacity-90 transition"
+                      onError={() => setThumbFailed(true)}
+                    />
+                  )}
                 </a>
               );
             })()}
             <a
-              href={tx.attachmentUrls}
+              href={safeAttachmentUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="w-full px-2.5 py-1 bg-[#0F9E8E] hover:bg-[#0C8678] text-white rounded text-[11px] font-bold flex items-center justify-center gap-1 shadow-xs transition"

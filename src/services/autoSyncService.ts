@@ -471,6 +471,7 @@ export async function autoSyncTransactionToWorkspace(
         authKey: getWebhookAuthKey(),
         actorEmail: getActorEmail(),
         sessionToken: getSessionTokenForWebhook(), // v3.14.4 (MUST-3)
+        ...(CONTAINER_SPREADSHEET_ID ? { spreadsheetId: CONTAINER_SPREADSHEET_ID } : {}),
         idempotencyKey: primaryTx.txId,
         rows: rowsValues,
         transactions: txList.map(t => ({
@@ -553,12 +554,13 @@ export async function pushPendingTransactionsToSheets(
 ): Promise<{
   success: boolean;
   pushedCount: number;
+  failedCount?: number;
   message: string;
   sessionMissing?: boolean;
 }> {
   const pending = getPendingSyncTransactions();
   if (pending.length === 0) {
-    return { success: true, pushedCount: 0, message: 'Tidak ada transaksi offline yang menunggu sinkronisasi.' };
+    return { success: true, pushedCount: 0, failedCount: 0, message: 'Tidak ada transaksi offline yang menunggu sinkronisasi.' };
   }
 
   const actorEmail = getActorEmail();
@@ -567,13 +569,14 @@ export async function pushPendingTransactionsToSheets(
     return {
       success: false,
       pushedCount: 0,
+      failedCount: pending.length,
       sessionMissing: true,
       message: 'Sesi login server belum aktif. Silakan klik Keluar lalu login kembali saat online, kemudian klik Kirim Ulang ke Sheet.'
     };
   }
 
   const webhookUrl = getWebhookUrl();
-  const ssId = customSpreadsheetId || CONTAINER_SPREADSHEET_ID;
+  const ssId = (customSpreadsheetId || CONTAINER_SPREADSHEET_ID || '').trim();
 
   // 1. Try Webhook first
   if (webhookUrl) {
@@ -582,7 +585,8 @@ export async function pushPendingTransactionsToSheets(
       const preparedPending: Transaction[] = await Promise.all(
         pending.map(async (tx) => {
           const isChild = /_(PPN|WHT|BC)$/.test(tx.txId);
-          if (isChild || (tx.attachmentUrls && tx.attachmentUrls.trim().length > 0)) {
+          const isDeleted = String(tx.status || '').trim().toUpperCase() === 'DELETED';
+          if (isChild || isDeleted || (tx.attachmentUrls && tx.attachmentUrls.trim().length > 0)) {
             return tx;
           }
           try {
@@ -595,6 +599,7 @@ export async function pushPendingTransactionsToSheets(
                 authKey: getWebhookAuthKey(),
                 actorEmail,
                 sessionToken,
+                ...(ssId ? { spreadsheetId: ssId } : {}),
                 folderId: ROOT_ATTACHMENT_FOLDER_ID,
                 projectCode: tx.projectCode || '26IN04',
                 fileName: stored.fileName || tx.attachmentIds || `${tx.voucherNo || tx.txId}_NOTA.pdf`,
@@ -617,107 +622,264 @@ export async function pushPendingTransactionsToSheets(
         })
       );
 
-      const dbHeaders = await getDbHeaders(null, ssId);
-      const sendBatch = async (txsToSend: Transaction[], keySuffix: string) => {
-        const rowsValues = txsToSend.map(tx => buildRowValuesFromHeaders(tx, dbHeaders));
-        return postWebhookJson(webhookUrl, {
-          action: 'batch_append',
-          authKey: getWebhookAuthKey(),
-          actorEmail,
-          sessionToken,
-          idempotencyKey: 'BATCH_' + Date.now() + '_' + txsToSend.length + '_' + keySuffix,
-          rows: rowsValues,
-          transactions: txsToSend
-        });
-      };
-
-      const appendRes = await sendBatch(preparedPending, 'ALL');
-
-      if (appendRes.ok) {
-        const data = await appendRes.json();
-        if (data.success) {
-          markTransactionsSynced(preparedPending.map(t => t.txId));
-          const currentMeta = getAutoSyncMetadata();
-          saveAutoSyncMetadata({
-            lastSyncTime: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
-            syncedCount: currentMeta.syncedCount + preparedPending.length
-          });
-          return {
-            success: true,
-            pushedCount: preparedPending.length,
-            message: `${preparedPending.length} transaksi berhasil disinkronkan ke Google Sheet melalui Webhook!`
-          };
-        }
-
-        // Jika batch berisi >1 grup transaksi dan gagal karena baris tertentu (misal 1 baris lama terkunci PM / beda proyek),
-        // pecah per grup transaksi (induk + anak PPN/WHT/BC) agar antrean baru milik Maker tetap masuk ke Sheet.
-        const groupsMap = new Map<string, Transaction[]>();
-        for (const tx of preparedPending) {
-          const baseId = tx.txId.replace(/_(PPN|WHT|BC)$/, '');
-          const list = groupsMap.get(baseId) || [];
-          list.push(tx);
-          groupsMap.set(baseId, list);
-        }
-        const groups = Array.from(groupsMap.values());
-        if (groups.length > 1 && (data?.makerEditLocked || data?.projectScopeDenied)) {
-          let totalPushed = 0;
-          let failedGroups = 0;
-          let lastGroupErr = String(data?.error || 'Sebagian baris ditolak server.');
-          for (let g = 0; g < groups.length; g++) {
-            const grp = groups[g];
-            try {
-              const gRes = await sendBatch(grp, `G${g}`);
-              if (gRes.ok) {
-                const gData = await gRes.json();
-                if (gData && gData.success) {
-                  markTransactionsSynced(grp.map(t => t.txId));
-                  totalPushed += grp.length;
-                  continue;
-                }
-                if (gData && gData.error) lastGroupErr = String(gData.error);
-              }
-            } catch {}
-            failedGroups++;
-          }
-          if (totalPushed > 0) {
-            const currentMeta = getAutoSyncMetadata();
-            saveAutoSyncMetadata({
-              lastSyncTime: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
-              syncedCount: currentMeta.syncedCount + totalPushed
-            });
-            return {
-              success: true,
-              pushedCount: totalPushed,
-              message:
-                failedGroups > 0
-                  ? `${totalPushed} baris berhasil disinkronkan ke Sheet (${failedGroups} transaksi dilewati: ${lastGroupErr}).`
-                  : `${totalPushed} transaksi berhasil disinkronkan ke Google Sheet!`
-            };
-          }
-          return { success: false, pushedCount: 0, message: lastGroupErr };
-        }
-
-        // v3.14.4 (MUST-3): explicit server rejection — show the real error.
-        if (data && data.error) {
-          return {
-            success: false,
-            pushedCount: 0,
-            sessionMissing: Boolean(data.sessionDenied),
-            message: String(data.error)
-          };
-        }
-        return { success: false, pushedCount: 0, message: 'Server webhook menolak sinkronisasi antrean.' };
+      // Group pending rows by parent transaction ID so parent + child (_PPN, _WHT, _BC) stay atomic
+      const groupsMap = new Map<string, Transaction[]>();
+      for (const tx of preparedPending) {
+        const baseId = tx.txId.replace(/_(PPN|WHT|BC)$/, '');
+        const list = groupsMap.get(baseId) || [];
+        list.push(tx);
+        groupsMap.set(baseId, list);
       }
-      return { success: false, pushedCount: 0, message: `Server webhook mengembalikan HTTP ${appendRes.status}.` };
+
+      const deleteGroups: { baseId: string; rows: Transaction[] }[] = [];
+      const approvalUpdateGroups: { baseId: string; parent: Transaction; rows: Transaction[] }[] = [];
+      const appendGroups: Transaction[][] = [];
+
+      let actorRole = '';
+      try {
+        const rawUser = localStorage.getItem('gate_active_user_v1');
+        if (rawUser) {
+          const parsedUser = JSON.parse(rawUser);
+          actorRole = String(parsedUser?.role || '').trim().toUpperCase();
+        }
+      } catch {}
+      const isApproverOrAdmin =
+        actorRole === 'ADMIN' ||
+        actorRole === 'SITE_MANAGER' ||
+        actorRole === 'APPROVER_L1' ||
+        actorRole === 'PROJECT_MANAGER' ||
+        actorRole === 'APPROVER_L2';
+
+      const APPROVAL_UPDATE_STATUSES = new Set([
+        'PENDING_PM',
+        'APPROVED',
+        'REJECT_SM',
+        'REJECT_PM',
+        'REIMBURSED',
+        'PAID'
+      ]);
+
+      for (const [baseId, rows] of groupsMap.entries()) {
+        const parent = rows.find(r => r.txId === baseId) || rows[0];
+        const normStatus = String(parent.status || '').trim().toUpperCase();
+        const isInflowTopup =
+          parent.flow === 'IN' ||
+          String(parent.type || '').trim().toUpperCase() === 'TOPUP' ||
+          baseId.startsWith('TOPUP_');
+
+        if (normStatus === 'DELETED') {
+          deleteGroups.push({ baseId, rows });
+        } else if (isApproverOrAdmin && !isInflowTopup && APPROVAL_UPDATE_STATUSES.has(normStatus)) {
+          approvalUpdateGroups.push({ baseId, parent, rows });
+        } else {
+          appendGroups.push(rows);
+        }
+      }
+
+      let totalPushed = 0;
+      let failedGroups = 0;
+      let lastErr = '';
+      let sessionDenied = false;
+
+      // 1a. Push pending soft-deletions via delete_transaction (never via batch_append!)
+      for (const dg of deleteGroups) {
+        try {
+          const delRes = await postWebhookJson(webhookUrl, {
+            action: 'delete_transaction',
+            authKey: getWebhookAuthKey(),
+            actorEmail,
+            sessionToken,
+            ...(ssId ? { spreadsheetId: ssId } : {}),
+            txId: dg.baseId
+          });
+          if (delRes.ok) {
+            const delData = await delRes.json();
+            if (delData && delData.success) {
+              markTransactionsSynced(dg.rows.map(t => t.txId));
+              totalPushed += dg.rows.length;
+              continue;
+            }
+            if (delData?.sessionDenied) {
+              sessionDenied = true;
+              lastErr = String(delData.error || 'Sesi login tidak valid.');
+              failedGroups++;
+              break;
+            }
+            lastErr = String(delData?.error || 'Gagal menghapus transaksi di Spreadsheet.');
+          } else {
+            lastErr = `Server webhook mengembalikan HTTP ${delRes.status}.`;
+          }
+        } catch (delErr: any) {
+          lastErr = delErr?.message || 'Gagal menghubungi server webhook saat menghapus transaksi.';
+        }
+        failedGroups++;
+      }
+
+      // 1b. Push pending approvals/rejections via update_transaction (preserves state machine + Feishu notify)
+      if (!sessionDenied) {
+        for (const ag of approvalUpdateGroups) {
+          const p = ag.parent;
+          const updatesPayload: Record<string, any> = {
+            status: p.status,
+            ...(p.approvalSm !== undefined ? { approvalSm: p.approvalSm } : {}),
+            ...(p.smApproveTime !== undefined ? { smApproveTime: p.smApproveTime } : {}),
+            ...(p.approvalPm !== undefined ? { approvalPm: p.approvalPm } : {}),
+            ...(p.pmApproveTime !== undefined ? { pmApproveTime: p.pmApproveTime } : {}),
+            ...(p.voucherNo ? { voucherNo: p.voucherNo, VOUCHER_NO: p.voucherNo } : {}),
+            ...(p.rejectReason !== undefined ? { rejectReason: p.rejectReason } : {}),
+            ...(p.attachmentUrls ? { attachmentUrls: p.attachmentUrls, ATTACHMENT_URLS: p.attachmentUrls } : {}),
+            ...(p.attachmentIds ? { attachmentIds: p.attachmentIds, ATTACHMENT_IDS: p.attachmentIds } : {})
+          };
+          try {
+            const updRes = await postWebhookJson(webhookUrl, {
+              action: 'update_transaction',
+              authKey: getWebhookAuthKey(),
+              actorEmail,
+              sessionToken,
+              ...(ssId ? { spreadsheetId: ssId } : {}),
+              txId: ag.baseId,
+              updates: updatesPayload
+            });
+            if (updRes.ok) {
+              const updData = await updRes.json();
+              if (updData && updData.success) {
+                markTransactionsSynced(ag.rows.map(t => t.txId));
+                totalPushed += ag.rows.length;
+                continue;
+              }
+              if (updData?.sessionDenied) {
+                sessionDenied = true;
+                lastErr = String(updData.error || 'Sesi login tidak valid.');
+                failedGroups++;
+                break;
+              }
+              const errMsg = String(updData?.error || updData?.message || '');
+              // If the transaction was never appended to the sheet yet, fall back to batch_append
+              if (/not found|tidak ditemukan/i.test(errMsg)) {
+                appendGroups.push(ag.rows);
+                continue;
+              }
+              lastErr = errMsg || 'Server webhook menolak pembaruan status transaksi.';
+            } else {
+              lastErr = `Server webhook mengembalikan HTTP ${updRes.status}.`;
+            }
+          } catch (updErr: any) {
+            lastErr = updErr?.message || 'Gagal menghubungi server webhook saat memperbarui status.';
+          }
+          failedGroups++;
+        }
+      }
+
+      // 1c. Push new transactions / pending edits / inflows via batch_append
+      if (!sessionDenied && appendGroups.length > 0) {
+        const dbHeaders = await getDbHeaders(null, ssId);
+        const sendBatch = async (txsToSend: Transaction[], keySuffix: string) => {
+          const rowsValues = txsToSend.map(tx => buildRowValuesFromHeaders(tx, dbHeaders));
+          return postWebhookJson(webhookUrl, {
+            action: 'batch_append',
+            authKey: getWebhookAuthKey(),
+            actorEmail,
+            sessionToken,
+            ...(ssId ? { spreadsheetId: ssId } : {}),
+            idempotencyKey: 'BATCH_' + Date.now() + '_' + txsToSend.length + '_' + keySuffix,
+            rows: rowsValues,
+            transactions: txsToSend
+          });
+        };
+
+        const flatAppendTxs = appendGroups.flat();
+        const appendRes = await sendBatch(flatAppendTxs, 'ALL');
+
+        if (appendRes.ok) {
+          const data = await appendRes.json();
+          if (data && data.success) {
+            markTransactionsSynced(flatAppendTxs.map(t => t.txId));
+            totalPushed += flatAppendTxs.length;
+          } else if (data?.sessionDenied) {
+            sessionDenied = true;
+            lastErr = String(data.error || 'Sesi login tidak valid.');
+            failedGroups += appendGroups.length;
+          } else if (appendGroups.length > 1 && !data?.rateLimited) {
+            // Split per transaction group (parent + child tax rows) so a single locked/out-of-scope/invalid
+            // row never blocks the rest of the local queue from being written to Google Sheets.
+            let lastGroupErr = String(data?.error || 'Sebagian baris ditolak server.');
+            for (let g = 0; g < appendGroups.length; g++) {
+              const grp = appendGroups[g];
+              try {
+                const gRes = await sendBatch(grp, `G${g}`);
+                if (gRes.ok) {
+                  const gData = await gRes.json();
+                  if (gData && gData.success) {
+                    markTransactionsSynced(grp.map(t => t.txId));
+                    totalPushed += grp.length;
+                    continue;
+                  }
+                  if (gData?.sessionDenied) {
+                    sessionDenied = true;
+                    lastGroupErr = String(gData.error || lastGroupErr);
+                    failedGroups += appendGroups.length - g;
+                    break;
+                  }
+                  if (gData && gData.error) lastGroupErr = String(gData.error);
+                } else {
+                  lastGroupErr = `Server webhook mengembalikan HTTP ${gRes.status}.`;
+                }
+              } catch (gErr: any) {
+                if (gErr?.message) lastGroupErr = String(gErr.message);
+              }
+              failedGroups++;
+            }
+            lastErr = lastGroupErr;
+          } else {
+            lastErr = String(data?.error || 'Server webhook menolak sinkronisasi antrean.');
+            failedGroups += appendGroups.length;
+          }
+        } else {
+          lastErr = `Server webhook mengembalikan HTTP ${appendRes.status}.`;
+          failedGroups += appendGroups.length;
+        }
+      }
+
+      if (totalPushed > 0) {
+        const currentMeta = getAutoSyncMetadata();
+        saveAutoSyncMetadata({
+          lastSyncTime: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
+          syncedCount: currentMeta.syncedCount + totalPushed
+        });
+        return {
+          success: true,
+          pushedCount: totalPushed,
+          failedCount: failedGroups,
+          sessionMissing: sessionDenied || undefined,
+          message:
+            failedGroups > 0
+              ? `${totalPushed} baris berhasil disinkronkan ke Sheet (${failedGroups} transaksi dilewati: ${lastErr}).`
+              : `${totalPushed} transaksi berhasil disinkronkan ke Google Sheet melalui Webhook!`
+        };
+      }
+
+      return {
+        success: false,
+        pushedCount: 0,
+        failedCount: failedGroups || pending.length,
+        sessionMissing: sessionDenied || undefined,
+        message: lastErr || 'Server webhook menolak sinkronisasi antrean.'
+      };
     } catch (e: any) {
       console.warn('Pending sync via webhook notice:', e);
-      return { success: false, pushedCount: 0, message: e?.message || 'Gagal terhubung ke server webhook.' };
+      return {
+        success: false,
+        pushedCount: 0,
+        failedCount: pending.length,
+        message: e?.message || 'Gagal terhubung ke server webhook.'
+      };
     }
   }
 
   return {
     success: false,
     pushedCount: 0,
+    failedCount: pending.length,
     message: 'Data tersimpan di Cloud Database. Hubungkan Google Workspace di akun Super Admin untuk sinkronisasi instan ke Spreadsheet.'
   };
 }
@@ -787,10 +949,21 @@ export async function uploadAttachmentsForTransaction(
 export async function syncApprovalStatusToWorkspace(
   txId: string,
   updates: Record<string, any>,
-  token?: string | null
-): Promise<{ success: boolean; message: string }> {
+  token?: string | null,
+  customSpreadsheetId?: string
+): Promise<{ success: boolean; message: string; sessionMissing?: boolean }> {
   const webhookUrl = getWebhookUrl();
   if (webhookUrl) {
+    const actorEmail = getActorEmail();
+    const sessionToken = getSessionTokenForWebhook();
+    if (!actorEmail || !sessionToken) {
+      return {
+        success: false,
+        sessionMissing: true,
+        message: 'Sesi login server belum aktif. Silakan Login Ulang saat online lalu klik Sync.'
+      };
+    }
+    const ssId = (customSpreadsheetId || CONTAINER_SPREADSHEET_ID || '').trim();
     try {
       const normalizedUpdates: Record<string, any> = { ...updates };
       if (updates.attachmentUrls !== undefined) normalizedUpdates.ATTACHMENT_URLS = updates.attachmentUrls;
@@ -823,8 +996,9 @@ export async function syncApprovalStatusToWorkspace(
       const res = await postWebhookJson(webhookUrl, {
         action: 'update_transaction',
         authKey: getWebhookAuthKey(),
-        actorEmail: getActorEmail(),
-        sessionToken: getSessionTokenForWebhook(), // v3.14.4 (MUST-3)
+        actorEmail,
+        sessionToken, // v3.14.4 (MUST-3)
+        ...(ssId ? { spreadsheetId: ssId } : {}),
         txId,
         updates: normalizedUpdates
       });
@@ -836,9 +1010,14 @@ export async function syncApprovalStatusToWorkspace(
         // v3.14.4 (MUST-3): explicit server rejection (e.g. session expired,
         // not your turn to approve) — show the real error, don't pretend saved.
         if (data && (data.error || data.message)) {
-          return { success: false, message: String(data.error || data.message) };
+          return {
+            success: false,
+            sessionMissing: Boolean(data.sessionDenied),
+            message: String(data.error || data.message)
+          };
         }
       }
+      return { success: false, message: `Server webhook mengembalikan HTTP ${res.status}.` };
     } catch (e: any) {
       console.warn('Webhook update error:', e);
       return { success: false, message: e?.message || 'Gagal menghubungi server Webhook.' };
@@ -861,7 +1040,7 @@ export async function batchFixVoucherNumbersViaWebhook(
     const res = await postWebhookJson(webhookUrl, {
       action: 'fix_voucher_numbers',
       authKey: getWebhookAuthKey(),
-      actorEmail: getActorEmail() || 'finance.geotekindo@gmail.com',
+      actorEmail: getActorEmail(),
       sessionToken: getSessionTokenForWebhook(),
       items
     });
@@ -893,16 +1072,28 @@ export async function batchFixVoucherNumbersViaWebhook(
  * Deletes transaction row from Google Sheets via Webhook.
  */
 export async function deleteTransactionFromWorkspace(
-  txId: string
-): Promise<{ success: boolean; message: string }> {
+  txId: string,
+  customSpreadsheetId?: string
+): Promise<{ success: boolean; message: string; sessionMissing?: boolean }> {
   const webhookUrl = getWebhookUrl();
   if (webhookUrl) {
+    const actorEmail = getActorEmail();
+    const sessionToken = getSessionTokenForWebhook();
+    if (!actorEmail || !sessionToken) {
+      return {
+        success: false,
+        sessionMissing: true,
+        message: 'Sesi login server belum aktif. Silakan Login Ulang saat online lalu klik Sync.'
+      };
+    }
+    const ssId = (customSpreadsheetId || CONTAINER_SPREADSHEET_ID || '').trim();
     try {
       const res = await postWebhookJson(webhookUrl, {
         action: 'delete_transaction',
         authKey: getWebhookAuthKey(),
-        actorEmail: getActorEmail(),
-        sessionToken: getSessionTokenForWebhook(), // v3.14.4 (MUST-3)
+        actorEmail,
+        sessionToken, // v3.14.4 (MUST-3)
+        ...(ssId ? { spreadsheetId: ssId } : {}),
         txId
       });
       if (res.ok) {
@@ -912,12 +1103,18 @@ export async function deleteTransactionFromWorkspace(
         }
         // v3.14.4 (MUST-3): explicit server rejection — show the real error.
         if (data && data.error) {
-          return { success: false, message: String(data.error) };
+          return {
+            success: false,
+            sessionMissing: Boolean(data.sessionDenied),
+            message: String(data.error)
+          };
         }
       }
-    } catch (e) {
+      return { success: false, message: `Server webhook mengembalikan HTTP ${res.status}.` };
+    } catch (e: any) {
       console.warn('Webhook delete error:', e);
+      return { success: false, message: e?.message || 'Gagal menghubungi server Webhook.' };
     }
   }
-  return { success: false, message: 'Dihapus dari Cloud Firestore.' };
+  return { success: false, message: 'URL Webhook belum dikonfigurasi.' };
 }

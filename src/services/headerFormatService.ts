@@ -631,7 +631,7 @@ export async function inspectSheetsHeaderSetup(
           method: 'POST',
           cache: 'no-store',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({ action: 'read_sheet', sheetName, authKey, _ts: Date.now() })
+          body: JSON.stringify({ action: 'read_sheet', sheetName, authKey, actorEmail: getActorEmail(), _ts: Date.now() })
         });
         if (!res.ok) {
           throw new Error(`Webhook error (${res.status})`);

@@ -397,3 +397,119 @@ export async function fetchTransactionsFromCloud(): Promise<Transaction[] | null
   }
   return null;
 }
+
+export interface SystemModeDoc {
+  mode: 'live' | 'maintenance';
+  message: string;
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
+/**
+ * Fetches the global Live / Maintenance status from Cloud Firestore once.
+ * Uses `system_config/shared_workspace` (already allowlisted by live Firestore rules)
+ * and degrades silently to Apps Script webhook if Firestore denies access.
+ */
+export async function fetchSystemModeFromCloud(): Promise<SystemModeDoc | null> {
+  if (!db || isFirestoreQuotaExhausted()) return null;
+  try {
+    const ref = doc(db, 'system_config', 'shared_workspace');
+    const snapshot = await getDoc(ref);
+    if (snapshot.exists()) {
+      const data = snapshot.data();
+      const rawMode = String(data?.mode || '').trim().toLowerCase();
+      if (rawMode === 'live' || rawMode === 'maintenance') {
+        return {
+          mode: rawMode,
+          message: String(data?.message || '').slice(0, 300),
+          updatedBy: data?.updatedBy ? String(data.updatedBy).slice(0, 254) : undefined,
+          updatedAt: data?.updatedAt ? String(data.updatedAt).slice(0, 64) : undefined
+        };
+      }
+    }
+  } catch (err: any) {
+    if (
+      err?.code === 'resource-exhausted' ||
+      err?.message?.includes('Quota exceeded') ||
+      err?.message?.includes('resource-exhausted')
+    ) {
+      await handleFirestoreQuotaExceeded(60);
+      return null;
+    }
+    // Optional mirror: if Firestore rules deny read, silently fall back to Apps Script webhook
+    if (isPermissionDeniedError(err)) {
+      return null;
+    }
+  }
+  return null;
+}
+
+/**
+ * Subscribes in real time to global Live / Maintenance status updates on system_config/shared_workspace.
+ * Degrades gracefully if Firestore is unavailable or denies access (webhook remains authoritative).
+ */
+export function subscribeToSystemMode(
+  onChange: (state: SystemModeDoc) => void
+): Unsubscribe | null {
+  if (!db || isFirestoreQuotaExhausted()) return null;
+  let unsub: Unsubscribe | null = null;
+  let lastSig: string | null = null;
+  try {
+    const ref = doc(db, 'system_config', 'shared_workspace');
+    unsub = onSnapshot(
+      ref,
+      snapshot => {
+        if (!snapshot.exists()) return;
+        const data = snapshot.data();
+        const rawMode = String(data?.mode || '').trim().toLowerCase();
+        if (rawMode !== 'live' && rawMode !== 'maintenance') return;
+        const next: SystemModeDoc = {
+          mode: rawMode,
+          message: String(data?.message || '').slice(0, 300),
+          updatedBy: data?.updatedBy ? String(data.updatedBy).slice(0, 254) : undefined,
+          updatedAt: data?.updatedAt ? String(data.updatedAt).slice(0, 64) : undefined
+        };
+        const sig = `${next.mode}|${next.message}|${next.updatedAt || ''}`;
+        if (sig === lastSig) return;
+        lastSig = sig;
+        onChange(next);
+      },
+      (err: any) => {
+        if (
+          err?.code === 'resource-exhausted' ||
+          err?.message?.includes('Quota exceeded') ||
+          err?.message?.includes('resource-exhausted')
+        ) {
+          handleFirestoreQuotaExceeded(60);
+          return;
+        }
+        // Optional realtime mirror: detach cleanly on permission-denied without crashing UI
+        if (isPermissionDeniedError(err)) {
+          if (unsub) {
+            activeUnsubscribers.delete(unsub);
+            try { unsub(); } catch {}
+          }
+        }
+      }
+    );
+    if (unsub) {
+      activeUnsubscribers.add(unsub);
+    }
+    return () => {
+      if (unsub) {
+        activeUnsubscribers.delete(unsub);
+        try { unsub(); } catch {}
+      }
+    };
+  } catch (err: any) {
+    if (
+      err?.code === 'resource-exhausted' ||
+      err?.message?.includes('Quota exceeded') ||
+      err?.message?.includes('resource-exhausted')
+    ) {
+      handleFirestoreQuotaExceeded(60);
+    }
+    return null;
+  }
+}
+
