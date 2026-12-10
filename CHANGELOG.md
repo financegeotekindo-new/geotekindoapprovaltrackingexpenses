@@ -1,6 +1,21 @@
 # Changelog
 All notable changes to this project will be documented in this file.
 
+## [v3.18.7] - 2026-12-10
+### "未配置站点守卫"不再误伤 dev 启动 — serve 放宽 + 告警，build 仍拒绝；登录页尊重站点诊断；新增 dev-boot 回归守卫
+核心修复由用户从 AI Studio 直接提交（`561b56b3`，仅改 `vite.config.ts` + `src/components/LoginPage.tsx`，未动 `webhook.gs` 一行逻辑）。本条目补版本号、回归守卫与事故记录——破损构建与修复构建在 UI 上必须可区分。
+
+**根因（事故定性，准确措辞——不是"修复了构建失败"）**：per-site 配置守卫的 `fail()` 放在 Vite `config` hook 中，该 hook 对 `vite build` **和** `vite dev` 都执行；AI Studio 以 dev/preview（serve）方式运行应用，守卫在服务器启动前就抛错——**应用从未有机会启动**，发布语义本身并没有坏。次要放大因素：`LoginPage` 仅凭存储的 webhook URL 判定 `hasWebhook`、忽略已有的 `getSiteWebhookDiagnostics()`，于是在未配置站点上仍渲染可用的登录框（每个请求都注定失败），读起来像"GATE 坏了"而不是"站点未配置"。流程根因：只验证了 `vite build` 四档全绿，从未在无本地配置下启动 `vite dev`——"按实际运行方式验证"没有覆盖所有运行模式。
+
+**修复（`561b56b3`）**：
+- `vite dev`（serve）：`loadGateConfig({allowPlaceholders:true})`——缺失/占位值只 `console.warn` 不抛错，dev server 以安全默认值启动；`deployBase === './'` 时 serve 模式 `base` 取 `'/'`。占位状态有明确告警，不是静默。
+- `vite build`：仍拒绝未配置站点（`fail()` 原样保留，`writeBundle` 阶段再次做同一校验）——**无人能把指向错误 webhook 的站点构建发布出去**。
+- `LoginPage`：`hasWebhook` 改为 `getSiteWebhookDiagnostics().ok && <存在 webhook>`（含 try/catch 兜底为 false）——未配置站点显示站点未配置状态，不再渲染注定失败的登录框。
+
+**新增回归守卫（防再犯，本条目提交）**：`scripts/verify-dev-boot.mjs` + `npm run verify:dev-boot`，并串进 `npm run verify`（= dev-boot + `tsc --noEmit`）。守卫契约：`gate.config.local.json` 不存在、`gate.config.json` 为占位模板时——**`serve` 必须能起**（HTTP 200 + 页面含 `id="root"` + 进程持续存活，且输出含 `gate-site-config` 告警），**`build` 必须拒绝**（非零退出 + `[GATE] ... build stopped`）。守卫先决条件：本地配置存在时直接判失败（测不到真实契约）。今后任何加进管道的 gate 都必须以"所有运行模式 + 本地配置缺失"各跑一遍。
+
+**验证**：dev-boot 守卫真跑一次 2/2 PASS；占位模板 `vite build` exit 1（守卫信息完整）；base `./`、`/geotekindoapprovaltrackingexpenses/`、空 `spreadsheetId` 三档 build 仍 exit 0；`tsc --noEmit` 0 error；`node --check webhook.gs` PASS。**版本**：`src/config/version.ts`、`webhook.gs` 头 `VERSION:`、`GATE_BACKEND_VERSION`、`CHANGELOG.md` 四处一致 → v3.18.7。
+
 ## [v3.18.6] - 2026-12-09
 ### Lima perbaikan keamanan & operasional — sesi 12 jam, hapus fallback identitas, backup harian, Error_Log, delete ter-scope
 Lima perbaikan yang disetujui pengguna (kontrak PM, nama fungsi/tabel beku). Tanpa perubahan logika WHT/PPh/approval/PDF/表头; semantik fail-loud v3.18.2–v3.18.5 tidak disentuh.

@@ -9,7 +9,9 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test:smoke": "tsx scripts/smoke-test-crud.ts"
+    "test:smoke": "tsx scripts/smoke-test-crud.ts",
+    "verify:dev-boot": "node scripts/verify-dev-boot.mjs",
+    "verify": "npm run verify:dev-boot && npm run lint"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",
