@@ -180,7 +180,9 @@ import {
 import { getResolvedWebhookEndpoint, getSiteWebhookDiagnostics } from './config/webhookConfig';
 import {
   updateTransactionData,
-  deleteTransactionData
+  deleteTransactionData,
+  canUserEditTransaction,
+  isTransactionLockedForMaker
 } from './services/transactionService';
 import {
   autoSyncAllConnectedSheetData,
@@ -685,7 +687,7 @@ export default function App() {
   // Background auto-sync listener when browser reconnects to internet
   useEffect(() => {
     const handleOnline = async () => {
-      if (googleToken && pendingSyncCount > 0) {
+      if ((webhookUrl || googleToken) && pendingSyncCount > 0) {
         try {
           const res = await pushPendingTransactionsToSheets(googleToken, sheetIdInput.trim());
           if (res.pushedCount > 0) {
@@ -699,7 +701,7 @@ export default function App() {
     };
     window.addEventListener('online', handleOnline);
     return () => window.removeEventListener('online', handleOnline);
-  }, [googleToken, sheetIdInput, pendingSyncCount]);
+  }, [webhookUrl, googleToken, sheetIdInput, pendingSyncCount]);
 
   // Google Drive Root Attachment Folder — v3.18.1: per-site constant from
   // gate.config.json (attachmentFolderId). Formerly a useState with a dead
@@ -957,11 +959,12 @@ export default function App() {
   // 'gate_session_expired' yang disiarkan sessionExpiredNotifier saat
   // respons webhook membawa sessionReason SESSION_EXPIRED.
   useEffect(() => {
-    const handleSessionExpired = () => {
+    const handleSessionExpired = (ev?: Event) => {
+      const detail = (ev as CustomEvent<{ reason?: string; message?: string }> | undefined)?.detail;
       setCurrentUser(null);
       try { localStorage.removeItem('gate_active_user_v1'); } catch {}
       clearLocalSession();
-      showToast(t.sessionExpired, 'err');
+      showToast(detail?.message || t.sessionExpired, 'err');
     };
     window.addEventListener('gate_session_expired', handleSessionExpired);
     return () => window.removeEventListener('gate_session_expired', handleSessionExpired);
@@ -1275,6 +1278,11 @@ export default function App() {
 
   const handleSaveEditTransaction = async (updates: Partial<Transaction>, newFiles?: EditAttachedFile[]) => {
     if (!editingTx) return;
+    if (!canUserEditTransaction(user, editingTx)) {
+      showToast(t.makerEditLockedMsg, 'err');
+      setEditingTx(null);
+      return;
+    }
     const finalUpdates: Partial<Transaction> = { ...updates };
 
     // Process and upload newly attached files (camera scan or mobile file upload) if any
@@ -1692,6 +1700,7 @@ export default function App() {
 
         // LANGSUNG TERSUBMIT DI SPREADSHEET (Awaited secara direct)
         let syncSuccess = false;
+        let syncErrorMessage = '';
         try {
           const syncRes = await autoSyncTransactionToWorkspace(rowsToSync as Transaction[], renamedFiles);
           if (syncRes.success && syncRes.sheetAppended) {
@@ -1699,9 +1708,12 @@ export default function App() {
             if (syncRes.uploadedUrls && syncRes.uploadedUrls.length > 0) {
               updateTransactionAttachment(res.txId, syncRes.uploadedUrls.join(', '), finalAttachmentIds);
             }
+          } else if (!syncRes.success && syncRes.message) {
+            syncErrorMessage = syncRes.message;
           }
-        } catch (syncErr) {
+        } catch (syncErr: any) {
           console.warn('Direct sheet sync notice:', syncErr);
+          if (syncErr?.message) syncErrorMessage = String(syncErr.message);
         }
 
         // LANGSUNG AUTO-SYNC KE SPREADSHEET & LANGSUNG UPDATE DI SEMUANYA
@@ -1746,12 +1758,22 @@ export default function App() {
         const targetPrintTx = (fresh.find(t => t.txId === res.txId) || rowsToSync[0] || null) as Transaction | null;
         setVoucherPreviewTx(targetPrintTx);
 
-        showToast(
-          syncSuccess
-            ? `Expense ${res.voucherNo} (${rowsToSync.length} baris) berhasil tersubmit ke Spreadsheet & siap dicetak!`
-            : `Expense ${res.voucherNo} berhasil disubmit & masuk ke antrean approval!`,
-          'ok'
-        );
+        if (syncSuccess) {
+          showToast(
+            `Expense ${res.voucherNo} (${rowsToSync.length} baris) berhasil tersubmit ke Spreadsheet & siap dicetak!`,
+            'ok'
+          );
+        } else if (syncErrorMessage) {
+          showToast(
+            `Transaksi ${res.voucherNo} tersimpan di antrean lokal (belum masuk Spreadsheet): ${syncErrorMessage}`,
+            'err'
+          );
+        } else {
+          showToast(
+            `Expense ${res.voucherNo} berhasil disubmit & masuk ke antrean approval!`,
+            'ok'
+          );
+        }
       } else {
         showToast(res.message, 'err');
       }
@@ -2040,6 +2062,17 @@ export default function App() {
         force: true
       });
 
+      const remainingPending = getPendingSyncTransactions();
+      if (remainingPending.length > 0) {
+        const retryPush = await pushPendingTransactionsToSheets(activeToken, sheetIdInput.trim());
+        if (retryPush.pushedCount > 0) {
+          setTransactions(getTransactions());
+        } else if (!retryPush.success) {
+          showToast(`Sinkronisasi antrean lokal gagal: ${retryPush.message}`, 'err');
+          return;
+        }
+      }
+
       const txCount = summary.transactions.count || getTransactions().length;
       const cohStatus = summary.cashOnHand.success ? 'Cash on Hand OK' : '';
       const projCount = summary.projects.count ? `${summary.projects.count} Proyek` : '';
@@ -2053,6 +2086,28 @@ export default function App() {
     } catch (e: any) {
       setInspectError(e.message || 'Gagal sinkronisasi');
       showToast(e.message || 'Gagal sinkronisasi data dari spreadsheet', 'err');
+    } finally {
+      setInspecting(false);
+    }
+  };
+
+  const handleRetryPendingPushOnly = async () => {
+    setInspecting(true);
+    try {
+      const res = await pushPendingTransactionsToSheets(googleToken, sheetIdInput.trim());
+      setTransactions(getTransactions());
+      if (res.success && res.pushedCount > 0) {
+        showToast(res.message, 'ok');
+        autoSyncAllConnectedSheetData({
+          token: googleToken,
+          sheetId: sheetIdInput.trim(),
+          force: true
+        }).catch(() => {});
+      } else {
+        showToast(res.message, res.success ? 'info' : 'err');
+      }
+    } catch (e: any) {
+      showToast(e?.message || 'Gagal mengirim antrean lokal ke Spreadsheet', 'err');
     } finally {
       setInspecting(false);
     }
@@ -2164,6 +2219,11 @@ export default function App() {
 
   const handleSaveAttachmentUrl = async () => {
     if (!selectedTx) return;
+    if (!canUserEditTransaction(user, selectedTx)) {
+      showToast(t.makerEditLockedMsg, 'err');
+      setIsEditingAttachmentUrl(false);
+      return;
+    }
     const clean = extractCleanUrl(customDriveInput.trim());
     if (!clean) {
       showToast('Masukkan tautan Google Drive / URL PDF yang valid.', 'err');
@@ -2916,26 +2976,28 @@ export default function App() {
               </a>
             )}
             <div className="flex items-center gap-1.5 w-full sm:w-auto flex-wrap">
-              {user.role !== 'VIEWER' && (
-                <button
-                  type="button"
-                  onClick={() => setEditingTx(tx)}
-                  className="flex-1 sm:flex-initial px-2.5 py-1.5 bg-[#0F9E8E] hover:bg-[#0C8678] text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition shadow-xs text-center"
-                  title="Upload atau Scan File Nota Baru"
-                >
-                  <Paperclip className="w-3 h-3" />
-                  <span>+ Upload / Scan Nota</span>
-                </button>
+              {canUserEditTransaction(user, tx) && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setEditingTx(tx)}
+                    className="flex-1 sm:flex-initial px-2.5 py-1.5 bg-[#0F9E8E] hover:bg-[#0C8678] text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition shadow-xs text-center"
+                    title="Upload atau Scan File Nota Baru"
+                  >
+                    <Paperclip className="w-3 h-3" />
+                    <span>+ Upload / Scan Nota</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingAttachmentUrl(!isEditingAttachmentUrl)}
+                    className="flex-1 sm:flex-initial px-2.5 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-lg text-xs font-semibold flex items-center justify-center gap-1 transition shadow-xs text-center"
+                    title="Ubah tautan nota"
+                  >
+                    <FolderOpen className="w-3 h-3 text-teal-600" />
+                    <span>{isEditingAttachmentUrl ? 'Batal' : 'Ubah Link'}</span>
+                  </button>
+                </>
               )}
-              <button
-                type="button"
-                onClick={() => setIsEditingAttachmentUrl(!isEditingAttachmentUrl)}
-                className="flex-1 sm:flex-initial px-2.5 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-lg text-xs font-semibold flex items-center justify-center gap-1 transition shadow-xs text-center"
-                title="Ubah tautan nota"
-              >
-                <FolderOpen className="w-3 h-3 text-teal-600" />
-                <span>{isEditingAttachmentUrl ? 'Batal' : 'Ubah Link'}</span>
-              </button>
               {isSuperAdmin && (
                 <button
                   type="button"
@@ -2953,7 +3015,7 @@ export default function App() {
         </div>
 
         {/* Edit / Paste Google Drive URL Inline Box */}
-        {(isEditingAttachmentUrl || !tx.attachmentUrls) && (
+        {(isEditingAttachmentUrl || !tx.attachmentUrls) && canUserEditTransaction(user, tx) && (
           <div className="p-3 bg-teal-50/70 border border-teal-200 rounded-xl space-y-2 w-full max-w-full">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-teal-900 flex items-center gap-1.5">
@@ -3166,10 +3228,14 @@ export default function App() {
             <div className="space-y-0.5">
               <h4 className="font-bold text-sm text-[#00204A]">Nota Belum Terlampir</h4>
               <p className="text-xs text-slate-500">
-                Tempelkan tautan Drive di atas atau pilih file dari perangkat.
+                {canUserEditTransaction(user, tx)
+                  ? 'Tempelkan tautan Drive di atas atau pilih file dari perangkat.'
+                  : t.makerEditLockedMsg}
               </p>
             </div>
             <div className="flex items-center justify-center gap-2 flex-wrap">
+              {canUserEditTransaction(user, tx) && (
+                <>
               <label className="px-4 py-2 bg-[#00204A] hover:bg-[#002B7F] text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-xs transition cursor-pointer">
                 <Camera className="w-4 h-4 text-teal-300" />
                 <span>{t.scanCamera}</span>
@@ -3239,6 +3305,8 @@ export default function App() {
                   }}
                 />
               </label>
+              </>
+              )}
               {isSuperAdmin && (
                 <button
                   type="button"
@@ -4792,7 +4860,7 @@ export default function App() {
                         <span>{language === 'zh' ? '连接 Google' : language === 'en' ? 'Connect Google' : 'Hubungkan Google'}</span>
                       </button>
                     )}
-                    {isSuperAdmin && (
+                    {isSuperAdmin ? (
                       <button
                         type="button"
                         onClick={handleQuickSyncFromGoogleSheets}
@@ -4801,6 +4869,16 @@ export default function App() {
                       >
                         <RefreshCw className={`w-3.5 h-3.5 text-teal-300 ${inspecting ? 'animate-spin' : ''}`} />
                         <span>{inspecting ? t.syncingBtn : t.syncBtn}</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={handleRetryPendingPushOnly}
+                        disabled={inspecting}
+                        className="px-3.5 py-1.5 bg-[#00204A] hover:bg-[#002B7F] text-white rounded-lg font-bold flex items-center justify-center gap-1.5 transition shadow-xs flex-shrink-0 text-xs"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 text-teal-300 ${inspecting ? 'animate-spin' : ''}`} />
+                        <span>{inspecting ? t.syncingBtn : (language === 'zh' ? '立即重试同步' : language === 'en' ? 'Retry Sync Now' : 'Kirim Ulang ke Sheet')}</span>
                       </button>
                     )}
                   </div>
@@ -5194,7 +5272,7 @@ export default function App() {
                               >
                                 <Printer className="w-3.5 h-3.5" />
                               </button>
-                              {user.role !== 'VIEWER' && (
+                              {canUserEditTransaction(user, tx) && (
                                 <button
                                   type="button"
                                   onClick={() => setEditingTx(tx)}
@@ -5347,7 +5425,7 @@ export default function App() {
                           <Printer className="w-3 h-3" />
                           <span>{t.printA5}</span>
                         </button>
-                        {user.role !== 'VIEWER' && (
+                        {canUserEditTransaction(user, tx) && (
                           <button
                             type="button"
                             onClick={() => setEditingTx(tx)}
@@ -5810,7 +5888,7 @@ export default function App() {
                                 </span>
                               </button>
                             )}
-                            {user.role !== 'VIEWER' && (
+                            {canUserEditTransaction(user, txItem) && (
                               <button
                                 type="button"
                                 onClick={() => setEditingTx(txItem)}
@@ -7397,7 +7475,7 @@ export default function App() {
                 >
                   {t.closeBtn}
                 </button>
-                {user.role !== 'VIEWER' && (
+                {canUserEditTransaction(user, selectedTx) ? (
                   <button
                     type="button"
                     onClick={() => setEditingTx(selectedTx)}
@@ -7406,7 +7484,15 @@ export default function App() {
                     <Edit3 className="w-3.5 h-3.5 text-amber-700" />
                     <span>{t.editAddReceiptBtn}</span>
                   </button>
-                )}
+                ) : user.role === 'MAKER' && isTransactionLockedForMaker(selectedTx) ? (
+                  <span
+                    className="w-full sm:w-auto px-3 py-2 rounded-xl bg-slate-100 text-slate-500 border border-slate-200 text-xs font-semibold flex items-center justify-center gap-1.5"
+                    title={t.makerEditLockedMsg}
+                  >
+                    <Lock className="w-3.5 h-3.5 text-slate-400" />
+                    <span>{t.makerEditLockedBadge}</span>
+                  </span>
+                ) : null}
                 {(selectedTx.status === 'PENDING_SM' || selectedTx.status === 'PENDING_PM') && user.role !== 'VIEWER' && (
                   <>
                     <button
@@ -8311,7 +8397,7 @@ export default function App() {
 
       {/* EDIT TRANSACTION MODAL */}
       <AnimatePresence>
-        {editingTx && (
+        {editingTx && canUserEditTransaction(user, editingTx) && (
           <EditTransactionModal
             key={`edit-tx-${editingTx.txId}`}
             tx={editingTx}

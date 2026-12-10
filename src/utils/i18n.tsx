@@ -380,6 +380,8 @@ export interface Translations {
   submitBtn: string;
   detailBtn: string;
   editAddReceiptBtn: string;
+  makerEditLockedBadge: string;
+  makerEditLockedMsg: string;
   delete: string;
   inspectVoucherReceiptBtn: string;
   approveBothBtn: string;
@@ -1358,6 +1360,8 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     submitBtn: 'Kirim Pengajuan',
     detailBtn: 'Detail',
     editAddReceiptBtn: 'Edit / + Nota',
+    makerEditLockedBadge: 'Terkunci (Tahap PM)',
+    makerEditLockedMsg: 'Transaksi yang sudah sampai tahap approval PM tidak dapat diedit oleh user Maker.',
     delete: 'Hapus',
     inspectVoucherReceiptBtn: 'Periksa Voucher & Nota',
     approveBothBtn: 'Setujui Langsung (Site Manager & Project Manager)',
@@ -2328,6 +2332,8 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     submitBtn: 'Submit Expense',
     detailBtn: 'Details',
     editAddReceiptBtn: 'Edit / + Receipt',
+    makerEditLockedBadge: 'Locked (PM Stage)',
+    makerEditLockedMsg: 'Transactions that have reached PM approval cannot be edited by Maker users.',
     delete: 'Delete',
     inspectVoucherReceiptBtn: 'Inspect Voucher & Receipt',
     approveBothBtn: 'Direct Approve (Site Manager & Project Manager)',
@@ -3298,6 +3304,8 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     submitBtn: '提交报销',
     detailBtn: '详情',
     editAddReceiptBtn: '编辑 / + 票据',
+    makerEditLockedBadge: '已锁定（PM 审批阶段）',
+    makerEditLockedMsg: '已进入 PM 审批阶段的交易不可由 Maker 用户编辑。',
     delete: '删除',
     inspectVoucherReceiptBtn: '核对凭证与票据',
     approveBothBtn: '直接批准 (Site Manager & Project Manager)',

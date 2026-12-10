@@ -1693,8 +1693,62 @@ export function mergeSheetWithLocalPending(sheetTxs: Transaction[]): Transaction
 }
 
 /**
+ * Returns true if a transaction has already reached PM approval (PENDING_PM)
+ * or beyond (APPROVED, REIMBURSED, PAID, DELETED, CANCELLED, or carries an
+ * approvalPm signature outside a rejection status).
+ */
+export function isTransactionLockedForMaker(
+  tx: Pick<Transaction, 'status' | 'approvalPm'> | null | undefined
+): boolean {
+  if (!tx) return false;
+  const rawStatus = String(tx.status || '').trim().toUpperCase();
+  let normStatus = rawStatus;
+  if (rawStatus.includes('PENDING_PM') || rawStatus === 'PM' || rawStatus === 'L2') normStatus = 'PENDING_PM';
+  else if (rawStatus.includes('REJECT_PM') || rawStatus.includes('TOLAK_PM')) normStatus = 'REJECT_PM';
+  else if (rawStatus.includes('REJECT') || rawStatus.includes('TOLAK')) normStatus = 'REJECT_SM';
+  else if (rawStatus.includes('APPROV') || rawStatus.includes('SETUJU') || rawStatus === 'OK') normStatus = 'APPROVED';
+  else if (rawStatus.includes('REIMBURSE') || rawStatus.includes('CAIR')) normStatus = 'REIMBURSED';
+  else if (rawStatus.includes('PAID')) normStatus = 'PAID';
+  else if (rawStatus.includes('CANCEL') || rawStatus.includes('BATAL')) normStatus = 'CANCELLED';
+
+  if (
+    normStatus === 'PENDING_PM' ||
+    normStatus === 'APPROVED' ||
+    normStatus === 'REIMBURSED' ||
+    normStatus === 'PAID' ||
+    normStatus === 'DELETED' ||
+    normStatus === 'CANCELLED'
+  ) {
+    return true;
+  }
+  if (
+    normStatus !== 'REJECT_SM' &&
+    normStatus !== 'REJECT_PM' &&
+    String(tx.approvalPm || '').trim().length > 0
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Checks whether a user can edit a given transaction.
+ * VIEWER cannot edit any transaction. MAKER cannot edit transactions that
+ * have reached PM approval stage (PENDING_PM) or beyond.
+ */
+export function canUserEditTransaction(
+  user: Pick<UserProfile, 'role'> | null | undefined,
+  tx: Pick<Transaction, 'status' | 'approvalPm'> | null | undefined
+): boolean {
+  if (!user || !tx) return false;
+  if (user.role === 'VIEWER') return false;
+  if (user.role === 'MAKER' && isTransactionLockedForMaker(tx)) return false;
+  return true;
+}
+
+/**
  * Updates transaction data (Vendor, Description, Amount, Date, InvNo, Category, Attachments, etc.)
- * Authorized for all internal non-VIEWER roles across pending and approved statuses.
+ * Authorized for non-VIEWER roles; MAKER is blocked once a transaction reaches PM approval (PENDING_PM+).
  * Preserves approval status when only attachments or non-financial metadata are updated.
  */
 export function updateTransactionData(
@@ -1716,6 +1770,13 @@ export function updateTransactionData(
   }
 
   const current = all[idx];
+  if (!canUserEditTransaction(user, current)) {
+    return {
+      success: false,
+      message: 'Transaksi yang sudah sampai tahap approval PM tidak dapat diedit oleh user Maker.',
+      affectedTxIds: []
+    };
+  }
 
   // Auto-adjust VOUCHER_NO when DATE (MMYY period) or PROJECT_SITE_ID (projectCode) is edited
   const oldProjectCode = String(current.projectCode || '26IN04').trim().toUpperCase();

@@ -15,8 +15,20 @@ export function notifySessionExpired(payload: unknown): void {
   try {
     if (!payload || typeof payload !== 'object') return;
     const p = payload as Record<string, unknown>;
-    if (p.sessionReason === 'SESSION_EXPIRED' || p.sessionExpired === true) {
-      window.dispatchEvent(new CustomEvent('gate_session_expired'));
+    if (
+      p.sessionReason === 'SESSION_EXPIRED' ||
+      p.sessionReason === 'INVALID_SESSION' ||
+      p.sessionExpired === true ||
+      p.sessionDenied === true
+    ) {
+      window.dispatchEvent(
+        new CustomEvent('gate_session_expired', {
+          detail: {
+            reason: typeof p.sessionReason === 'string' ? p.sessionReason : 'SESSION_EXPIRED',
+            message: typeof p.error === 'string' ? p.error : ''
+          }
+        })
+      );
     }
   } catch {}
 }

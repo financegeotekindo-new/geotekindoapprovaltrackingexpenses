@@ -254,7 +254,7 @@ export async function verifyUserPasswordViaWebhook(
 
   const attemptLogin = async (targetUrl: string, keyToUse: string): Promise<any> => {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 6500);
+    const timeoutId = setTimeout(() => controller.abort(), 18000);
     try {
       const passwordHash = await gateHashPassword(normEmail, pass);
       const res = await fetch(targetUrl, {

@@ -497,9 +497,27 @@ export async function autoSyncTransactionToWorkspace(
             message: String(appData.error)
           };
         }
+        return {
+          success: false,
+          uploadedUrls,
+          sheetAppended: false,
+          message: 'Server webhook menolak penyimpanan tanpa rincian error.'
+        };
       }
-    } catch (whErr) {
+      return {
+        success: false,
+        uploadedUrls,
+        sheetAppended: false,
+        message: `Server webhook mengembalikan HTTP ${appendRes.status}.`
+      };
+    } catch (whErr: any) {
       console.warn('Webhook auto-sync error, falling back to REST/Cloud:', whErr);
+      return {
+        success: false,
+        uploadedUrls,
+        sheetAppended: false,
+        message: whErr?.message ? `Gagal terhubung ke webhook: ${whErr.message}` : 'Gagal terhubung ke server webhook (periksa koneksi internet).'
+      };
     }
   }
 
@@ -545,7 +563,7 @@ export async function pushPendingTransactionsToSheets(
         authKey: getWebhookAuthKey(),
         actorEmail: getActorEmail(),
         sessionToken: getSessionTokenForWebhook(), // v3.14.4 (MUST-3)
-        idempotencyKey: 'BATCH_' + pending.map(t => t.txId).join('_'),
+        idempotencyKey: 'BATCH_' + Date.now() + '_' + pending.length,
         rows: rowsValues,
         transactions: pending
       });
@@ -569,9 +587,12 @@ export async function pushPendingTransactionsToSheets(
         if (data && data.error) {
           return { success: false, pushedCount: 0, message: String(data.error) };
         }
+        return { success: false, pushedCount: 0, message: 'Server webhook menolak sinkronisasi antrean.' };
       }
-    } catch (e) {
+      return { success: false, pushedCount: 0, message: `Server webhook mengembalikan HTTP ${appendRes.status}.` };
+    } catch (e: any) {
       console.warn('Pending sync via webhook notice:', e);
+      return { success: false, pushedCount: 0, message: e?.message || 'Gagal terhubung ke server webhook.' };
     }
   }
 

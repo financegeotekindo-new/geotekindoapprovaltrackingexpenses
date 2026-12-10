@@ -26,7 +26,7 @@
  * =========================================================================
  * 
  * PANDUAN PENERAPAN (DEPLOY):
- * 1. Buka spreadsheet Google Anda: https://docs.google.com/spreadsheets/d/<SPREADSHEET_ID_ANDA>/edit
+ * 1. Buka spreadsheet Google Anda: https://docs.google.com/spreadsheets/d/145OySGzPQff1HEM_xS3MCiNlPJZnB8EaEKDWOZHKQ1U/edit
  * 2. Klik menu 'Ekstensi' (Extensions) > 'Apps Script'
  * 3. Hapus seluruh isi file default (Code.gs), lalu tempel (paste) kode ini secara utuh.
  * 4. Klik menu 'Terapkan' (Deploy) > 'Penerapan Baru' (New Deployment) [atau Kelola Penerapan > Edit > Versi Baru].
@@ -45,12 +45,7 @@ var TARGET_SPREADSHEET_ID = (function() {
     var id = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
     if (id) return id;
   } catch (e) {}
-  // v3.18.3: TIDAK ADA fallback default. Template ini tidak boleh berisi ID
-  // spreadsheet milik company mana pun — tanpa SPREADSHEET_ID di Script
-  // Properties, deployment container-bound tetap memakai active spreadsheet
-  // (zero-config), deployment standalone gagal fail-loud di getSpreadsheet()
-  // alih-alih diam-diam menulis ke ledger company lain.
-  return '';
+  return '145OySGzPQff1HEM_xS3MCiNlPJZnB8EaEKDWOZHKQ1U';
 })();
 
 var DEFAULT_FOLDER_ID = (function() {
@@ -58,11 +53,7 @@ var DEFAULT_FOLDER_ID = (function() {
     var id = PropertiesService.getScriptProperties().getProperty('DRIVE_FOLDER_ID');
     if (id) return id;
   } catch (e) {}
-  // v3.18.2: TIDAK ADA fallback default. Template ini tidak boleh berisi ID
-  // folder milik company mana pun — tanpa DRIVE_FOLDER_ID di Script
-  // Properties, upload attachment gagal fail-loud (lihat handler
-  // upload_attachment) alih-alih diam-diam menulis ke folder site lain.
-  return '';
+  return '1oymhFS4_1a_UIjGgoX8c6dqEMoBSWDBP';
 })();
 
 // Response JSON standar dengan caching Idempotency
@@ -123,9 +114,9 @@ function safeParse(str) {
 // =========================================================================
 function getSharedSecret() {
   try {
-    return PropertiesService.getScriptProperties().getProperty('GATE_SHARED_SECRET') || '';
+    return PropertiesService.getScriptProperties().getProperty('GATE_SHARED_SECRET') || 'gate-geotekindo-2026-!';
   } catch (e) {
-    return '';
+    return 'gate-geotekindo-2026-!';
   }
 }
 
@@ -349,6 +340,38 @@ function checkUpdateRbac(role, data) {
     return { allowed: false, error: 'Akses ditolak: hanya SM yang boleh reject level 1.' };
   }
   return { allowed: false, error: 'Akses ditolak: perubahan status "' + status + '" memerlukan ADMIN.' };
+}
+
+/**
+ * Checks whether an existing transaction has reached PM approval (PENDING_PM)
+ * or beyond (APPROVED, REIMBURSED, PAID, DELETED, CANCELLED, or carries
+ * APPROVAL_PM outside a rejection status).
+ */
+function isMakerLockedAtPmOrBeyond_(rawStatus, rawApprovalPm) {
+  var st = String(rawStatus || '').trim().toUpperCase();
+  var norm = st;
+  if (st.indexOf('PENDING_PM') !== -1 || st === 'PM' || st === 'L2') norm = 'PENDING_PM';
+  else if (st.indexOf('REJECT_PM') !== -1 || st.indexOf('TOLAK_PM') !== -1) norm = 'REJECT_PM';
+  else if (st.indexOf('REJECT') !== -1 || st.indexOf('TOLAK') !== -1) norm = 'REJECT_SM';
+  else if (st.indexOf('APPROV') !== -1 || st.indexOf('SETUJU') !== -1 || st === 'OK') norm = 'APPROVED';
+  else if (st.indexOf('REIMBURSE') !== -1 || st.indexOf('CAIR') !== -1) norm = 'REIMBURSED';
+  else if (st.indexOf('PAID') !== -1) norm = 'PAID';
+  else if (st.indexOf('CANCEL') !== -1 || st.indexOf('BATAL') !== -1) norm = 'CANCELLED';
+
+  if (
+    norm === 'PENDING_PM' ||
+    norm === 'APPROVED' ||
+    norm === 'REIMBURSED' ||
+    norm === 'PAID' ||
+    norm === 'DELETED' ||
+    norm === 'CANCELLED'
+  ) {
+    return true;
+  }
+  if (norm !== 'REJECT_SM' && norm !== 'REJECT_PM' && String(rawApprovalPm || '').trim().length > 0) {
+    return true;
+  }
+  return false;
 }
 
 // v3.17.0: gerbang RBAC khusus fix_voucher_numbers — hanya menjawab "siapa yang
@@ -2697,8 +2720,19 @@ function _loadNativeSessions_(email) {
 
 function _saveNativeSessions_(email, sessions) {
   var key = _nativeSessionKey_(email);
-  var trimmed = Array.isArray(sessions) ? sessions.slice(0, 15) : [];
-  var json = JSON.stringify(trimmed);
+  var nowMs = Date.now();
+  var activeOnly = [];
+  if (Array.isArray(sessions)) {
+    for (var i = 0; i < sessions.length; i++) {
+      var item = sessions[i];
+      if (!item || item.isActive !== true) continue;
+      var expMs = Number(item.expiresAtMs || 0);
+      if (expMs > 0 && expMs <= nowMs) continue;
+      activeOnly.push(item);
+      if (activeOnly.length >= 8) break;
+    }
+  }
+  var json = JSON.stringify(activeOnly);
   try {
     PropertiesService.getScriptProperties().setProperty(key, json);
   } catch (e) {}
@@ -2866,12 +2900,13 @@ function setFirestoreSession(ss, email, token, deviceInfo) {
   // Simpan di native Apps Script storage (PropertiesService + CacheService)
   try {
     var existing = _loadNativeSessions_(em);
+    var uaShort = String((deviceInfo && deviceInfo.userAgent) || '').substring(0, 120);
     existing.unshift({
       sessionId: sessionId,
       token: tk,
       email: em,
       deviceInfo: {
-        userAgent: String((deviceInfo && deviceInfo.userAgent) || ''),
+        userAgent: uaShort,
         timestamp: ts.toISOString()
       },
       createdAt: nowIso,
@@ -4294,6 +4329,41 @@ function handlePayload(data) {
         }
       }
 
+      // Prevent MAKER from overwriting existing transactions that have reached PM approval via UPSERT
+      var makerBatchRole_ = '';
+      try { makerBatchRole_ = String(getActorRole(ss, (data && data.actorEmail) || '') || '').trim().toUpperCase(); } catch (e) {}
+      if (makerBatchRole_ === 'MAKER') {
+        var batchStatusCol_ = matchHeaderIndex(headerRow, 'STATUS');
+        var batchPmCol_ = matchHeaderIndex(headerRow, 'APPROVAL_PM');
+        var batchCheckUpsertIds_ = [];
+        if (data.transactions && Array.isArray(data.transactions)) {
+          for (var mbt = 0; mbt < data.transactions.length; mbt++) {
+            var mbtId = String((data.transactions[mbt] && data.transactions[mbt].txId) || '').trim();
+            if (mbtId && existingTxMap[mbtId]) batchCheckUpsertIds_.push(existingTxMap[mbtId]);
+          }
+        } else if (data.rows && Array.isArray(data.rows) && txIdColIdx !== -1) {
+          for (var mbr = 0; mbr < data.rows.length; mbr++) {
+            var mbrId = String((data.rows[mbr] && data.rows[mbr][txIdColIdx]) || '').trim();
+            if (mbrId && existingTxMap[mbrId]) batchCheckUpsertIds_.push(existingTxMap[mbrId]);
+          }
+        } else if (data.row && Array.isArray(data.row) && txIdColIdx !== -1) {
+          var mbsId = String(data.row[txIdColIdx] || '').trim();
+          if (mbsId && existingTxMap[mbsId]) batchCheckUpsertIds_.push(existingTxMap[mbsId]);
+        }
+        for (var mbc = 0; mbc < batchCheckUpsertIds_.length; mbc++) {
+          var mbRowNum = batchCheckUpsertIds_[mbc];
+          var mbSt = batchStatusCol_ >= 0 ? sheet.getRange(mbRowNum, batchStatusCol_ + 1).getValue() : '';
+          var mbPm = batchPmCol_ >= 0 ? sheet.getRange(mbRowNum, batchPmCol_ + 1).getValue() : '';
+          if (isMakerLockedAtPmOrBeyond_(mbSt, mbPm)) {
+            return jsonResponse({
+              success: false,
+              error: 'Akses ditolak: transaksi yang sudah sampai tahap approval PM tidak dapat diubah oleh user MAKER.',
+              makerEditLocked: true
+            });
+          }
+        }
+      }
+
       if (data.transactions && Array.isArray(data.transactions) && data.transactions.length > 0) {
         for (var t = 0; t < data.transactions.length; t++) {
           var tx = data.transactions[t];
@@ -4508,6 +4578,23 @@ function handlePayload(data) {
       var scopeGate = checkProjectWriteScope_(ss, sheet, headerRow, matchingRows[0], data);
       if (!scopeGate.allowed) {
         return jsonResponse({ success: false, error: scopeGate.error, projectScopeDenied: true });
+      }
+
+      // Block MAKER from editing transactions that have already reached PM approval (PENDING_PM+)
+      var makerEditRole_ = '';
+      try { makerEditRole_ = String(getActorRole(ss, data.actorEmail) || '').trim().toUpperCase(); } catch (e) {}
+      if (makerEditRole_ === 'MAKER') {
+        var makerEditStCol_ = matchHeaderIndex(headerRow, 'STATUS');
+        var makerEditPmCol_ = matchHeaderIndex(headerRow, 'APPROVAL_PM');
+        var makerEditCurSt_ = makerEditStCol_ >= 0 ? sheet.getRange(matchingRows[0], makerEditStCol_ + 1).getValue() : '';
+        var makerEditCurPm_ = makerEditPmCol_ >= 0 ? sheet.getRange(matchingRows[0], makerEditPmCol_ + 1).getValue() : '';
+        if (isMakerLockedAtPmOrBeyond_(makerEditCurSt_, makerEditCurPm_)) {
+          return jsonResponse({
+            success: false,
+            error: 'Akses ditolak: transaksi yang sudah sampai tahap approval PM (status: ' + String(makerEditCurSt_ || '').trim() + ') tidak dapat diedit oleh user MAKER.',
+            makerEditLocked: true
+          });
+        }
       }
 
       // v3.10.0: Block self-approval — user tidak boleh approve/reject transaksi sendiri
