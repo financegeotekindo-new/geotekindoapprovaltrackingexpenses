@@ -1,5 +1,12 @@
 // Currency and number formatting utilities for GATE Petty Cash
 // Enforces Indonesian Rupiah thousand separator using dot (.) e.g. Rp 1.500.000
+import {
+  isDemoViewerMaskActive,
+  MASKED_NUMBER,
+  MASKED_NUMBER_ASCII,
+  MASKED_RUPIAH,
+  MASKED_RUPIAH_ASCII
+} from './demoViewerMask';
 
 /**
  * Formats an integer number with Indonesian dot (.) thousand separator.
@@ -106,7 +113,22 @@ export function parseCurrency(val: any): number {
  * Formats a number to Indonesian Rupiah with thousand separator using dot (.)
  * Example: 1500000 -> "Rp 1.500.000"
  */
-export function formatRupiah(val: number | string | undefined | null, options?: { showPrefix?: boolean; flow?: 'IN' | 'OUT' }): string {
+export function formatRupiah(
+  val: number | string | undefined | null,
+  options?: { showPrefix?: boolean; flow?: 'IN' | 'OUT'; asciiMask?: boolean; bypassMask?: boolean }
+): string {
+  if (!options?.bypassMask && isDemoViewerMaskActive()) {
+    const numMask = options?.asciiMask ? MASKED_NUMBER_ASCII : MASKED_NUMBER;
+    const rpMask = options?.asciiMask ? MASKED_RUPIAH_ASCII : MASKED_RUPIAH;
+    if (options?.showPrefix === false) {
+      return numMask;
+    }
+    if (options?.flow === 'IN') {
+      return `+ ${rpMask}`;
+    }
+    return rpMask;
+  }
+
   const num = parseCurrency(val);
   const prefix = options?.showPrefix === false ? '' : 'Rp ';
   const absFormatted = formatThousand(Math.abs(num));

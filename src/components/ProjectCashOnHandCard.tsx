@@ -18,6 +18,7 @@ import React from 'react';
 import { Wallet } from 'lucide-react';
 import { useLanguage } from '../utils/i18n';
 import { formatRupiah } from '../utils/formatters';
+import { isDemoViewerMaskActive } from '../utils/demoViewerMask';
 import { ScopingCashEntry } from '../services/projectScopingService';
 
 interface ProjectCashOnHandCardProps {
@@ -41,7 +42,8 @@ export const ProjectCashOnHandCard: React.FC<ProjectCashOnHandCardProps> = ({
     unassignedAmount
   );
 
-  const bar = (amount: number) => `${Math.max(2, Math.round((amount / maxAmount) * 100))}%`;
+  const bar = (amount: number) =>
+    isDemoViewerMaskActive() ? '0%' : `${Math.max(2, Math.round((amount / maxAmount) * 100))}%`;
 
   return (
     <div className="bg-white rounded-xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4">

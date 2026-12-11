@@ -137,7 +137,7 @@ export function renderVoucherPage(doc: jsPDF, tx: Transaction, preparedByName = 
   const totalAmount = isOutflow
     ? Math.max(0, (baseAmount + (effectivePpn || 0) - (effectiveWht || 0)) + (effectiveBc || 0))
     : baseAmount;
-  const amountStr = formatRupiah(totalAmount);
+  const amountStr = formatRupiah(totalAmount, { asciiMask: true });
 
   // Now write the Amount value at Y=55 (same Y as the 'Amount' label).
   doc.text(amountStr, leftValX, 55);
@@ -160,10 +160,10 @@ export function renderVoucherPage(doc: jsPDF, tx: Transaction, preparedByName = 
 
     const taxLines: string[] = ['*Additional Tax & Fee Information:'];
     if (isOutflow) {
-      taxLines.push(`Tax Base (DPP) : ${formatRupiah(baseAmount)}`);
+      taxLines.push(`Tax Base (DPP) : ${formatRupiah(baseAmount, { asciiMask: true })}`);
     }
     if (effectivePpn > 0) {
-      taxLines.push(`VAT ${ppnPctPdf}% : ${formatRupiah(effectivePpn)}`);
+      taxLines.push(`VAT ${ppnPctPdf}% : ${formatRupiah(effectivePpn, { asciiMask: true })}`);
     }
     if (effectiveWht > 0) {
       // v3.17.19 (F6): PPh Base row shows ONLY when the user actually entered a
@@ -174,10 +174,10 @@ export function renderVoucherPage(doc: jsPDF, tx: Transaction, preparedByName = 
       // fallback itself stays — whtPct still needs a denominator. Same gate as
       // PettyCashVoucherCard — print and screen must never diverge.
       if (whtMeta.whtBaseIsUserInput) {
-        taxLines.push(`PPh Base : ${formatRupiah(whtBasePdf)}`);
+        taxLines.push(`PPh Base : ${formatRupiah(whtBasePdf, { asciiMask: true })}`);
       }
       taxLines.push(
-        `WHT (${cleanWhtArticlePdf}) ${whtPctPdf}% : ${formatRupiah(effectiveWht)}` +
+        `WHT (${cleanWhtArticlePdf}) ${whtPctPdf}% : ${formatRupiah(effectiveWht, { asciiMask: true })}` +
         // v3.17.19 (F1): persisted article kept as-is, but a ratio conflict
         // must also print — plain ASCII marker because the bundled helvetica
         // font has no ⚠ glyph.
@@ -187,7 +187,7 @@ export function renderVoucherPage(doc: jsPDF, tx: Transaction, preparedByName = 
       );
     }
     if (effectiveBc > 0) {
-      taxLines.push(`Bank Charge : ${formatRupiah(effectiveBc)}`);
+      taxLines.push(`Bank Charge : ${formatRupiah(effectiveBc, { asciiMask: true })}`);
     }
     let yCursor = 80;
     for (const ln of taxLines) {

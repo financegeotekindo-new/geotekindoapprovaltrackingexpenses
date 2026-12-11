@@ -50,6 +50,7 @@ import {
   collectOwnedDepartments
 } from '../services/cashOnHandService';
 import { formatRupiah, formatToDmy, parseCurrency } from '../utils/formatters';
+import { formatPercentOrMasked, isDemoViewerMaskActive } from '../utils/demoViewerMask';
 import { CONTAINER_SPREADSHEET_ID } from '../services/sheetInspector';
 // v3.18.1: APPS_SCRIPT_WEBHOOK_CODE (raw webhook.gs import) removed — the
 // backend source no longer ships inside the frontend bundle. The "OPSI 3"
@@ -844,7 +845,7 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
                     <div className="flex items-center justify-between text-slate-600">
                       <span>{t.deptCashCardTransferLabel}</span>
                       <span className="font-mono font-bold text-slate-800">
-                        {dept.totalTransfer > 0 ? formatRupiah(dept.totalTransfer) : <span className="text-slate-400">Rp 0</span>}
+                        {dept.totalTransfer > 0 ? formatRupiah(dept.totalTransfer) : <span className="text-slate-400">{formatRupiah(0)}</span>}
                       </span>
                     </div>
                     <div className="flex items-center justify-between text-slate-600">
@@ -854,7 +855,7 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
                     <div className="flex items-center justify-between text-slate-600">
                       <span>{t.deptCashCardDirectLabel}</span>
                       <span className={`font-mono ${dept.directExpense > 0 ? 'font-bold text-rose-700' : 'text-slate-400 font-medium'}`}>
-                        {dept.directExpense > 0 ? `- ${formatRupiah(dept.directExpense)}` : 'Rp 0'}
+                        {dept.directExpense > 0 ? `- ${formatRupiah(dept.directExpense)}` : formatRupiah(0)}
                       </span>
                     </div>
                   </div>
@@ -863,14 +864,14 @@ export const DeptCashOnHandDashboard: React.FC<DeptCashOnHandDashboardProps> = (
                   <div className="space-y-1 pt-1 border-t border-slate-100">
                     <div className="flex items-center justify-between text-[11px] text-slate-500">
                       <span>{t.deptCashKpiUtilization}</span>
-                      <span className="font-bold text-slate-700 font-mono">{dept.utilization}%</span>
+                      <span className="font-bold text-slate-700 font-mono">{formatPercentOrMasked(dept.utilization)}</span>
                     </div>
                     <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
                       <div
                         className={`h-1.5 rounded-full transition-all duration-300 ${
                           isDeficit ? 'bg-rose-500' : isLow ? 'bg-amber-500' : 'bg-teal-600'
                         }`}
-                        style={{ width: `${Math.min(100, dept.utilization)}%` }}
+                        style={{ width: isDemoViewerMaskActive() ? '0%' : `${Math.min(100, dept.utilization)}%` }}
                       />
                     </div>
                   </div>

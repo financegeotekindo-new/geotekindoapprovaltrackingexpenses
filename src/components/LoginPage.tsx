@@ -1,24 +1,20 @@
 import React, { useState, useEffect } from 'react';
 import { Eye, EyeOff, AlertCircle, Mail, ChevronRight, KeyRound, CheckCircle2, RefreshCw, RotateCcw } from 'lucide-react';
 import { UserProfile } from '../types';
-import { useLanguage, LanguageSwitcher, googleAuthErrorText, adminVerifyErrorText } from '../utils/i18n';
+import { useLanguage, LanguageSwitcher } from '../utils/i18n';
 import { GeotekindoPolosLogo, GeoharbourPolosLogo } from './BrandLogos';
 import { GATE_LOGO_BASE64 } from '../constants/logoData';
 import {
   verifyUserPasswordViaWebhook,
-  changePasswordViaWebhook,
-  resetSuperAdminPasswordWithGoogle,
-  BOOTSTRAP_SUPER_ADMIN
+  changePasswordViaWebhook
 } from '../services/passwordService';
 import { storeLocalSession, clearLocalSession } from '../services/sessionService';
 import { getWebhookUrl, saveWebhookUrl, saveWebhookAuthKey } from '../services/autoSyncService';
 import { subscribeToSharedWorkspace, fetchSharedWorkspaceFromCloud } from '../services/firestoreService';
 import { resetAllLocalCacheAndReload, sanitizeWebhookUrl, getSiteWebhookDiagnostics } from '../config/webhookConfig';
 import { VERSION } from '../config/version';
+import { DEMO_VIEWER_PROFILE } from '../utils/demoViewerMask';
 import ResetCacheConfirmModal from './ResetCacheConfirmModal';
-// v3.16.0 Phase 2 — ADMIN-only Google Drive connection (optional OAuth layer).
-import { signInWithGooglePopup, getSharedDriveSession, saveSharedDriveSession, clearSharedDriveSession } from '../services/auth';
-import { verifyGoogleEmailIsAdmin } from '../services/webhookReadService';
 import { AnimatePresence } from 'framer-motion';
 import { AnimatedModalBackdrop, AnimatedModalCard } from './MotionPrimitives';
 
@@ -29,7 +25,13 @@ interface LoginPageProps {
 }
 
 export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, webhookUrl }) => {
-  const { t } = useLanguage();
+  const { t, setLanguage } = useLanguage();
+
+  // Always default the Login Page to English (GB) on mount; users can still
+  // switch languages freely with the LanguageSwitcher on the login screen.
+  useEffect(() => {
+    setLanguage('en');
+  }, []);
   const [hasWebhook, setHasWebhook] = useState<boolean>(() => {
     try {
       return getSiteWebhookDiagnostics().ok && Boolean(webhookUrl || getWebhookUrl());
@@ -101,9 +103,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, webhookUrl
   const [rememberMe, setRememberMe] = useState(() => localStorage.getItem('gate_remember_me') !== 'false');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-  const [showRequestAccess, setShowRequestAccess] = useState(false);
-  const [requestNote, setRequestNote] = useState('');
-  const [requestSent, setRequestSent] = useState(false);
   // v3.16.1 — Reset Cache now requires explicit confirmation before the
   // (whitelist-mode) cache reset runs.
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
@@ -121,140 +120,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, webhookUrl
   const [mustError, setMustError] = useState<string | null>(null);
   const [mustLoading, setMustLoading] = useState(false);
 
-  // v3.16.0 Phase 2 — ADMIN Google Drive connect (optional OAuth layer).
-  const [googleStatus, setGoogleStatus] = useState<'idle' | 'connecting' | 'verifying' | 'connected' | 'error'>('idle');
-  const [googleMsg, setGoogleMsg] = useState<string | null>(null);
-  const [connectedGoogleMeta, setConnectedGoogleMeta] = useState<{ email: string; displayName: string; photoURL?: string } | null>(null);
-  const [superAdminRecovering, setSuperAdminRecovering] = useState(false);
-
-  // Show current shared-drive connection status on mount.
-  useEffect(() => {
-    const shared = getSharedDriveSession();
-    if (shared.isConnected && shared.meta) {
-      setConnectedGoogleMeta(shared.meta);
-      setGoogleStatus('connected');
-    }
-  }, []);
-
-  const handleConnectGoogleDrive = async () => {
-    setGoogleMsg(null);
-    setGoogleStatus('connecting');
-    let res: { token: string; email: string; displayName: string; photoURL?: string };
-    try {
-      res = await signInWithGooglePopup();
-    } catch (e: any) {
-      setGoogleStatus('error');
-      // v3.16.0 P0 — auth.ts throws error CODES; display text comes from i18n.
-      setGoogleMsg(googleAuthErrorText(e, t));
-      return;
-    }
-    setGoogleStatus('verifying');
-    // Verify ADMIN via webhook `read_users` BEFORE persisting anything.
-    const admin = await verifyGoogleEmailIsAdmin(res.email).catch(() => ({ ok: false as const }));
-    if (!admin.ok) {
-      // Non-ADMIN (or unreadable Users): discard the token, save NOTHING.
-      setGoogleStatus('error');
-      // v3.16.0 P0 — code-based detail via i18n; reason stays debug-only.
-      setGoogleMsg(t.loginOnlyAdminCanConnectDrive + ' ' + adminVerifyErrorText(admin, t));
-      return;
-    }
-    const meta = { email: res.email, displayName: res.displayName, photoURL: res.photoURL };
-    saveSharedDriveSession(res.token, meta);
-    setConnectedGoogleMeta(meta);
-    setGoogleStatus('connected');
-  };
-
-  // v3.16.0 P2 — disconnect: clears the shared Drive session and resets state.
-  const handleDisconnectGoogleDrive = () => {
-    clearSharedDriveSession();
-    setConnectedGoogleMeta(null);
-    setGoogleMsg(null);
-    setGoogleStatus('idle');
-  };
-
-  // Recovery Super Admin: pakai Google OAuth finance.geotekindo@gmail.com untuk
-  // menyinkronkan ulang hash sandi default '1sampai8' ke tab Users lalu langsung masuk.
-  const handleRecoverSuperAdminViaGoogle = async () => {
+  const handleDemoAccountLogin = () => {
+    if (isLoading) return;
     setErrorMsg(null);
-    setSuperAdminRecovering(true);
-    try {
-      const shared = getSharedDriveSession();
-      let gToken =
-        shared.isConnected &&
-        shared.token &&
-        shared.meta?.email?.trim().toLowerCase() === BOOTSTRAP_SUPER_ADMIN.email
-          ? shared.token
-          : '';
-      let gEmail = shared.meta?.email?.trim().toLowerCase() || '';
-
-      if (!gToken || gEmail !== BOOTSTRAP_SUPER_ADMIN.email) {
-        const res = await signInWithGooglePopup();
-        gEmail = res.email.trim().toLowerCase();
-        if (gEmail !== BOOTSTRAP_SUPER_ADMIN.email) {
-          setErrorMsg(
-            `Akun Google yang dipilih (${res.email || '-'}) bukan Super Admin (${BOOTSTRAP_SUPER_ADMIN.email}).`
-          );
-          return;
-        }
-        gToken = res.token;
-        const meta = { email: res.email, displayName: res.displayName, photoURL: res.photoURL };
-        saveSharedDriveSession(res.token, meta);
-        setConnectedGoogleMeta(meta);
-        setGoogleStatus('connected');
-      }
-
-      let rec = await resetSuperAdminPasswordWithGoogle(gToken, gEmail, '1sampai8');
-      // Jika token Google tersimpan lama (expired/401), minta ulang popup Google sekali.
-      if (!rec.ok && rec.error && /HTTP 401|HTTP 403/i.test(rec.error)) {
-        const freshRes = await signInWithGooglePopup();
-        const freshEmail = freshRes.email.trim().toLowerCase();
-        if (freshEmail !== BOOTSTRAP_SUPER_ADMIN.email) {
-          setErrorMsg(
-            `Akun Google yang dipilih (${freshRes.email || '-'}) bukan Super Admin (${BOOTSTRAP_SUPER_ADMIN.email}).`
-          );
-          return;
-        }
-        const meta = {
-          email: freshRes.email,
-          displayName: freshRes.displayName,
-          photoURL: freshRes.photoURL
-        };
-        saveSharedDriveSession(freshRes.token, meta);
-        setConnectedGoogleMeta(meta);
-        setGoogleStatus('connected');
-        rec = await resetSuperAdminPasswordWithGoogle(freshRes.token, freshEmail, '1sampai8');
-      }
-
-      if (!rec.ok || !rec.profile) {
-        setErrorMsg(rec.error || 'Gagal memulihkan kata sandi Super Admin via Google.');
-        return;
-      }
-
-      setEmail(BOOTSTRAP_SUPER_ADMIN.email);
-      setPassword('1sampai8');
-      if (rememberMe) {
-        localStorage.setItem('gate_remembered_email', BOOTSTRAP_SUPER_ADMIN.email);
-        localStorage.setItem('gate_remember_me', 'true');
-      }
-
-      const session =
-        rec.token && rec.sessionId ? { token: rec.token, sessionId: rec.sessionId } : undefined;
-      if (session) {
-        storeLocalSession({
-          email: BOOTSTRAP_SUPER_ADMIN.email,
-          token: session.token,
-          sessionId: session.sessionId,
-          savedAt: new Date().toISOString()
-        });
-      } else {
-        clearLocalSession();
-      }
-      onLoginSuccess(rec.profile, session);
-    } catch (e: any) {
-      setErrorMsg(googleAuthErrorText(e, t));
-    } finally {
-      setSuperAdminRecovering(false);
-    }
+    clearLocalSession();
+    onLoginSuccess(DEMO_VIEWER_PROFILE, undefined);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -533,21 +403,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, webhookUrl
                 </div>
               </div>
               <div className="pt-1 border-t border-rose-200/60 flex flex-wrap items-center justify-end gap-2">
-                {email.trim().toLowerCase() === BOOTSTRAP_SUPER_ADMIN.email && (
-                  <button
-                    type="button"
-                    onClick={handleRecoverSuperAdminViaGoogle}
-                    disabled={superAdminRecovering || isLoading}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-70 rounded-md transition shadow-2xs"
-                  >
-                    <KeyRound className="w-3 h-3" />
-                    <span>
-                      {superAdminRecovering
-                        ? 'Memulihkan Super Admin...'
-                        : 'Pulihkan & Masuk via Google (1sampai8)'}
-                    </span>
-                  </button>
-                )}
                 <button
                   type="button"
                   onClick={() => setConfirmResetOpen(true)}
@@ -637,147 +492,56 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, webhookUrl
             </button>
           </form>
 
-          {/* Request Access & Help */}
+          {/* Request Access (WhatsApp) & Reset Cache */}
           <div className="border-t border-slate-100 pt-2.5 flex items-center justify-between text-xs text-slate-500">
-            {!showRequestAccess ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setShowRequestAccess(true)}
-                  className="text-emerald-700 hover:text-emerald-800 font-semibold hover:underline flex items-center gap-1.5 text-xs transition"
-                >
-                  <Mail className="w-3.5 h-3.5" />
-                  <span>{t.requestAccess}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmResetOpen(true)}
-                  className="text-[11px] text-slate-400 hover:text-slate-600 flex items-center gap-1 transition"
-                  title={t.verFreshResetCacheBtn}
-                >
-                  <RefreshCw className="w-3 h-3 text-slate-400" />
-                  <span>{t.verFreshResetCacheBtn}</span>
-                </button>
-              </>
-            ) : (
-              <div className="w-full bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-2">
-                <span className="text-xs font-semibold text-slate-700 block">{t.requestAccessTitle}</span>
-                <textarea
-                  value={requestNote}
-                  onChange={e => setRequestNote(e.target.value)}
-                  placeholder="Nama, departemen, proyek..."
-                  className="w-full bg-white border border-slate-300 rounded-lg p-2 text-xs text-slate-800 outline-none focus:border-emerald-600"
-                  rows={2}
-                />
-                <div className="flex justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowRequestAccess(false)}
-                    className="px-2.5 py-1 rounded-lg bg-slate-200 text-[11px] font-medium text-slate-700 hover:bg-slate-300"
-                  >
-                    {t.cancel}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRequestSent(true);
-                      setTimeout(() => {
-                        setShowRequestAccess(false);
-                        setRequestSent(false);
-                        setRequestNote('');
-                      }, 1500);
-                    }}
-                    className="px-3 py-1 rounded-lg bg-[#00204A] hover:bg-[#002B7F] text-white text-[11px] font-semibold transition"
-                  >
-                    {requestSent ? 'Terkirim!' : t.sendRequest}
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* v3.16.0 Phase 2 — Hubungkan Google Drive (Admin): optional ADMIN-only
-              OAuth layer. The Webhook login above stays the primary path for ALL
-              users; this block only connects the Shared Drive session, and only
-              after the signed-in email is verified ADMIN via webhook read_users. */}
-          <div className="border-t border-slate-100 pt-2.5 space-y-1.5">
+            <a
+              href="https://wa.me/6285720274340"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-emerald-700 hover:text-emerald-800 font-semibold hover:underline flex items-center gap-1.5 text-xs transition"
+            >
+              <Mail className="w-3.5 h-3.5" />
+              <span>{t.requestAccess}</span>
+            </a>
             <button
               type="button"
-              onClick={handleConnectGoogleDrive}
-              disabled={googleStatus === 'connecting' || googleStatus === 'verifying'}
-              className="w-full bg-white hover:bg-slate-50 disabled:opacity-70 border border-slate-300 rounded-xl py-2 px-3 flex items-center justify-center gap-2.5 text-xs font-semibold text-slate-700 transition shadow-xs"
+              onClick={() => setConfirmResetOpen(true)}
+              className="text-[11px] text-slate-400 hover:text-slate-600 flex items-center gap-1 transition cursor-pointer"
+              title={t.verFreshResetCacheBtn}
             >
-              <svg width="15" height="15" viewBox="0 0 48 48" aria-hidden="true">
-                <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
-                <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
-                <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
-                <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
-              </svg>
-              {/* v3.16.0 P2 — loading spinner while connecting/verifying */}
-              {(googleStatus === 'connecting' || googleStatus === 'verifying') && (
-                <span
-                  className="inline-block w-3.5 h-3.5 border-2 border-slate-300 border-t-slate-700 rounded-full animate-spin"
-                  aria-hidden="true"
-                />
-              )}
-              <span>
-                {googleStatus === 'connecting'
-                  ? t.loginOpeningGoogleLogin
-                  : googleStatus === 'verifying'
-                  ? t.loginVerifyingAdmin
-                  : t.loginConnectGoogleDriveAdmin}
-              </span>
+              <RefreshCw className="w-3 h-3 text-slate-400" />
+              <span>{t.verFreshResetCacheBtn}</span>
             </button>
-            <p
-              className={`text-[11px] text-center leading-snug max-w-full ${
-                googleStatus === 'connected'
-                  ? 'text-emerald-700 font-semibold truncate'
-                  : googleStatus === 'error'
-                  ? 'text-rose-600'
-                  : 'text-slate-400'
-              }`}
-              title={
-                googleStatus === 'connected' && connectedGoogleMeta
-                  ? connectedGoogleMeta.email
-                  : undefined
-              }
+          </div>
+
+          {/* Neat Demo Account (DEMO VIEWER) Quick Login */}
+          <div className="border-t border-slate-100 pt-3">
+            <button
+              type="button"
+              onClick={handleDemoAccountLogin}
+              disabled={isLoading}
+              className="w-full group bg-slate-50 hover:bg-emerald-50/80 disabled:opacity-60 border border-slate-200 hover:border-emerald-300 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3 text-left transition cursor-pointer shadow-2xs"
             >
-              {googleStatus === 'connected' && connectedGoogleMeta
-                ? t('loginConnectedAs', { email: connectedGoogleMeta.email })
-                : googleStatus === 'error' && googleMsg
-                ? googleMsg
-                : googleStatus === 'connecting'
-                ? t.loginOpeningGoogleLogin
-                : googleStatus === 'verifying'
-                ? t.loginVerifyingAdmin
-                : t.loginNotConnectedAdminNote}
-            </p>
-            {/* v3.16.0 P2 — Disconnect action, only while connected */}
-            {googleStatus === 'connected' && (
-              <button
-                type="button"
-                onClick={handleDisconnectGoogleDrive}
-                className="w-full text-[11px] font-medium text-slate-500 hover:text-rose-600 underline underline-offset-2 transition"
-              >
-                {t.loginDisconnect}
-              </button>
-            )}
-            {(email.trim().toLowerCase() === BOOTSTRAP_SUPER_ADMIN.email ||
-              connectedGoogleMeta?.email?.trim().toLowerCase() === BOOTSTRAP_SUPER_ADMIN.email) && (
-              <button
-                type="button"
-                onClick={handleRecoverSuperAdminViaGoogle}
-                disabled={superAdminRecovering || isLoading}
-                className="w-full mt-1 py-1.5 px-3 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-60 text-[11px] font-semibold text-emerald-800 transition flex items-center justify-center gap-1.5"
-              >
-                <KeyRound className="w-3.5 h-3.5" />
-                <span>
-                  {superAdminRecovering
-                    ? 'Memulihkan Super Admin...'
-                    : 'Pulihkan Kata Sandi Super Admin via Google (1sampai8)'}
-                </span>
-              </button>
-            )}
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-lg bg-[#00204A]/10 group-hover:bg-emerald-600 text-[#00204A] group-hover:text-white flex items-center justify-center flex-shrink-0 transition">
+                  <Eye className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-xs font-bold text-[#00204A] group-hover:text-emerald-900 transition">
+                      {t.loginDemoAccountBtn}
+                    </span>
+                    <span className="text-[10px] font-mono font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-slate-200/80 group-hover:bg-emerald-100 text-slate-600 group-hover:text-emerald-800 transition">
+                      {t.loginDemoAccountBadge}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                    {t.loginDemoAccountSub}
+                  </p>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-emerald-600 group-hover:translate-x-0.5 transition flex-shrink-0" />
+            </button>
           </div>
         </div>
       </main>

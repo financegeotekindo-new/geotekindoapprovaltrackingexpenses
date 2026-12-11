@@ -271,6 +271,11 @@ import {
 // v3.17.13 (Batch C DL-01): voucher tax math extracted from the two duplicated
 // inline blocks (expense-form preview panel + submit-warning voucher table).
 import { computeVoucherTaxes } from './utils/computeVoucherTaxes';
+import {
+  isDemoViewerUser,
+  setDemoViewerMaskActive,
+  MASKED_RUPIAH
+} from './utils/demoViewerMask';
 import { GateLogoIcon } from './components/BrandLogos';
 import { GATE_LOGO_BASE64 } from './constants/logoData';
 
@@ -299,6 +304,9 @@ export default function App() {
   const lastLoginAtRef = useRef<number>(0);
 
   const user = currentUser || FALLBACK_EMPTY_USER;
+  const isDemoViewer = isDemoViewerUser(currentUser);
+  // Keep centralized display mask synchronized during render so Demo Viewer never sees raw figures flash.
+  setDemoViewerMaskActive(isDemoViewer);
   // v3.16.4: 'projects' tab added — only reachable when the project-scoping
   // flag is ON and the user is Admin-or-above (guarded below + in navGroups).
   // v3.18.7: Synchronized with browser hash routing (#/dashboard, #/transaksi, etc.)
@@ -1825,6 +1833,10 @@ export default function App() {
 
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isDemoViewer) {
+      showToast(t.demoViewerSubmitBlocked, 'err');
+      return;
+    }
     if (isSubmittingForm) return;
 
     if (!formProject) {
@@ -1854,6 +1866,11 @@ export default function App() {
   };
 
   const executeFormSubmit = async () => {
+    if (isDemoViewer) {
+      setShowSubmitWarningModal(false);
+      showToast(t.demoViewerSubmitBlocked, 'err');
+      return;
+    }
     if (isSubmittingForm) return;
 
     const rawAmt = Number(formAmount.replace(/\D/g, ''));
@@ -2422,6 +2439,10 @@ export default function App() {
 
   const handleTopUpSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isDemoViewer) {
+      showToast(t.demoViewerSubmitBlocked, 'err');
+      return;
+    }
     const rawAmt = Number(topUpAmount.replace(/\D/g, ''));
     if (!rawAmt || rawAmt <= 0) {
       showToast('Nominal dana masuk harus lebih besar dari 0', 'err');
@@ -3379,6 +3400,7 @@ export default function App() {
   ];
 
   const handleLogout = () => {
+    setDemoViewerMaskActive(false);
     setCurrentUser(null);
     try {
       localStorage.removeItem('gate_active_user_v1');
@@ -4476,27 +4498,23 @@ export default function App() {
           })()}
 
           {/* VIEWER READ-ONLY NOTICE */}
-          {user.role === 'VIEWER' && (
+          {isDemoViewer && (
             <div className="w-full mb-5 p-3 rounded-xl bg-slate-50 border border-slate-300 text-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
               <div className="flex items-center gap-3">
                 <div className="w-8 h-8 rounded-lg bg-slate-200 text-slate-600 flex items-center justify-center font-bold text-xs flex-shrink-0">
                   <ShieldCheck className="w-4 h-4 text-slate-600" />
                 </div>
                 <div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-bold text-xs text-[#00204A]">
-                      {language === 'zh' ? '观察员模式（只读）' : language === 'en' ? 'Viewer Mode (Read-Only)' : 'Mode Peninjau (Read-Only)'}
+                      {t.demoViewerBannerTitle}
                     </span>
                     <span className="px-1.5 py-0.2 rounded text-[10px] font-mono bg-slate-200 text-slate-700 font-semibold">
                       {user.email}
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
-                    {language === 'zh'
-                      ? '仅限查看报表、凭证状态及票据档案。'
-                      : language === 'en'
-                        ? 'Read-only access to reports, voucher status, and receipt archives.'
-                        : 'Akses hanya untuk melihat laporan, status voucher, dan arsip nota.'}
+                    {t.demoViewerBannerDesc}
                   </p>
                 </div>
               </div>
@@ -4558,7 +4576,7 @@ export default function App() {
                           dashboardProjectFilter === p.code ? 'text-teal-50' : 'text-slate-500'
                         }`}
                       >
-                        Rp {(p.balance / 1000000).toFixed(1)}M
+                        {isDemoViewer ? MASKED_RUPIAH : `Rp ${(p.balance / 1000000).toFixed(1)}M`}
                       </span>
                     </button>
                   ))}
@@ -5000,12 +5018,10 @@ export default function App() {
                 </div>
               </div>
 
-              {user.role === 'VIEWER' && (
+              {isDemoViewer && (
                 <div className="p-2.5 bg-cyan-50 border border-cyan-300 rounded-xl text-xs text-cyan-950 flex items-center gap-2">
                   <Sparkles className="w-4 h-4 text-cyan-700 flex-shrink-0" />
-                  <span>
-                    <strong>Mode Baca:</strong> Simpan transaksi dinonaktifkan.
-                  </span>
+                  <span>{t.demoViewerFormNotice}</span>
                 </div>
               )}
 
@@ -5481,10 +5497,21 @@ export default function App() {
                 </div>
 
                 {/* Submit Action */}
-                {user.role === 'VIEWER' ? (
-                  <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900 flex items-center justify-between">
-                    <span>Mode Peninjau: Simpan transaksi dinonaktifkan.</span>
-                    <span className="font-bold text-amber-800">Hanya Baca</span>
+                {isDemoViewer ? (
+                  <div className="space-y-2">
+                    <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900 flex items-center justify-between gap-2">
+                      <span>{t.demoViewerFormNotice}</span>
+                      <span className="font-bold text-amber-800 whitespace-nowrap">{t.demoViewerReadOnlyTag}</span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled
+                      title={t.demoViewerSubmitBlocked}
+                      className="w-full bg-slate-200 text-slate-500 py-3 rounded-xl font-bold text-xs sm:text-sm cursor-not-allowed flex items-center justify-center gap-2"
+                    >
+                      <Send className="w-4 h-4" />
+                      <span>{t.submitBtn} ({t.demoViewerReadOnlyTag})</span>
+                    </button>
                   </div>
                 ) : (
                   <button
@@ -8117,7 +8144,7 @@ export default function App() {
                               <td className="py-1.5 px-2.5 font-sans font-medium text-slate-800 whitespace-nowrap">{t.vendor}</td>
                               <td className="py-1.5 px-2.5 font-sans text-slate-600 truncate max-w-xs">{t.description}</td>
                               <td className="py-1.5 px-2.5 text-right font-bold text-[#00204A] whitespace-nowrap">
-                                Rp {t.paidIdr.toLocaleString('id-ID')}
+                                {formatRupiah(t.paidIdr)}
                               </td>
                               <td className="py-1.5 px-2.5 whitespace-nowrap">
                                 {t.txId.startsWith('PREVIEW_UNMIGRATED') ? (
@@ -9072,10 +9099,12 @@ export default function App() {
                 </button>
                 <button
                   type="submit"
-                  className="btn-tactile w-full sm:w-auto px-4 py-2 rounded-xl bg-[#0F9E8E] hover:bg-[#0C8678] text-white font-semibold text-xs flex items-center justify-center gap-1.5 shadow-xs text-center"
+                  disabled={isDemoViewer}
+                  title={isDemoViewer ? t.demoViewerSubmitBlocked : undefined}
+                  className="btn-tactile w-full sm:w-auto px-4 py-2 rounded-xl bg-[#0F9E8E] hover:bg-[#0C8678] disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed text-white font-semibold text-xs flex items-center justify-center gap-1.5 shadow-xs text-center"
                 >
                   <Coins className="w-3.5 h-3.5" />
-                  <span>{t.topUpSubmitBtn}</span>
+                  <span>{isDemoViewer ? `${t.topUpSubmitBtn} (${t.demoViewerReadOnlyTag})` : t.topUpSubmitBtn}</span>
                 </button>
               </div>
             </form>
@@ -9450,7 +9479,7 @@ export default function App() {
                     <div className="flex items-center justify-between">
                       <span className="text-slate-500">{t.colAmount}</span>
                       <span className="font-mono tabular-nums font-bold text-sm text-[#00A859]">
-                        Rp {(Number(feishuQuickTargetTx.paidIdr || feishuQuickTargetTx.receivedIdr || 0)).toLocaleString('id-ID')}
+                        {formatRupiah(Number(feishuQuickTargetTx.paidIdr || feishuQuickTargetTx.receivedIdr || 0))}
                       </span>
                     </div>
                     <div className="flex items-center justify-between">

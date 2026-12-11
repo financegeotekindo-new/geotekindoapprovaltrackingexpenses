@@ -1,6 +1,19 @@
 # Changelog
 All notable changes to this project will be documented in this file.
 
+## [v3.18.8] - 2026-12-11
+### Mode Demo Viewer Tersensor, Perapihan Halaman Login, Tombol Demo Account Multibahasa & Default Bahasa Inggris
+Pembaruan fokus pada pengalaman demo publik/viewer dan tampilan halaman login yang lebih bersih tanpa mengubah backend Apps Script (`webhook.gs` tetap kompatibel penuh).
+- **Sensor Angka Terpusat untuk Demo Viewer (`src/utils/demoViewerMask.ts`, `src/utils/formatters.ts`, `src/services/pdfService.ts`, `src/App.tsx`, `src/components/DeptCashOnHandDashboard.tsx`, `src/components/ProjectCashOnHandCard.tsx`, `src/components/SummaryInquiryView.tsx`)**: saat login sebagai `cicipdulu@geotekindo.com` / peran `VIEWER`, seluruh angka nominal keuangan di Dashboard, Daftar Transaksi, Cash on Hand (termasuk persentase penyerapan & bar), Detail/Voucher A5, Cetak PDF (masking ASCII `Rp *******` agar aman di Helvetica jsPDF), Laporan, dan Tanya Summary otomatis disensor (`Rp •••••••`), sementara **keterangan transaksi dan lampiran nota (`attachment`) tetap dapat dilihat**.
+- **Akses Pratinjau Form Input Transaksi Tanpa Submit (`src/App.tsx`)**: akun Demo Viewer tetap dapat membuka menu **Input Transaksi** dan mencoba mengisi form, namun tombol kirim dinonaktifkan (*Read-Only*) dan `handleFormSubmit`, `executeFormSubmit`, serta `handleTopUpSubmit` memblokir pengiriman dengan notifikasi jelas.
+- **Perapihan Halaman Login & Tautan WhatsApp (`src/components/LoginPage.tsx`)**:
+  - Menghapus blok *Hubungkan Google Drive (Admin)*, status koneksi email admin, tombol *Putuskan koneksi*, serta tombol *Pulihkan Kata Sandi Super Admin via Google (1sampai8)* dari halaman login agar tampilan lebih ringkas dan rapi.
+  - Mengarahkan klik **Ajukan Akses / Request Access** langsung ke WhatsApp resmi (`https://wa.me/6285720274340`).
+- **Default Bahasa Inggris (GB) & Tombol Demo Account Multibahasa (`src/components/LoginPage.tsx`, `src/utils/i18n.tsx`)**:
+  - Halaman login kini selalu default ke bahasa Inggris (`en` / 🇬🇧), sambil tetap memungkinkan pengguna mengganti bahasa lewat `LanguageSwitcher`.
+  - Menambahkan tombol cepat **Demo Account / DEMO VIEWER** yang rapi di bagian bawah kartu login untuk masuk sekali klik ke akun Demo Viewer, dengan seluruh label tombol dan banner peninjau terhubung penuh ke `LanguageSwitcher` (`EN` / `ID` / `ZH`).
+- **Verifikasi**: menambahkan suite uji `scripts/verify-demo-viewer-and-login.test.ts`; seluruh uji `bun test`, `tsc --noEmit`, dan `vite build` terverifikasi hijau. **Versi**: `src/config/version.ts`, `public/version.json`, `webhook.gs`, `CHANGELOG.md` → v3.18.8.
+
 ## [v3.18.7] - 2026-12-10
 ### Peningkatan Bertahap UI/UX, Navigasi URL Hash, Responsivitas Mobile, Code Splitting & Optimasi Daftar Transaksi Besar
 Peningkatan bertahap dan aman tanpa mengubah alur kerja harian maupun backend Google Sheets & Apps Script (`webhook.gs` dan skema tabel tidak diubah).

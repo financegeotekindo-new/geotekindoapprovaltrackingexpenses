@@ -31,6 +31,7 @@ import {
 import { Transaction, UserProfile } from '../types';
 import { useLanguage } from '../utils/i18n';
 import { formatRupiah, parseCurrency } from '../utils/formatters';
+import { isDemoViewerMaskActive } from '../utils/demoViewerMask';
 import { normalizeToStandardCategory, CATEGORIES } from '../services/coaEngine';
 // v3.15.7 FIX-2: single source of truth for department-name normalization
 // (same one App.tsx's main-dashboard filter chain uses).
@@ -334,13 +335,13 @@ export const SummaryInquiryView: React.FC<SummaryInquiryViewProps> = ({
 
     if (hasFullDeptAccess) {
       welcomeText = `**Ringkasan Kas Konsolidasi:**\n` +
-        `- **Masuk:** Rp ${stats.totalInflow.toLocaleString('id-ID')}\n` +
-        `- **Pengeluaran:** Rp ${stats.totalExpenses.toLocaleString('id-ID')}\n` +
-        `- **Saldo:** Rp ${stats.balance.toLocaleString('id-ID')}\n` +
+        `- **Masuk:** ${formatRupiah(stats.totalInflow)}\n` +
+        `- **Pengeluaran:** ${formatRupiah(stats.totalExpenses)}\n` +
+        `- **Saldo:** ${formatRupiah(stats.balance)}\n` +
         `- **Menunggu:** ${stats.pendingSmCount} (Site Manager) · ${stats.pendingPmCount} (Project Manager)`;
     } else {
       welcomeText = `**Ringkasan ${currentUser.department}:**\n` +
-        `- **Pengeluaran:** Rp ${stats.totalExpenses.toLocaleString('id-ID')}\n` +
+        `- **Pengeluaran:** ${formatRupiah(stats.totalExpenses)}\n` +
         `- **Transaksi:** ${stats.totalCount} voucher (${stats.approvedCount} disetujui, ${stats.pendingSmCount + stats.pendingPmCount} menunggu)`;
     }
 
@@ -550,7 +551,7 @@ export const SummaryInquiryView: React.FC<SummaryInquiryViewProps> = ({
           `Total pengeluaran tercatat: **${formatRupiah(catSum)}** (${catMatchingTxs.length} voucher).\n\n`;
 
         if (catMatchingTxs.length === 0) {
-          answer += `⚪ *Belum ada transaksi pengeluaran kas kecil yang tercatat untuk kategori ini pada filter aktif (Rp 0).*`;
+          answer += `⚪ *Belum ada transaksi pengeluaran kas kecil yang tercatat untuk kategori ini pada filter aktif (${formatRupiah(0)}).*`;
         } else {
           answer += `| No | Tanggal | No Voucher | Rekanan / Payee | Deskripsi Riil | Nominal (IDR) | Status |\n` +
             `|:---|:---|:---|:---|:---|:---|:---|\n`;
@@ -669,7 +670,11 @@ export const SummaryInquiryView: React.FC<SummaryInquiryViewProps> = ({
             `|:---|:---|:---|:---|:---|\n`;
 
           deptEntries.forEach(([deptName, dData], idx) => {
-            const pct = stats.totalExpenses > 0 ? ((dData.amount / stats.totalExpenses) * 100).toFixed(1) : '0';
+            const pct = isDemoViewerMaskActive()
+              ? '••'
+              : stats.totalExpenses > 0
+                ? ((dData.amount / stats.totalExpenses) * 100).toFixed(1)
+                : '0';
             answer += `| ${idx + 1} | **${deptName}** | ${formatRupiah(dData.amount)} | ${pct}% | ${dData.count} |\n`;
           });
 
@@ -692,7 +697,11 @@ export const SummaryInquiryView: React.FC<SummaryInquiryViewProps> = ({
 
           CATEGORIES.forEach((catName, idx) => {
             const cData = stats.categoryMap[catName] || { amount: 0, count: 0 };
-            const pct = stats.totalExpenses > 0 ? ((cData.amount / stats.totalExpenses) * 100).toFixed(1) : '0';
+            const pct = isDemoViewerMaskActive()
+              ? '••'
+              : stats.totalExpenses > 0
+                ? ((cData.amount / stats.totalExpenses) * 100).toFixed(1)
+                : '0';
             const statusIcon = cData.amount > 0 ? '🟢' : '⚪';
             answer += `| ${idx + 1} | ${statusIcon} **${catName}** | ${formatRupiah(cData.amount)} | ${pct}% | ${cData.count} tx |\n`;
           });
@@ -1086,7 +1095,11 @@ export const SummaryInquiryView: React.FC<SummaryInquiryViewProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 {CATEGORIES.map(cat => {
                   const catData = stats.categoryMap[cat] || { amount: 0, count: 0 };
-                  const pct = stats.totalExpenses > 0 ? ((catData.amount / stats.totalExpenses) * 100).toFixed(1) : '0';
+                  const pct = isDemoViewerMaskActive()
+                    ? '••'
+                    : stats.totalExpenses > 0
+                      ? ((catData.amount / stats.totalExpenses) * 100).toFixed(1)
+                      : '0';
                   const hasExpense = catData.amount > 0;
                   return (
                     <button

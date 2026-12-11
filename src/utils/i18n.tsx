@@ -80,6 +80,14 @@ export interface Translations {
   cancel: string;
   accessDenied: string;
   invalidCreds: string;
+  loginDemoAccountBtn: string;
+  loginDemoAccountSub: string;
+  loginDemoAccountBadge: string;
+  demoViewerBannerTitle: string;
+  demoViewerBannerDesc: string;
+  demoViewerFormNotice: string;
+  demoViewerReadOnlyTag: string;
+  demoViewerSubmitBlocked: string;
 
   // Dashboard Metrics
   cashBalance: string;
@@ -1071,6 +1079,14 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     cancel: 'Batal',
     accessDenied: 'Akses Ditolak',
     invalidCreds: 'Email atau password salah.',
+    loginDemoAccountBtn: 'Masuk Akun Demo',
+    loginDemoAccountSub: 'Coba tampilan dashboard & form (nominal disensor)',
+    loginDemoAccountBadge: 'DEMO VIEWER',
+    demoViewerBannerTitle: 'Mode Demo Viewer (Hanya Baca)',
+    demoViewerBannerDesc: 'Semua angka nominal keuangan disensor. Keterangan transaksi, lampiran nota, dan pratinjau form input tetap dapat dilihat.',
+    demoViewerFormNotice: 'Mode Demo Viewer: Anda dapat membuka dan mencoba mengisi form, namun pengiriman transaksi dinonaktifkan.',
+    demoViewerReadOnlyTag: 'Hanya Baca',
+    demoViewerSubmitBlocked: 'Akun Demo Viewer hanya dapat melihat tampilan form dan tidak dapat mengirim transaksi.',
 
     cashBalance: 'Saldo Kas',
     totalExpenses: 'Pengeluaran',
@@ -2043,6 +2059,14 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     cancel: 'Cancel',
     accessDenied: 'Access Denied',
     invalidCreds: 'Invalid email or password.',
+    loginDemoAccountBtn: 'Demo Account Login',
+    loginDemoAccountSub: 'Explore dashboard & input form (figures masked)',
+    loginDemoAccountBadge: 'DEMO VIEWER',
+    demoViewerBannerTitle: 'Demo Viewer Mode (Read-Only)',
+    demoViewerBannerDesc: 'All financial figures are masked. Descriptions, receipt attachments, and input form preview remain visible.',
+    demoViewerFormNotice: 'Demo Viewer Mode: You can open and explore this form, but transaction submission is disabled.',
+    demoViewerReadOnlyTag: 'Read-Only',
+    demoViewerSubmitBlocked: 'Demo Viewer account can preview the form only and cannot submit transactions.',
 
     cashBalance: 'Cash Balance',
     totalExpenses: 'Expenses',
@@ -3015,6 +3039,14 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     cancel: '取消',
     accessDenied: '访问被拒',
     invalidCreds: '邮箱或密码错误。',
+    loginDemoAccountBtn: '体验演示账号登录',
+    loginDemoAccountSub: '预览看板与填单界面（财务金额已脱敏）',
+    loginDemoAccountBadge: '演示访客',
+    demoViewerBannerTitle: '演示访客模式（只读）',
+    demoViewerBannerDesc: '所有财务金额均已脱敏。交易说明、票据附件及填单界面预览仍可正常查看。',
+    demoViewerFormNotice: '演示访客模式：您可打开并体验填写此表单，但已禁用提交功能。',
+    demoViewerReadOnlyTag: '只读模式',
+    demoViewerSubmitBlocked: '演示访客账号仅可预览表单，无法提交交易。',
 
     cashBalance: '现金余额',
     totalExpenses: '累计支出',
@@ -3995,7 +4027,7 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     } catch {
       // Safe fallback
     }
-    return 'id';
+    return 'en';
   });
 
   const setLanguage = (lang: Language) => {
