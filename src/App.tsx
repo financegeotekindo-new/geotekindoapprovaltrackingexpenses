@@ -3306,8 +3306,8 @@ export default function App() {
     );
   };
 
-  const renderVoucherCard = (tx: Transaction) => (
-    <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5 sm:p-4 w-full max-w-full overflow-hidden">
+  const renderVoucherCard = (tx: Transaction, compact = false) => (
+    <div className="bg-white border border-slate-200 rounded-xl p-3.5 sm:p-4 w-full min-w-0">
       <PettyCashVoucherCard
         tx={tx}
         allTransactions={transactions}
@@ -3319,71 +3319,71 @@ export default function App() {
           setTransactions(getTransactions());
         }}
         showToolbar={true}
+        compact={compact}
       />
     </div>
   );
 
   const renderAttachmentPreview = (tx: Transaction, isCompact = false) => {
     const rawAtt = tx.attachmentUrls || (tx.attachmentIds && (tx.attachmentIds.includes('http') || tx.attachmentIds.includes('drive.google.com') || extractDriveFileId(tx.attachmentIds)) ? tx.attachmentIds : '');
-    const fileId = extractDriveFileId(rawAtt);
     const cleanUrl = extractCleanUrl(rawAtt);
     const embedUrl = getEmbedPreviewUrl(cleanUrl);
     const docsUrl = getDocsViewerFallbackUrl(cleanUrl);
 
     return (
-      <div className="space-y-3 bg-slate-50 border border-slate-200 rounded-xl p-2.5 sm:p-4 w-full max-w-full overflow-hidden">
-        {/* Header Toolbar */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b border-slate-200 pb-2.5">
-          <div className="space-y-0.5 min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="px-2 py-0.5 rounded bg-teal-100 text-teal-800 font-bold text-[10px] uppercase tracking-wider">
-                2. Lampiran Bukti
+      <div className="space-y-3 bg-white border border-slate-200 rounded-xl p-3.5 sm:p-4 w-full min-w-0">
+        {/* Clean 2-Row Header Toolbar (never overlaps in split view) */}
+        <div className="space-y-2 border-b border-slate-200 pb-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-xs font-bold text-[#00204A] whitespace-nowrap">
+                2. Lampiran Nota &amp; Kwitansi
               </span>
-              <span className="text-xs font-bold text-[#00204A]">Nota &amp; Kwitansi Pembayaran</span>
               {tx.attachmentIds && (
-                <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[10px] font-semibold border border-slate-200 truncate max-w-[200px]" title={tx.attachmentIds}>
-                  {tx.attachmentIds}
-                </span>
+                <>
+                  <span className="text-slate-300" aria-hidden="true">·</span>
+                  <span
+                    className="text-[11px] font-mono text-slate-500 truncate max-w-[160px]"
+                    title={tx.attachmentIds}
+                  >
+                    {tx.attachmentIds}
+                  </span>
+                </>
               )}
             </div>
-            <span className="text-[11px] font-mono text-slate-500 truncate max-w-full block">
-              {cleanUrl || tx.attachmentIds || 'Belum ada file lampiran nota'}
-            </span>
-          </div>
 
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-1.5 w-full sm:w-auto">
-            {cleanUrl && (
-              <a
-                href={cleanUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="w-full sm:w-auto px-3 py-1.5 bg-[#00204A] hover:bg-[#002B7F] text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition text-center"
-                title="Buka langsung di Google Drive"
-              >
-                <ExternalLink className="w-3.5 h-3.5 text-teal-300" />
-                <span>Buka di Google Drive</span>
-              </a>
-            )}
-            <div className="flex items-center gap-1.5 w-full sm:w-auto flex-wrap">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {cleanUrl && (
+                <a
+                  href={cleanUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-2.5 py-1.5 bg-[#00204A] hover:bg-[#002B7F] text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition whitespace-nowrap"
+                  title="Buka langsung di Google Drive"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 text-teal-300" />
+                  <span>Buka Drive</span>
+                </a>
+              )}
               {canUserEditTransaction(user, tx) && (
                 <>
                   <button
                     type="button"
                     onClick={() => setEditingTx(tx)}
-                    className="flex-1 sm:flex-initial px-2.5 py-1.5 bg-[#0F9E8E] hover:bg-[#0C8678] text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition shadow-xs text-center"
+                    className="px-2.5 py-1.5 bg-[#0F9E8E] hover:bg-[#0C8678] text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1 transition whitespace-nowrap"
                     title="Upload atau Scan File Nota Baru"
                   >
                     <Paperclip className="w-3 h-3" />
-                    <span>+ Upload / Scan Nota</span>
+                    <span>Upload Nota</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setIsEditingAttachmentUrl(!isEditingAttachmentUrl)}
-                    className="flex-1 sm:flex-initial px-2.5 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-lg text-xs font-semibold flex items-center justify-center gap-1 transition shadow-xs text-center"
+                    className="px-2.5 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 rounded-lg text-xs font-semibold inline-flex items-center gap-1 transition whitespace-nowrap"
                     title="Ubah tautan nota"
                   >
                     <FolderOpen className="w-3 h-3 text-teal-600" />
-                    <span>{isEditingAttachmentUrl ? 'Batal' : 'Ubah Link'}</span>
+                    <span>{isEditingAttachmentUrl ? 'Batal' : 'Link'}</span>
                   </button>
                 </>
               )}
@@ -3392,7 +3392,7 @@ export default function App() {
                   type="button"
                   onClick={handleRefreshAttachmentFromSheet}
                   disabled={isRefreshingCurrentTx}
-                  className="flex-1 sm:flex-initial px-2.5 py-1.5 bg-teal-50 hover:bg-teal-100 text-[#0F9E8E] border border-teal-200 rounded-lg text-xs font-semibold flex items-center justify-center gap-1 transition text-center"
+                  className="px-2.5 py-1.5 bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg text-xs font-semibold inline-flex items-center gap-1 transition whitespace-nowrap disabled:opacity-50"
                   title="Tarik kembali link nota dari Google Sheets"
                 >
                   <RefreshCw className={`w-3 h-3 ${isRefreshingCurrentTx ? 'animate-spin' : ''}`} />
@@ -3401,19 +3401,21 @@ export default function App() {
               )}
             </div>
           </div>
+
+          <p className="text-[11px] font-mono text-slate-400 truncate" title={cleanUrl || tx.attachmentIds || ''}>
+            {cleanUrl || tx.attachmentIds || 'Belum ada file lampiran nota'}
+          </p>
         </div>
 
         {/* Edit / Paste Google Drive URL Inline Box */}
         {(isEditingAttachmentUrl || !tx.attachmentUrls) && canUserEditTransaction(user, tx) && (
-          <div className="p-3 bg-teal-50/70 border border-teal-200 rounded-xl space-y-2 w-full max-w-full">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-teal-900 flex items-center gap-1.5">
-                <Paperclip className="w-3.5 h-3.5 text-teal-700" />
-                <span>Perbarui / Tempel Tautan Nota (Google Drive)</span>
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-600 leading-relaxed">
-              Tempelkan link file PDF atau foto nota dari Google Drive Anda di bawah ini:
+          <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2 w-full">
+            <span className="text-xs font-bold text-[#00204A] flex items-center gap-1.5">
+              <Paperclip className="w-3.5 h-3.5 text-[#0F9E8E]" />
+              <span>Perbarui / Tempel Tautan Nota (Google Drive)</span>
+            </span>
+            <p className="text-[11px] text-slate-500 leading-relaxed">
+              Tempelkan link file PDF atau foto nota dari Google Drive di bawah ini:
             </p>
             <div className="flex flex-col sm:flex-row gap-2">
               <input
@@ -3421,15 +3423,15 @@ export default function App() {
                 value={customDriveInput}
                 onChange={e => setCustomDriveInput(e.target.value)}
                 placeholder="https://drive.google.com/file/d/1AbC.../view?usp=sharing"
-                className="flex-1 bg-white border border-teal-300 rounded-lg px-3 py-1.5 text-xs font-mono text-slate-800 outline-none focus:ring-1 focus:ring-teal-500 w-full"
+                className="flex-1 bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-xs font-mono text-slate-800 outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-[#0F9E8E] w-full min-w-0"
               />
               <button
                 type="button"
                 onClick={handleSaveAttachmentUrl}
-                className="w-full sm:w-auto px-4 py-1.5 bg-[#0F9E8E] hover:bg-[#0C8678] text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition shadow-xs flex-shrink-0"
+                className="w-full sm:w-auto px-3.5 py-1.5 bg-[#0F9E8E] hover:bg-[#0C8678] text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition flex-shrink-0 whitespace-nowrap"
               >
                 <Check className="w-3.5 h-3.5" />
-                <span>Simpan Tautan</span>
+                <span>Simpan Link</span>
               </button>
             </div>
           </div>
@@ -3437,24 +3439,18 @@ export default function App() {
 
         {/* Viewer Mode Switcher */}
         {cleanUrl && (
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs px-1">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-[11px] text-slate-500 font-medium">Mode Penampil:</span>
-              {previewMode === 'blob' && blobPreviewUrl && (
-                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1">
-                  <Sparkles className="w-3 h-3 text-emerald-600" />
-                  <span>Streaming Langsung (Bebas Gate)</span>
-                </span>
-              )}
-            </div>
-            <div className="grid grid-cols-3 sm:flex sm:items-center gap-1 bg-slate-200/80 p-0.5 rounded-lg border border-slate-300 w-full sm:w-auto">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-[11px] text-slate-500 font-medium">
+              Mode Penampil{previewMode === 'blob' && blobPreviewUrl ? ' · Streaming Langsung' : ''}
+            </span>
+            <div className="inline-flex items-center gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200">
               {blobPreviewUrl && (
                 <button
                   type="button"
                   onClick={() => setPreviewMode('blob')}
-                  className={`text-center px-2 py-1 rounded text-[11px] font-semibold transition ${
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition whitespace-nowrap ${
                     previewMode === 'blob'
-                      ? 'bg-white text-[#00204A] shadow-xs font-bold'
+                      ? 'bg-white text-[#00204A] shadow-2xs'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -3464,9 +3460,9 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setPreviewMode('drive')}
-                className={`text-center px-2 py-1 rounded text-[11px] font-semibold transition ${
+                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition whitespace-nowrap ${
                   previewMode === 'drive'
-                    ? 'bg-white text-[#00204A] shadow-xs font-bold'
+                    ? 'bg-white text-[#00204A] shadow-2xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -3475,9 +3471,9 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setPreviewMode('docs')}
-                className={`text-center px-2 py-1 rounded text-[11px] font-semibold transition ${
+                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition whitespace-nowrap ${
                   previewMode === 'docs'
-                    ? 'bg-white text-[#00204A] shadow-xs font-bold'
+                    ? 'bg-white text-[#00204A] shadow-2xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -3489,15 +3485,13 @@ export default function App() {
 
         {/* Main Preview Container */}
         {localAttachment?.dataUrl ? (
-          <div className="space-y-2 w-full max-w-full">
-            <div className="bg-white rounded-xl border border-slate-300 overflow-hidden shadow-inner p-3 sm:p-4 space-y-3">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-slate-200">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse flex-shrink-0" />
-                  <span className="text-xs font-bold text-[#00204A]">
-                    Bukti Nota Terlampir: <span className="font-mono text-teal-700">{localAttachment.fileName}</span>
-                  </span>
-                  <span className="text-[11px] font-mono text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded">
+          <div className="space-y-2 w-full">
+            <div className="bg-slate-50 rounded-xl border border-slate-200 overflow-hidden p-3 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200">
+                <div className="flex items-center gap-2 min-w-0 text-xs">
+                  <span className="font-semibold text-[#00204A] truncate">{localAttachment.fileName}</span>
+                  <span className="text-slate-300" aria-hidden="true">·</span>
+                  <span className="text-[11px] font-mono tabular-nums text-slate-500 whitespace-nowrap">
                     {(localAttachment.size / 1024).toFixed(1)} KB
                   </span>
                 </div>
@@ -4310,7 +4304,7 @@ export default function App() {
 
           {/* VIEW 1: DASHBOARD */}
           {activeTab === 'dashboard' && (
-            <div className="w-full space-y-6">
+            <div className="max-w-[1400px] mx-auto w-full space-y-5">
               {/* v3.16.4 Phase 1 MVP — surface 3: Cash on Hand by Project card
                   (flag ON + consolidated 'ALL' scope only). */}
               {projectScopingEnabled && currentProjectScope === 'ALL' && (
@@ -4322,64 +4316,46 @@ export default function App() {
                 />
               )}
 
-              {/* Project Scope Filter & Quick Actions Bar */}
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
-                {/* Project Scope Filter: Stacks downward on mobile without horizontal scroll */}
-                <div className="w-full lg:w-auto">
-                  <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2 sm:hidden flex items-center justify-between">
-                    <span>{t.projectBalancesTitle}</span>
-                    <span className="font-mono text-emerald-600 font-semibold">{projectBalanceSummaries.length} {t.activeProjectsCount}</span>
-                  </div>
-                  <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2 w-full">
+              {/* 1. Unified Project Scope & Quick Actions Toolbar */}
+              <div className="bg-white border border-slate-200 rounded-xl p-3.5 sm:px-4 sm:py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setDashboardProjectFilter('ALL')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition inline-flex items-center gap-1.5 whitespace-nowrap ${
+                      dashboardProjectFilter === 'ALL'
+                        ? 'bg-[#00204A] text-white'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80 hover:text-slate-900'
+                    }`}
+                  >
+                    <Layers className="w-3.5 h-3.5 flex-shrink-0" />
+                    <span>{t.allProjectsFilter}</span>
+                  </button>
+
+                  {projectBalanceSummaries.map(p => (
                     <button
+                      key={p.code}
                       type="button"
-                      onClick={() => setDashboardProjectFilter('ALL')}
-                      className={`w-full sm:w-auto px-3.5 py-2.5 sm:py-1.5 rounded-lg text-xs font-semibold transition flex items-center justify-between sm:justify-start gap-2.5 ${
-                        dashboardProjectFilter === 'ALL'
-                          ? 'bg-[#00204A] text-white shadow-xs ring-2 ring-[#00204A]/20'
-                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200 border border-slate-200 sm:border-0'
+                      onClick={() => setDashboardProjectFilter(p.code)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition inline-flex items-center gap-2 whitespace-nowrap ${
+                        dashboardProjectFilter === p.code
+                          ? 'bg-[#0F9E8E] text-white'
+                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200/80'
                       }`}
                     >
-                      <span className="flex items-center gap-2">
-                        <Layers className="w-4 h-4 text-teal-400 flex-shrink-0" />
-                        <span>{t.allProjectsFilter}</span>
-                      </span>
-                      <span className="font-mono text-[11px] opacity-90 sm:hidden">
-                        ({t.consolidatedLabel})
-                      </span>
-                    </button>
-
-                    {projectBalanceSummaries.map(p => (
-                      <button
-                        key={p.code}
-                        type="button"
-                        onClick={() => setDashboardProjectFilter(p.code)}
-                        className={`w-full sm:w-auto px-3.5 py-2.5 sm:py-1.5 rounded-lg text-xs font-semibold transition flex items-center justify-between sm:justify-start gap-2.5 ${
-                          dashboardProjectFilter === p.code
-                            ? 'bg-[#0F9E8E] text-white shadow-xs ring-2 ring-[#0F9E8E]/20'
-                            : 'bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200 sm:border-0'
+                      <span className="font-mono font-bold">{p.code}</span>
+                      <span
+                        className={`text-[11px] font-mono tabular-nums ${
+                          dashboardProjectFilter === p.code ? 'text-teal-50' : 'text-slate-500'
                         }`}
                       >
-                        <div className="flex items-center gap-2 truncate">
-                          <span className="font-mono font-bold">{p.code}</span>
-                          <span className="text-slate-400 sm:hidden">·</span>
-                          <span className="text-[11px] truncate sm:hidden font-medium opacity-90">{p.name}</span>
-                        </div>
-                        <div className="flex items-center gap-1.5 flex-shrink-0">
-                          <span className="text-[11px] font-mono font-bold">
-                            Rp {(p.balance / 1000000).toFixed(1)}M
-                          </span>
-                          {p.isCritical && (
-                            <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
-                          )}
-                        </div>
-                      </button>
-                    ))}
-                  </div>
+                        Rp {(p.balance / 1000000).toFixed(1)}M
+                      </span>
+                    </button>
+                  ))}
                 </div>
 
-                {/* Quick Actions Bar: Stacks downward on mobile without horizontal scroll */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 lg:flex items-center gap-2 w-full lg:w-auto pt-2.5 sm:pt-0 border-t sm:border-t-0 border-slate-100">
+                <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 pt-2.5 lg:pt-0 border-t lg:border-t-0 border-slate-100 flex-shrink-0">
                   <button
                     type="button"
                     onClick={() => {
@@ -4388,10 +4364,10 @@ export default function App() {
                       }
                       setShowTopUpModal(true);
                     }}
-                    className="w-full sm:w-auto justify-center px-3.5 py-2 sm:py-1.5 rounded-lg bg-teal-50 hover:bg-teal-100 text-[#0F9E8E] text-xs font-bold transition flex items-center gap-2 border border-teal-200 shadow-2xs"
+                    className="flex-1 sm:flex-initial justify-center px-3.5 py-2 sm:py-1.5 rounded-lg bg-white hover:bg-slate-50 text-[#00204A] text-xs font-semibold transition inline-flex items-center gap-1.5 border border-slate-300 whitespace-nowrap"
                     title={t.topUpFundBtn}
                   >
-                    <Coins className="w-3.5 h-3.5" />
+                    <Coins className="w-3.5 h-3.5 text-[#0F9E8E]" />
                     <span>{t.topUpFundBtn}</span>
                   </button>
 
@@ -4403,7 +4379,7 @@ export default function App() {
                       }
                       setActiveTab('tambah');
                     }}
-                    className="btn-tactile w-full sm:w-auto justify-center px-3.5 py-2 sm:py-1.5 rounded-lg bg-[#0F9E8E] hover:bg-[#0C8678] text-white text-xs font-bold shadow-xs flex items-center gap-2"
+                    className="btn-tactile flex-1 sm:flex-initial justify-center px-3.5 py-2 sm:py-1.5 rounded-lg bg-[#0F9E8E] hover:bg-[#0C8678] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
                   >
                     <PlusSquare className="w-3.5 h-3.5" />
                     <span>{t.navNewTx}</span>
@@ -4411,25 +4387,127 @@ export default function App() {
                 </div>
               </div>
 
-              {/* SECTION: SALDO KAS TERPISAH PER PROYEK */}
+              {/* 2. Executive Balance Hero + 3 Actionable KPI Cards */}
+              <div className="space-y-4">
+                <div className="bg-[#00204A] text-white rounded-xl border border-[#0F2F5E] p-5 sm:p-6">
+                  <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
+                    <div className="space-y-1.5 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-teal-200 font-medium">
+                        <span>
+                          {dashboardProjectFilter === 'ALL'
+                            ? t.allProjectsFilter
+                            : `${t.balancePerProject}: ${dashboardProjectFilter}`}
+                        </span>
+                        <span className="text-white/30" aria-hidden="true">·</span>
+                        <span className={displayBalance < 0 ? 'text-rose-300 font-semibold' : 'text-emerald-300'}>
+                          {displayBalance < 0
+                            ? (language === 'zh' ? '需补充资金' : language === 'en' ? 'Refill Needed' : 'Perlu Tambah Kas')
+                            : (language === 'zh' ? '资金正常' : language === 'en' ? 'Funds Healthy' : 'Kas Aman')}
+                        </span>
+                      </div>
+                      <div className="text-3xl sm:text-4xl font-extrabold tracking-tight font-mono tabular-nums break-words">
+                        {formatRupiah(displayBalance)}
+                      </div>
+                    </div>
+
+                    {/* Clean Hairline-Divided Breakdown Strip */}
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 sm:gap-6 pt-4 lg:pt-0 border-t lg:border-t-0 lg:border-l border-white/15 lg:pl-6 flex-shrink-0">
+                      <div className="min-w-0">
+                        <span className="text-[11px] text-slate-300 block">{t.totalInflows}</span>
+                        <span className="text-sm sm:text-base font-bold font-mono tabular-nums text-emerald-300 mt-0.5 block">
+                          {formatRupiah(displayIncome, { flow: 'IN' })}
+                        </span>
+                      </div>
+                      <div className="min-w-0">
+                        <span className="text-[11px] text-slate-300 block">{t.totalExpenses}</span>
+                        <span className="text-sm sm:text-base font-bold font-mono tabular-nums text-white mt-0.5 block">
+                          - {formatRupiah(displayExpense)}
+                        </span>
+                      </div>
+                      <div className="col-span-2 sm:col-span-1 min-w-0">
+                        <span className="text-[11px] text-slate-300 block">{t.pendingApprovals}</span>
+                        <span className="text-sm sm:text-base font-bold font-mono tabular-nums text-amber-300 mt-0.5 block">
+                          {displayPending} {language === 'zh' ? '笔交易' : language === 'en' ? 'Items' : 'Transaksi'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 3 Equal-Height KPI Cards */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-stretch">
+                  <StaggerCard
+                    index={0}
+                    onClick={() => setActiveTab('approval')}
+                    className="bg-white border border-slate-200 p-4 rounded-xl hover:border-slate-300 cursor-pointer transition-colors flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <span className="text-xs font-medium text-slate-500 block">{t.pendingApprovals}</span>
+                      <span className="text-2xl font-bold font-mono tabular-nums text-amber-700 mt-1 block">{displayPending}</span>
+                      <span className="text-[11px] text-slate-500 mt-1 block truncate">
+                        {displayPendingSm} {t.statusPendingSm} · {displayPendingPm} {t.statusPendingPm}
+                      </span>
+                    </div>
+                    <div className="w-10 h-10 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center flex-shrink-0">
+                      <Clock className="w-5 h-5" />
+                    </div>
+                  </StaggerCard>
+
+                  <StaggerCard
+                    index={1}
+                    onClick={() => {
+                      setTxFilter('APPROVED');
+                      setActiveTab('transaksi');
+                    }}
+                    className="bg-white border border-slate-200 p-4 rounded-xl hover:border-slate-300 cursor-pointer transition-colors flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <span className="text-xs font-medium text-slate-500 block">{t.approvedVouchers}</span>
+                      <span className="text-2xl font-bold font-mono tabular-nums text-[#0F9E8E] mt-1 block">{displayApproved}</span>
+                      <span className="text-[11px] text-slate-500 mt-1 block truncate">{t.readyToPrintDesc}</span>
+                    </div>
+                    <div className="w-10 h-10 rounded-lg bg-teal-50 text-[#0F9E8E] flex items-center justify-center flex-shrink-0">
+                      <CheckCircle className="w-5 h-5" />
+                    </div>
+                  </StaggerCard>
+
+                  <StaggerCard
+                    index={2}
+                    onClick={() => {
+                      setTxFilter('REJECTED');
+                      setActiveTab('transaksi');
+                    }}
+                    className="bg-white border border-slate-200 p-4 rounded-xl hover:border-slate-300 cursor-pointer transition-colors flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <span className="text-xs font-medium text-slate-500 block">{t.rejectedRequests}</span>
+                      <span className="text-2xl font-bold font-mono tabular-nums text-rose-600 mt-1 block">{displayRejected}</span>
+                      <span className="text-[11px] text-slate-500 mt-1 block truncate">{t.needRevisionDesc}</span>
+                    </div>
+                    <div className="w-10 h-10 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center flex-shrink-0">
+                      <XCircle className="w-5 h-5" />
+                    </div>
+                  </StaggerCard>
+                </div>
+              </div>
+
+              {/* 3. Project Cash Balances Grid */}
               <div className="space-y-3">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <div>
-                    <h2 className="text-sm font-bold text-[#00204A] flex items-center gap-2">
-                      <Building className="w-4 h-4 text-[#0F9E8E]" />
-                      <span>{t.projectBalancesTitle}</span>
+                    <h2 className="text-sm font-bold text-[#00204A]">
+                      {t.projectBalancesTitle}
                     </h2>
-                    <p className="text-[11px] text-slate-500">
+                    <p className="text-xs text-slate-500 mt-0.5">
                       {t.projectBalancesSub}
                     </p>
                   </div>
-                  <span className="text-[10px] font-semibold text-slate-400 bg-slate-100 px-2 py-0.5 rounded-md self-start sm:self-auto">
+                  <span className="text-xs text-slate-500 font-medium tabular-nums">
                     {projectBalanceSummaries.length} {language === 'zh' ? '个独立核算项目' : language === 'en' ? 'Site Projects' : 'Proyek Lapangan'}
                   </span>
                 </div>
 
-                {/* Grid of Distinct Project Cash Balance Cards */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
                   {projectBalanceSummaries
                     .filter(p => dashboardProjectFilter === 'ALL' || dashboardProjectFilter === p.code)
                     .map((p, pIdx) => {
@@ -4437,107 +4515,92 @@ export default function App() {
                         <StaggerCard
                           key={p.code}
                           index={pIdx}
-                          className={`bg-white rounded-xl border-2 transition-shadow shadow-xs hover:shadow-md flex flex-col justify-between overflow-hidden ${
+                          className={`bg-white rounded-xl border transition-colors flex flex-col justify-between overflow-hidden ${
                             dashboardProjectFilter === p.code
-                              ? 'border-[#0F9E8E] ring-2 ring-[#0F9E8E]/10'
+                              ? 'border-[#0F9E8E] ring-2 ring-[#0F9E8E]/15'
                               : 'border-slate-200 hover:border-slate-300'
                           }`}
                         >
-                          {/* Card Header Bar */}
-                          <div className="p-4 sm:p-5 pb-3 border-b border-slate-100 bg-gradient-to-r from-slate-50/50 to-white">
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="space-y-1">
-                                <div className="flex items-center gap-2">
-                                  <span className={`px-2 py-0.5 rounded text-[11px] font-mono font-bold border ${p.badge}`}>
-                                    {p.code}
-                                  </span>
+                          {/* Card Top: Identity + Health + Balance */}
+                          <div className="p-4 sm:p-5 space-y-4">
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="min-w-0 space-y-1">
+                                <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+                                  <span className="font-mono font-bold text-[#00204A]">{p.code}</span>
                                   {user.assignedProject === p.code && (
-                                    <span className="px-1.5 py-0.2 rounded text-[9px] font-semibold bg-emerald-100 text-emerald-800">
-                                      {t.yourSiteBadge}
-                                    </span>
+                                    <>
+                                      <span aria-hidden="true">·</span>
+                                      <span className="font-semibold text-emerald-700">{t.yourSiteBadge}</span>
+                                    </>
                                   )}
                                 </div>
-                                <h3 className="font-bold text-sm text-[#00204A] tracking-tight leading-snug">
+                                <h3 className="font-bold text-sm text-[#00204A] leading-snug">
                                   {p.name}
                                 </h3>
-                                <p className="text-[11px] text-slate-400 flex items-center gap-1">
-                                  <span>📍</span>
-                                  <span className="truncate max-w-[280px]">{p.site}</span>
-                                </p>
+                                <p className="text-xs text-slate-500 truncate">{p.site}</p>
                               </div>
 
-                              {/* Health Badge */}
-                              <div>
+                              <div className="flex-shrink-0">
                                 {p.isCritical ? (
-                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700 border border-rose-200">
-                                    <AlertTriangle className="w-3 h-3 text-rose-600" />
+                                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-rose-700">
+                                    <AlertTriangle className="w-3.5 h-3.5" />
                                     <span>{t.statusCritical}</span>
                                   </span>
                                 ) : p.isLow ? (
-                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
-                                    <Clock className="w-3 h-3 text-amber-600" />
+                                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700">
+                                    <Clock className="w-3.5 h-3.5" />
                                     <span>{t.statusLow}</span>
                                   </span>
                                 ) : (
-                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                                    <CheckCircle className="w-3 h-3 text-emerald-600" />
+                                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
+                                    <CheckCircle className="w-3.5 h-3.5" />
                                     <span>{t.statusSafe}</span>
                                   </span>
                                 )}
                               </div>
                             </div>
 
-                              {/* Saldo Hero */}
-                            <div className="mt-4 pt-3 border-t border-slate-100">
-                              <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block">
-                                {t.balancePerProject}
-                              </span>
-                              <div className="flex items-baseline justify-between gap-2 mt-0.5">
-                                <span className={`text-2xl sm:text-3xl font-extrabold font-mono tracking-tight ${
+                            {/* Balance Value */}
+                            <div className="flex flex-wrap items-baseline justify-between gap-2">
+                              <span
+                                className={`text-2xl font-extrabold font-mono tabular-nums tracking-tight ${
                                   p.balance < 0 ? 'text-rose-600' : 'text-[#00204A]'
-                                }`}>
-                                  {formatRupiah(p.balance)}
-                                </span>
-                                <span className="text-[11px] text-slate-400 font-medium">
-                                  {p.txCount} {language === 'zh' ? '笔记录' : language === 'en' ? 'records' : 'transaksi'}
-                                </span>
-                              </div>
+                                }`}
+                              >
+                                {formatRupiah(p.balance)}
+                              </span>
+                              <span className="text-xs text-slate-500 tabular-nums">
+                                {p.txCount} {language === 'zh' ? '笔记录' : language === 'en' ? 'records' : 'transaksi'}
+                              </span>
                             </div>
-                          </div>
 
-                          {/* Inflow vs Outflow Mini-Strip */}
-                          <div className="p-4 sm:p-5 py-3.5 space-y-3 bg-white">
-                            <div className="grid grid-cols-2 gap-2 text-xs">
-                              <div className="bg-emerald-50/70 border border-emerald-100 rounded-lg p-2.5">
-                                <span className="text-[10px] font-semibold text-emerald-800 block mb-0.5">
-                                  {t.inflowTotalLabel}
-                                </span>
-                                <span className="text-xs sm:text-sm font-bold font-mono text-emerald-700 block">
+                            {/* Clean Hairline-Divided Inflow / Outflow Row (No Nested Cards) */}
+                            <div className="grid grid-cols-2 divide-x divide-slate-100 border-y border-slate-100 py-3 gap-3">
+                              <div className="min-w-0">
+                                <span className="text-[11px] text-slate-500 block">{t.inflowTotalLabel}</span>
+                                <span className="text-xs sm:text-sm font-bold font-mono tabular-nums text-emerald-700 mt-0.5 block truncate">
                                   {formatRupiah(p.inflows, { flow: 'IN' })}
                                 </span>
                               </div>
-
-                              <div className="bg-slate-50 border border-slate-200 rounded-lg p-2.5">
-                                <span className="text-[10px] font-semibold text-slate-600 block mb-0.5">
-                                  {t.expenseTotalLabel}
-                                </span>
-                                <span className="text-xs sm:text-sm font-bold font-mono text-slate-800 block">
+                              <div className="pl-3 min-w-0">
+                                <span className="text-[11px] text-slate-500 block">{t.expenseTotalLabel}</span>
+                                <span className="text-xs sm:text-sm font-bold font-mono tabular-nums text-slate-800 mt-0.5 block truncate">
                                   - {formatRupiah(p.expenses)}
                                 </span>
                               </div>
                             </div>
 
-                            {/* Budget Utilization Progress Bar */}
-                            <div className="space-y-1">
-                              <div className="flex items-center justify-between text-[11px] text-slate-500">
+                            {/* Utilization Bar + Approval Counts */}
+                            <div className="space-y-2">
+                              <div className="flex items-center justify-between text-xs text-slate-500">
                                 <span>{t.fundUtilization}</span>
-                                <span className="font-mono font-semibold text-slate-700">
+                                <span className="font-mono tabular-nums font-semibold text-slate-700">
                                   {p.utilization}%
                                 </span>
                               </div>
-                              <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                              <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
                                 <div
-                                  className={`h-full rounded-full transition-all duration-500 ${
+                                  className={`h-full rounded-full transition-all duration-300 ${
                                     p.utilization > 90
                                       ? 'bg-rose-500'
                                       : p.utilization > 75
@@ -4547,29 +4610,26 @@ export default function App() {
                                   style={{ width: `${Math.min(100, p.utilization)}%` }}
                                 />
                               </div>
-                            </div>
-
-                            {/* Pending Count Notice */}
-                            <div className="flex items-center justify-between text-[11px] text-slate-500 pt-0.5">
-                              <span className="flex items-center gap-1.5">
-                                <Clock className="w-3.5 h-3.5 text-amber-600" />
-                                <span>{p.pendingCount} {t.pendingApprovals}</span>
-                              </span>
-                              <span className="text-slate-400 font-mono text-[10px]">
-                                {p.approvedCount} {t.approvedVouchers}
-                              </span>
+                              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 pt-0.5">
+                                <span>
+                                  {p.pendingCount} {t.pendingApprovals}
+                                </span>
+                                <span className="font-mono tabular-nums">
+                                  {p.approvedCount} {t.approvedVouchers}
+                                </span>
+                              </div>
                             </div>
                           </div>
 
                           {/* Clean 2-Button Card Footer */}
-                          <div className="p-3 bg-slate-50 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
+                          <div className="px-4 py-3 bg-slate-50/70 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
                             <button
                               type="button"
                               onClick={() => {
                                 setFormProject(p.code);
                                 setActiveTab('tambah');
                               }}
-                              className="btn-tactile px-3.5 py-1.5 bg-[#0F9E8E] hover:bg-[#0C8678] text-white rounded-lg font-semibold text-xs shadow-2xs flex items-center gap-1.5"
+                              className="btn-tactile px-3.5 py-1.5 bg-[#0F9E8E] hover:bg-[#0C8678] text-white rounded-lg font-semibold text-xs inline-flex items-center gap-1.5 whitespace-nowrap"
                             >
                               <PlusSquare className="w-3.5 h-3.5 flex-shrink-0" />
                               <span>{t.actionAddTxForProject}</span>
@@ -4581,7 +4641,7 @@ export default function App() {
                                 setSelectedTableProjectFilter(p.code);
                                 setActiveTab('transaksi');
                               }}
-                              className="px-3 py-1.5 text-slate-600 hover:text-[#00204A] hover:bg-slate-200/60 rounded-lg font-semibold text-xs transition flex items-center gap-1"
+                              className="px-3 py-1.5 text-slate-600 hover:text-[#00204A] hover:bg-slate-200/60 rounded-lg font-semibold text-xs transition inline-flex items-center gap-1 whitespace-nowrap"
                             >
                               <span>{t.actionViewTxsForProject}</span>
                               <ChevronRight className="w-3.5 h-3.5 flex-shrink-0" />
@@ -4593,147 +4653,41 @@ export default function App() {
                 </div>
               </div>
 
-              {/* CONSOLIDATED OVERVIEW / FOCUSED HERO CARD */}
-              <div className="bg-[#00204A] text-white rounded-xl border border-[#0F2F5E] p-5 sm:p-6 shadow-sm space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/10 pb-4">
-                  <div>
-                    <span className="text-[11px] font-semibold text-teal-300 uppercase tracking-wider block">
-                      {dashboardProjectFilter === 'ALL'
-                        ? t.allProjectsFilter
-                        : `${t.balancePerProject}: ${dashboardProjectFilter}`}
-                    </span>
-                    <div className="flex items-baseline gap-2 mt-1 flex-wrap">
-                      <span className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight font-mono">
-                        {formatRupiah(displayBalance)}
-                      </span>
-                      {displayBalance < 0 ? (
-                        <span className="text-xs px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 font-semibold border border-rose-500/30">
-                          {language === 'zh' ? '需补充资金' : language === 'en' ? 'Refill Needed' : 'Perlu Tambah Kas'}
-                        </span>
-                      ) : (
-                        <span className="text-xs text-teal-200 font-medium">
-                          {language === 'zh' ? '资金正常' : language === 'en' ? 'Funds Healthy' : 'Kas Aman'}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Balance Breakdown Inflow vs Outflow vs Pending */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
-                  <div className="bg-white/5 rounded-lg p-3 border border-white/10">
-                    <span className="text-[11px] text-slate-300 font-medium block">{t.totalInflows}</span>
-                    <span className="text-sm sm:text-base font-bold font-mono text-emerald-400 mt-0.5 block">
-                      {formatRupiah(displayIncome, { flow: 'IN' })}
-                    </span>
-                  </div>
-
-                  <div className="bg-white/5 rounded-lg p-3 border border-white/10">
-                    <span className="text-[11px] text-slate-300 font-medium block">{t.totalExpenses}</span>
-                    <span className="text-sm sm:text-base font-bold font-mono text-slate-200 mt-0.5 block">
-                      - {formatRupiah(displayExpense)}
-                    </span>
-                  </div>
-
-                  <div className="bg-white/5 rounded-lg p-3 border border-white/10">
-                    <span className="text-[11px] text-slate-300 font-medium block">{t.pendingApprovals}</span>
-                    <span className="text-sm sm:text-base font-bold font-mono text-amber-300 mt-0.5 block">
-                      {displayPending} {language === 'zh' ? '笔交易' : language === 'en' ? 'Items' : 'Transaksi'}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* 3 Companion KPI Cards */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
-                <StaggerCard
-                  index={0}
-                  onClick={() => setActiveTab('approval')}
-                  className="bg-white border border-slate-200 p-4 rounded-xl hover:border-slate-300 cursor-pointer transition-colors flex items-center justify-between"
-                >
-                  <div>
-                    <span className="text-xs font-medium text-slate-500 block">{t.pendingApprovals}</span>
-                    <span className="text-2xl font-bold font-mono text-amber-700 mt-0.5 block">{displayPending}</span>
-                    <span className="text-[11px] text-slate-400 mt-0.5 block">
-                      {displayPendingSm} {t.statusPendingSm} · {displayPendingPm} {t.statusPendingPm}
-                    </span>
-                  </div>
-                  <div className="w-10 h-10 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center flex-shrink-0">
-                    <Clock className="w-5 h-5" />
-                  </div>
-                </StaggerCard>
-
-                <StaggerCard
-                  index={1}
-                  onClick={() => {
-                    setTxFilter('APPROVED');
-                    setActiveTab('transaksi');
-                  }}
-                  className="bg-white border border-slate-200 p-4 rounded-xl hover:border-slate-300 cursor-pointer transition-colors flex items-center justify-between"
-                >
-                  <div>
-                    <span className="text-xs font-medium text-slate-500 block">{t.approvedVouchers}</span>
-                    <span className="text-2xl font-bold font-mono text-[#0F9E8E] mt-0.5 block">{displayApproved}</span>
-                    <span className="text-[11px] text-slate-400 mt-0.5 block">{t.readyToPrintDesc}</span>
-                  </div>
-                  <div className="w-10 h-10 rounded-lg bg-teal-50 text-[#0F9E8E] flex items-center justify-center flex-shrink-0">
-                    <CheckCircle className="w-5 h-5" />
-                  </div>
-                </StaggerCard>
-
-                <StaggerCard
-                  index={2}
-                  onClick={() => {
-                    setTxFilter('REJECTED');
-                    setActiveTab('transaksi');
-                  }}
-                  className="bg-white border border-slate-200 p-4 rounded-xl hover:border-slate-300 cursor-pointer transition-colors flex items-center justify-between"
-                >
-                  <div>
-                    <span className="text-xs font-medium text-slate-500 block">{t.rejectedRequests}</span>
-                    <span className="text-2xl font-bold font-mono text-rose-600 mt-0.5 block">{displayRejected}</span>
-                    <span className="text-[11px] text-slate-400 mt-0.5 block">{t.needRevisionDesc}</span>
-                  </div>
-                  <div className="w-10 h-10 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center flex-shrink-0">
-                    <XCircle className="w-5 h-5" />
-                  </div>
-                </StaggerCard>
-              </div>
-
-              {/* Department Cash on Hand Quick-Access Banner */}
+              {/* 4. Department Cash on Hand Quick-Access Row */}
               <div
                 onClick={() => setActiveTab('cash_on_hand')}
-                className="bg-gradient-to-r from-teal-50 via-white to-emerald-50 border border-teal-200 hover:border-teal-300 rounded-xl p-4 shadow-2xs hover:shadow-xs transition cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-3 group"
+                className="bg-white border border-slate-200 hover:border-[#0F9E8E] rounded-xl px-4 py-3.5 transition cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-3 group"
               >
-                <div className="flex items-start sm:items-center gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-teal-600 text-white flex items-center justify-center flex-shrink-0 shadow-xs">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-lg bg-teal-50 text-[#0F9E8E] flex items-center justify-center flex-shrink-0">
                     <Wallet className="w-4 h-4" />
                   </div>
-                  <div>
-                    <h3 className="font-bold text-sm text-[#00204A]">
+                  <div className="min-w-0">
+                    <h3 className="font-bold text-sm text-[#00204A] truncate">
                       {t.deptCashBannerTitle}
                     </h3>
-                    <p className="text-xs text-slate-500 mt-0.5">
+                    <p className="text-xs text-slate-500 mt-0.5 truncate">
                       {t.deptCashBannerSub}
                     </p>
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5 text-xs font-bold text-teal-800 bg-white/80 border border-teal-200 px-3 py-1.5 rounded-lg self-start sm:self-auto group-hover:bg-teal-700 group-hover:text-white transition flex-shrink-0">
+                <div className="inline-flex items-center gap-1 text-xs font-semibold text-[#0F9E8E] group-hover:text-[#00204A] transition flex-shrink-0 whitespace-nowrap self-end sm:self-center">
                   <span>{t.openBtn}</span>
-                  <ChevronRight className="w-3.5 h-3.5" />
+                  <ChevronRight className="w-4 h-4" />
                 </div>
               </div>
 
-              {/* Recent Transactions List */}
-              <div className="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-3">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                  <div>
+              {/* 5. Recent Transactions List */}
+              <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+                <div className="px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 border-b border-slate-100">
+                  <div className="min-w-0">
                     <h3 className="font-bold text-sm text-[#00204A]">{t.recentTx}</h3>
-                    <p className="text-[11px] text-slate-400">{t.recentTxSub}</p>
+                    <p className="text-xs text-slate-500 mt-0.5">{t.recentTxSub}</p>
                   </div>
                   <button
+                    type="button"
                     onClick={() => setActiveTab('transaksi')}
-                    className="text-xs font-semibold text-[#0F9E8E] hover:underline flex items-center gap-1"
+                    className="text-xs font-semibold text-[#0F9E8E] hover:text-[#00204A] transition inline-flex items-center gap-1 whitespace-nowrap flex-shrink-0"
                   >
                     <span>{t.viewAll}</span>
                     <ChevronRight className="w-3.5 h-3.5" />
@@ -4742,7 +4696,7 @@ export default function App() {
 
                 <div className="divide-y divide-slate-100">
                   {recentTransactions.length === 0 ? (
-                    <div className="py-8 text-center text-slate-400 text-xs">
+                    <div className="py-10 text-center text-slate-500 text-xs">
                       {t.noRecentTx}
                     </div>
                   ) : (
@@ -4750,9 +4704,9 @@ export default function App() {
                       <div
                         key={txItem.txId}
                         onClick={() => setSelectedTx(txItem)}
-                        className="py-2.5 flex items-center justify-between gap-3 hover:bg-slate-50 px-2 rounded-lg cursor-pointer transition"
+                        className="px-4 sm:px-5 py-3 flex items-center justify-between gap-4 hover:bg-slate-50 cursor-pointer transition"
                       >
-                        <div className="flex items-center gap-3 min-w-0">
+                        <div className="flex items-center gap-3 min-w-0 flex-1">
                           <div
                             className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${
                               txItem.flow === 'IN' ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-100 text-slate-600'
@@ -4760,51 +4714,56 @@ export default function App() {
                           >
                             {txItem.flow === 'IN' ? <ArrowUpCircle className="w-4 h-4" /> : <ArrowDownCircle className="w-4 h-4" />}
                           </div>
-                          <div className="min-w-0">
-                            <p className="text-xs font-semibold text-[#00204A] truncate">{txItem.description}</p>
-                            <div className="flex items-center gap-1.5 text-[10px] text-slate-400 truncate">
-                              <span className="px-1.5 py-0.2 rounded font-mono font-bold bg-slate-100 text-slate-700">
-                                {txItem.projectCode}
-                              </span>
-                              <span>·</span>
-                              <span className="font-mono">{txItem.txDate}</span>
-                              <span>·</span>
-                              <span>{txItem.vendor}</span>
-                              <span>·</span>
-                              <span className="font-mono text-slate-500">{txItem.voucherNo}</span>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs sm:text-sm font-semibold text-[#00204A] truncate">
+                              {txItem.description}
+                            </p>
+                            <div className="flex items-center gap-1.5 text-xs text-slate-500 mt-0.5 truncate">
+                              <span className="font-mono font-semibold text-slate-700">{txItem.projectCode}</span>
+                              <span aria-hidden="true">·</span>
+                              <span className="font-mono tabular-nums">{txItem.txDate}</span>
+                              <span aria-hidden="true">·</span>
+                              <span className="truncate">{txItem.vendor}</span>
+                              {txItem.voucherNo && (
+                                <>
+                                  <span className="hidden sm:inline" aria-hidden="true">·</span>
+                                  <span className="hidden sm:inline font-mono text-slate-500">{txItem.voucherNo}</span>
+                                </>
+                              )}
                             </div>
                           </div>
                         </div>
 
                         <div className="text-right flex-shrink-0">
-                          <p className={`text-xs font-bold font-mono ${
-                            txItem.flow === 'IN' ? 'text-emerald-600' : 'text-[#00204A]'
-                          }`}>
-                            {formatRupiah(txItem.flow === 'IN' ? (txItem.receivedIdr || txItem.paidIdr) : (txItem.paidIdr || txItem.receivedIdr), { flow: txItem.flow })}
-                          </p>
-                          <div className="flex items-center justify-end gap-1.5 text-[10px] font-medium mt-0.5">
-                            {txItem.status === 'APPROVED' ? (
-                              <span className="text-teal-700 flex items-center gap-1">
-                                <span className="w-1.5 h-1.5 rounded-full bg-teal-600" />
-                                <span>{t.statusApproved}</span>
-                              </span>
-                            ) : txItem.status === 'PENDING_SM' ? (
-                              <span className="text-amber-700 flex items-center gap-1">
-                                <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-                                <span>{t.statusPendingSm}</span>
-                              </span>
-                            ) : txItem.status === 'PENDING_PM' ? (
-                              <span className="text-blue-700 flex items-center gap-1">
-                                <span className="w-1.5 h-1.5 rounded-full bg-blue-600" />
-                                <span>{t.statusPendingPm}</span>
-                              </span>
-                            ) : (
-                              <span className="text-rose-700 flex items-center gap-1">
-                                <span className="w-1.5 h-1.5 rounded-full bg-rose-600" />
-                                <span>{t.statusRejected}</span>
-                              </span>
+                          <p
+                            className={`text-xs sm:text-sm font-bold font-mono tabular-nums ${
+                              txItem.flow === 'IN' ? 'text-emerald-600' : 'text-[#00204A]'
+                            }`}
+                          >
+                            {formatRupiah(
+                              txItem.flow === 'IN' ? (txItem.receivedIdr || txItem.paidIdr) : (txItem.paidIdr || txItem.receivedIdr),
+                              { flow: txItem.flow }
                             )}
-                          </div>
+                          </p>
+                          <span
+                            className={`text-[11px] font-medium block mt-0.5 ${
+                              txItem.status === 'APPROVED'
+                                ? 'text-teal-700'
+                                : txItem.status === 'PENDING_SM'
+                                ? 'text-amber-700'
+                                : txItem.status === 'PENDING_PM'
+                                ? 'text-blue-700'
+                                : 'text-rose-700'
+                            }`}
+                          >
+                            {txItem.status === 'APPROVED'
+                              ? t.statusApproved
+                              : txItem.status === 'PENDING_SM'
+                              ? t.statusPendingSm
+                              : txItem.status === 'PENDING_PM'
+                              ? t.statusPendingPm
+                              : t.statusRejected}
+                          </span>
                         </div>
                       </div>
                     ))
@@ -7862,266 +7821,286 @@ export default function App() {
         {selectedTx && (
           <AnimatedModalBackdrop
             key={selectedTx.txId}
-            className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto"
+            onClick={e => {
+              if (e.target === e.currentTarget) setSelectedTx(null);
+            }}
+            className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-5"
           >
-            <AnimatedModalCard className="bg-white rounded-2xl max-w-6xl w-full max-h-[95vh] sm:max-h-[94vh] overflow-y-auto overflow-x-hidden p-3.5 sm:p-6 space-y-4 shadow-2xl border border-slate-200 my-auto">
-            {/* Modal Header */}
-            <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
-              <div className="flex items-start sm:items-center gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-xl bg-teal-50 border border-teal-200 flex items-center justify-center text-[#0F9E8E] flex-shrink-0 mt-0.5 sm:mt-0">
-                  <Eye className="w-5 h-5" />
-                </div>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h3 className="font-bold text-sm sm:text-base text-[#00204A]">
-                      {t.detailModalTitle}
-                    </h3>
-                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-teal-50 text-teal-800 border border-teal-200">
-                      {t.detailTabSplit}
-                    </span>
+            <AnimatedModalCard className="bg-white rounded-2xl max-w-[1320px] w-full max-h-[92vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200">
+              {/* Pinned Header + Clean Segmented Tab Bar */}
+              <div className="px-4 sm:px-6 py-3.5 border-b border-slate-200 bg-white flex-shrink-0 space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-lg bg-teal-50 border border-teal-200/80 flex items-center justify-center text-[#0F9E8E] flex-shrink-0">
+                      <Eye className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="font-bold text-sm sm:text-base text-[#00204A] truncate">
+                        {t.detailModalTitle}
+                      </h3>
+                      <div className="flex items-center gap-1.5 text-xs text-slate-500 mt-0.5 truncate">
+                        <span className="font-mono tabular-nums font-semibold text-slate-700">
+                          {selectedTx.voucherNo || selectedTx.txId}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-mono">{selectedTx.projectCode}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="truncate">{selectedTx.vendor}</span>
+                      </div>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2 mt-0.5 flex-wrap">
-                    <span className="text-[11px] font-mono text-slate-500 font-semibold">{selectedTx.voucherNo || selectedTx.txId}</span>
-                    <span className="text-[10px] text-slate-400">· {selectedTx.projectCode}</span>
-                    <span className="text-[10px] text-slate-400">· {selectedTx.vendor}</span>
-                  </div>
-                </div>
-              </div>
-              <button
-                onClick={() => setSelectedTx(null)}
-                className="text-slate-400 hover:text-slate-600 font-bold text-lg p-1.5 rounded-lg hover:bg-slate-100 transition flex-shrink-0"
-                aria-label={t.closeBtn}
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Navigation Tabs in Modal */}
-            <div className="flex items-center gap-1.5 border-b border-slate-200 pb-2 overflow-x-auto scrollbar-none flex-nowrap">
-              <button
-                type="button"
-                onClick={() => setDetailModalTab('split')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap flex-shrink-0 ${
-                  detailModalTab === 'split'
-                    ? 'bg-[#00204A] text-white shadow-xs'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                }`}
-              >
-                <LayoutGrid className="w-3.5 h-3.5 text-teal-300" />
-                <span>{t.detailTabSplit}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setDetailModalTab('voucher')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap flex-shrink-0 ${
-                  detailModalTab === 'voucher'
-                    ? 'bg-[#00204A] text-white shadow-xs'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                }`}
-              >
-                <Printer className="w-3.5 h-3.5 text-teal-300" />
-                <span>{t.detailTabVoucher}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setDetailModalTab('attachment')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap flex-shrink-0 ${
-                  detailModalTab === 'attachment'
-                    ? 'bg-[#0F9E8E] text-white shadow-xs'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                }`}
-              >
-                <Paperclip className="w-3.5 h-3.5" />
-                <span>{t.detailTabNota}</span>
-                {selectedTx.attachmentUrls && (
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => setDetailModalTab('info')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap flex-shrink-0 ${
-                  detailModalTab === 'info'
-                    ? 'bg-[#00204A] text-white shadow-xs'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                }`}
-              >
-                <FileText className="w-3.5 h-3.5" />
-                <span>{t.detailTabMeta}</span>
-              </button>
-            </div>
-
-            {/* TAB: SPLIT (2-IN-1 DUAL VIEW) */}
-            {detailModalTab === 'split' && (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start w-full max-w-full overflow-hidden">
-                <div className="w-full max-w-full overflow-hidden">
-                  {renderVoucherCard(selectedTx)}
-                </div>
-                <div className="w-full max-w-full overflow-hidden">
-                  {renderAttachmentPreview(selectedTx, true)}
-                </div>
-              </div>
-            )}
-
-            {/* TAB: VOUCHER ONLY */}
-            {detailModalTab === 'voucher' && (
-              <div className="max-w-4xl mx-auto w-full overflow-hidden">
-                {renderVoucherCard(selectedTx)}
-              </div>
-            )}
-
-            {/* TAB: ATTACHMENT ONLY */}
-            {detailModalTab === 'attachment' && (
-              <div className="w-full overflow-hidden">
-                {renderAttachmentPreview(selectedTx, false)}
-              </div>
-            )}
-
-            {/* TAB: RINCIAN METADATA */}
-            {detailModalTab === 'info' && (
-              <div className="space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-slate-50 p-4 rounded-xl border border-slate-200">
-                  <div>
-                    <span className="text-slate-400 block text-[10px]">{t.colVoucher}</span>
-                    <span className="font-bold text-slate-800 font-mono text-xs">{selectedTx.voucherNo}</span>
-                  </div>
-                  <div>
-                    <span className="text-slate-400 block text-[10px]">{t.colStatus}</span>
-                    <span className="font-bold text-[#0F9E8E] text-xs">{selectedTx.status}</span>
-                  </div>
-                  <div>
-                    <span className="text-slate-400 block text-[10px]">{t.txDate}</span>
-                    <span className="font-medium text-slate-800">{selectedTx.txDate}</span>
-                  </div>
-                  <div>
-                    <span className="text-slate-400 block text-[10px]">{t.projectCode}</span>
-                    <span className="font-medium text-slate-800">{selectedTx.projectCode}</span>
-                  </div>
-                  <div>
-                    <span className="text-slate-400 block text-[10px]">{t.vendorName}</span>
-                    <span className="font-medium text-slate-800">{selectedTx.vendor}</span>
-                  </div>
-                  <div>
-                    <span className="text-slate-400 block text-[10px]">{t.colAmount}</span>
-                    <span className="font-bold text-slate-800 font-mono">
-                      {formatRupiah(selectedTx.flow === 'IN' ? (selectedTx.receivedIdr || selectedTx.paidIdr) : (selectedTx.paidIdr || selectedTx.receivedIdr))}
-                    </span>
-                  </div>
-                  <div className="col-span-1 sm:col-span-2">
-                    <span className="text-slate-400 block text-[10px]">{t.description}</span>
-                    <span className="font-medium text-slate-800">{selectedTx.description}</span>
-                  </div>
-                  <div className="col-span-1 sm:col-span-2">
-                    <span className="text-slate-400 block text-[10px]">COA</span>
-                    <span className="font-mono text-slate-600 text-[10px]">{selectedTx.costCode}</span>
-                  </div>
-                  <div>
-                    <span className="text-slate-400 block text-[10px]">{t.stage1Sm}</span>
-                    <span className="font-medium text-slate-700">{selectedTx.approvalSm || '-'}</span>
-                  </div>
-                  <div>
-                    <span className="text-slate-400 block text-[10px]">{t.stage2Pm}</span>
-                    <span className="font-medium text-slate-700">{selectedTx.approvalPm || '-'}</span>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Modal Bottom Footer Actions */}
-            <div className="pt-3.5 border-t border-slate-100 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-              <div className="flex items-center justify-between sm:justify-start gap-2 flex-wrap text-xs">
-                <span className="text-slate-500">
-                  Status: <strong className="text-slate-800 font-mono font-bold">{selectedTx.status}</strong>
-                </span>
-                {selectedTx.attachmentUrls && (
-                  <a
-                    href={extractCleanUrl(selectedTx.attachmentUrls)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-xs text-teal-700 font-semibold hover:underline"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    <span>Google Drive</span>
-                  </a>
-                )}
-              </div>
-
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
-                <button
-                  type="button"
-                  onClick={() => setSelectedTx(null)}
-                  className="w-full sm:w-auto px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 transition text-center"
-                >
-                  {t.closeBtn}
-                </button>
-                {canUserEditTransaction(user, selectedTx) ? (
                   <button
                     type="button"
-                    onClick={() => setEditingTx(selectedTx)}
-                    className="w-full sm:w-auto px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                    onClick={() => setSelectedTx(null)}
+                    className="text-slate-400 hover:text-slate-700 p-1.5 rounded-lg hover:bg-slate-100 transition flex-shrink-0"
+                    aria-label={t.closeBtn}
                   >
-                    <Edit3 className="w-3.5 h-3.5 text-amber-700" />
-                    <span>{t.editAddReceiptBtn}</span>
+                    <X className="w-5 h-5" />
                   </button>
-                ) : user.role === 'MAKER' && isTransactionLockedForMaker(selectedTx) ? (
-                  <span
-                    className="w-full sm:w-auto px-3 py-2 rounded-xl bg-slate-100 text-slate-500 border border-slate-200 text-xs font-semibold flex items-center justify-center gap-1.5"
-                    title={t.makerEditLockedMsg}
-                  >
-                    <Lock className="w-3.5 h-3.5 text-slate-400" />
-                    <span>{t.makerEditLockedBadge}</span>
-                  </span>
-                ) : null}
-                {(selectedTx.status === 'PENDING_SM' || selectedTx.status === 'PENDING_PM') && user.role !== 'VIEWER' && (
-                  <>
+                </div>
+
+                {/* Segmented Tab Controls */}
+                <div className="overflow-x-auto scrollbar-none">
+                  <div className="inline-flex items-center gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200/80">
                     <button
                       type="button"
-                      onClick={() => {
-                        const reason = prompt('Masukkan alasan/catatan penolakan:');
-                        if (reason !== null && reason.trim()) {
-                          handleReject(selectedTx.txId, reason.trim());
-                          setSelectedTx(null);
-                        }
-                      }}
-                      className="w-full sm:w-auto px-3.5 py-2 rounded-xl border border-rose-300 text-rose-700 hover:bg-rose-50 text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                      onClick={() => setDetailModalTab('split')}
+                      className={`px-3 py-1.5 rounded-md text-xs font-semibold transition inline-flex items-center gap-1.5 whitespace-nowrap ${
+                        detailModalTab === 'split'
+                          ? 'bg-white text-[#00204A] shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
                     >
-                      <XCircle className="w-3.5 h-3.5" />
-                      <span>{t.rejectBtn}</span>
+                      <LayoutGrid className="w-3.5 h-3.5 text-[#0F9E8E]" />
+                      <span>{t.detailTabSplit}</span>
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        handleApprove(selectedTx.txId);
-                        setSelectedTx(null);
-                      }}
-                      className="btn-tactile w-full sm:w-auto px-4 py-2 rounded-xl bg-[#0F9E8E] hover:bg-[#0C8678] text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs"
+                      onClick={() => setDetailModalTab('voucher')}
+                      className={`px-3 py-1.5 rounded-md text-xs font-semibold transition inline-flex items-center gap-1.5 whitespace-nowrap ${
+                        detailModalTab === 'voucher'
+                          ? 'bg-white text-[#00204A] shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
                     >
-                      <CheckCircle className="w-3.5 h-3.5" />
-                      <span>
-                        {isSuperAdmin
-                          ? (selectedTx.status === 'PENDING_SM' ? t.approveBothBtn : t.approveFinalBtn)
-                          : (selectedTx.status === 'PENDING_SM'
-                            ? ((user.role === 'PROJECT_MANAGER' || user.role === 'APPROVER_L2') ? t.approvePmAutoSmBtn : t.approveSmBtn)
-                            : t.approvePmBtn)}
-                      </span>
+                      <Printer className="w-3.5 h-3.5 text-[#0F9E8E]" />
+                      <span>{t.detailTabVoucher}</span>
                     </button>
-                  </>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    recordPrintVoucher([selectedTx.txId], user.email);
-                    printVoucherNative(selectedTx, 'DJOLLY.P');
-                    showToast(`Voucher ${selectedTx.voucherNo} dicetak (PDF A5)!`, 'ok');
-                    setTransactions(getTransactions());
-                  }}
-                  className="btn-tactile w-full sm:w-auto px-4 py-2 rounded-xl bg-[#00204A] hover:bg-[#002B7F] text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>{t.printPdfA5}</span>
-                </button>
+                    <button
+                      type="button"
+                      onClick={() => setDetailModalTab('attachment')}
+                      className={`px-3 py-1.5 rounded-md text-xs font-semibold transition inline-flex items-center gap-1.5 whitespace-nowrap ${
+                        detailModalTab === 'attachment'
+                          ? 'bg-white text-[#00204A] shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <Paperclip className="w-3.5 h-3.5 text-[#0F9E8E]" />
+                      <span>{t.detailTabNota}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDetailModalTab('info')}
+                      className={`px-3 py-1.5 rounded-md text-xs font-semibold transition inline-flex items-center gap-1.5 whitespace-nowrap ${
+                        detailModalTab === 'info'
+                          ? 'bg-white text-[#00204A] shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <FileText className="w-3.5 h-3.5 text-[#0F9E8E]" />
+                      <span>{t.detailTabMeta}</span>
+                    </button>
+                  </div>
+                </div>
               </div>
-            </div>
+
+              {/* Scrollable Modal Body */}
+              <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 bg-slate-50/70">
+                {/* TAB: SPLIT (2-IN-1 DUAL VIEW — 7/5 desktop ratio so Voucher A5 never cramps) */}
+                {detailModalTab === 'split' && (
+                  <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start w-full">
+                    <div className="xl:col-span-7 min-w-0">
+                      {renderVoucherCard(selectedTx, true)}
+                    </div>
+                    <div className="xl:col-span-5 min-w-0">
+                      {renderAttachmentPreview(selectedTx, true)}
+                    </div>
+                  </div>
+                )}
+
+                {/* TAB: VOUCHER ONLY */}
+                {detailModalTab === 'voucher' && (
+                  <div className="max-w-4xl mx-auto w-full">
+                    {renderVoucherCard(selectedTx, false)}
+                  </div>
+                )}
+
+                {/* TAB: ATTACHMENT ONLY */}
+                {detailModalTab === 'attachment' && (
+                  <div className="max-w-4xl mx-auto w-full">
+                    {renderAttachmentPreview(selectedTx, false)}
+                  </div>
+                )}
+
+                {/* TAB: RINCIAN METADATA */}
+                {detailModalTab === 'info' && (
+                  <div className="max-w-3xl mx-auto bg-white rounded-xl border border-slate-200 divide-y divide-slate-100 text-xs">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-slate-100">
+                      <div className="p-3.5">
+                        <span className="text-[11px] text-slate-500 block">{t.colVoucher}</span>
+                        <span className="font-bold text-[#00204A] font-mono tabular-nums mt-0.5 block">
+                          {selectedTx.voucherNo || selectedTx.txId}
+                        </span>
+                      </div>
+                      <div className="p-3.5">
+                        <span className="text-[11px] text-slate-500 block">{t.colStatus}</span>
+                        <span className="font-bold text-[#0F9E8E] mt-0.5 block">{selectedTx.status}</span>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-slate-100">
+                      <div className="p-3.5">
+                        <span className="text-[11px] text-slate-500 block">{t.txDate}</span>
+                        <span className="font-medium font-mono tabular-nums text-slate-800 mt-0.5 block">{selectedTx.txDate}</span>
+                      </div>
+                      <div className="p-3.5">
+                        <span className="text-[11px] text-slate-500 block">{t.projectCode}</span>
+                        <span className="font-semibold font-mono text-slate-800 mt-0.5 block">{selectedTx.projectCode}</span>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-slate-100">
+                      <div className="p-3.5">
+                        <span className="text-[11px] text-slate-500 block">{t.vendorName}</span>
+                        <span className="font-medium text-slate-800 mt-0.5 block break-words">{selectedTx.vendor}</span>
+                      </div>
+                      <div className="p-3.5">
+                        <span className="text-[11px] text-slate-500 block">{t.colAmount}</span>
+                        <span className="font-bold text-[#00204A] font-mono tabular-nums mt-0.5 block">
+                          {formatRupiah(selectedTx.flow === 'IN' ? (selectedTx.receivedIdr || selectedTx.paidIdr) : (selectedTx.paidIdr || selectedTx.receivedIdr))}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="p-3.5">
+                      <span className="text-[11px] text-slate-500 block">{t.description}</span>
+                      <span className="font-medium text-slate-800 mt-0.5 block break-words leading-relaxed">
+                        {selectedTx.description}
+                      </span>
+                    </div>
+                    <div className="p-3.5">
+                      <span className="text-[11px] text-slate-500 block">COA</span>
+                      <span className="font-mono text-slate-700 mt-0.5 block">{selectedTx.costCode || '-'}</span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-slate-100">
+                      <div className="p-3.5">
+                        <span className="text-[11px] text-slate-500 block">{t.stage1Sm}</span>
+                        <span className="font-medium text-slate-800 mt-0.5 block">{selectedTx.approvalSm || '-'}</span>
+                      </div>
+                      <div className="p-3.5">
+                        <span className="text-[11px] text-slate-500 block">{t.stage2Pm}</span>
+                        <span className="font-medium text-slate-800 mt-0.5 block">{selectedTx.approvalPm || '-'}</span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Pinned Bottom Footer Actions */}
+              <div className="px-4 sm:px-6 py-3 border-t border-slate-200 bg-white flex-shrink-0 flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2 text-xs text-slate-500">
+                  <span>
+                    Status: <strong className="text-[#00204A] font-mono font-bold">{selectedTx.status}</strong>
+                  </span>
+                  {selectedTx.attachmentUrls && extractCleanUrl(selectedTx.attachmentUrls) && (
+                    <>
+                      <span className="text-slate-300" aria-hidden="true">·</span>
+                      <a
+                        href={extractCleanUrl(selectedTx.attachmentUrls)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-xs text-[#0F9E8E] font-semibold hover:underline whitespace-nowrap"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>Google Drive</span>
+                      </a>
+                    </>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedTx(null)}
+                    className="px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 transition whitespace-nowrap"
+                  >
+                    {t.closeBtn}
+                  </button>
+                  {canUserEditTransaction(user, selectedTx) ? (
+                    <button
+                      type="button"
+                      onClick={() => setEditingTx(selectedTx)}
+                      className="px-3.5 py-2 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold inline-flex items-center gap-1.5 transition whitespace-nowrap"
+                    >
+                      <Edit3 className="w-3.5 h-3.5 text-amber-700" />
+                      <span>{t.editAddReceiptBtn}</span>
+                    </button>
+                  ) : user.role === 'MAKER' && isTransactionLockedForMaker(selectedTx) ? (
+                    <span
+                      className="px-3 py-2 rounded-lg bg-slate-100 text-slate-500 border border-slate-200 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap"
+                      title={t.makerEditLockedMsg}
+                    >
+                      <Lock className="w-3.5 h-3.5 text-slate-400" />
+                      <span>{t.makerEditLockedBadge}</span>
+                    </span>
+                  ) : null}
+                  {(selectedTx.status === 'PENDING_SM' || selectedTx.status === 'PENDING_PM') && user.role !== 'VIEWER' && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const reason = prompt('Masukkan alasan/catatan penolakan:');
+                          if (reason !== null && reason.trim()) {
+                            handleReject(selectedTx.txId, reason.trim());
+                            setSelectedTx(null);
+                          }
+                        }}
+                        className="px-3.5 py-2 rounded-lg border border-rose-300 text-rose-700 hover:bg-rose-50 text-xs font-semibold inline-flex items-center gap-1.5 transition whitespace-nowrap"
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                        <span>{t.rejectBtn}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleApprove(selectedTx.txId);
+                          setSelectedTx(null);
+                        }}
+                        className="btn-tactile px-4 py-2 rounded-lg bg-[#0F9E8E] hover:bg-[#0C8678] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                      >
+                        <CheckCircle className="w-3.5 h-3.5" />
+                        <span>
+                          {isSuperAdmin
+                            ? (selectedTx.status === 'PENDING_SM' ? t.approveBothBtn : t.approveFinalBtn)
+                            : (selectedTx.status === 'PENDING_SM'
+                              ? ((user.role === 'PROJECT_MANAGER' || user.role === 'APPROVER_L2') ? t.approvePmAutoSmBtn : t.approveSmBtn)
+                              : t.approvePmBtn)}
+                        </span>
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      recordPrintVoucher([selectedTx.txId], user.email);
+                      printVoucherNative(selectedTx, 'DJOLLY.P');
+                      showToast(`Voucher ${selectedTx.voucherNo} dicetak (PDF A5)!`, 'ok');
+                      setTransactions(getTransactions());
+                    }}
+                    className="btn-tactile px-4 py-2 rounded-lg bg-[#00204A] hover:bg-[#002B7F] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>{t.printPdfA5}</span>
+                  </button>
+                </div>
+              </div>
             </AnimatedModalCard>
           </AnimatedModalBackdrop>
         )}
@@ -8132,71 +8111,76 @@ export default function App() {
         {voucherPreviewTx && (
           <AnimatedModalBackdrop
             key={voucherPreviewTx.txId}
-            className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto"
+            onClick={e => {
+              if (e.target === e.currentTarget) setVoucherPreviewTx(null);
+            }}
+            className="fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-5"
           >
-            <AnimatedModalCard className="bg-white rounded-2xl max-w-4xl w-full shadow-2xl border border-slate-200 p-3.5 sm:p-6 space-y-4 my-auto overflow-hidden">
-            {/* Modal Header */}
-            <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-teal-50 text-[#0F9E8E] flex items-center justify-center flex-shrink-0">
-                  <Printer className="w-4 h-4" />
+            <AnimatedModalCard className="bg-white rounded-2xl max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200">
+              {/* Pinned Modal Header */}
+              <div className="px-4 sm:px-6 py-3.5 border-b border-slate-200 bg-white flex-shrink-0 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-lg bg-teal-50 border border-teal-200/80 text-[#0F9E8E] flex items-center justify-center flex-shrink-0">
+                    <Printer className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="font-bold text-sm sm:text-base text-[#00204A] truncate">
+                      Pratinjau Formulir Kas Kecil (A5 Landscape)
+                    </h3>
+                    <p className="text-xs text-slate-500 font-mono truncate">
+                      Form No. FI-FIN-0213-04-RO · {voucherPreviewTx.voucherNo || voucherPreviewTx.txId}
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <h3 className="font-bold text-sm sm:text-base text-[#00204A]">
-                    Pratinjau Formulir Kas Kecil (A5 Landscape)
-                  </h3>
-                  <p className="text-[11px] text-slate-400 font-mono">
-                    Form No. FI-FIN-0213-04-RO
-                  </p>
-                </div>
-              </div>
-              <button
-                onClick={() => setVoucherPreviewTx(null)}
-                className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 transition"
-                aria-label="Tutup"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* A5 Landscape Simulation Card - Form No. FI-FIN-0213-04-RO */}
-            <div className="w-full max-w-full overflow-hidden">
-              <PettyCashVoucherCard
-                tx={voucherPreviewTx}
-                allTransactions={transactions}
-                onOpenApprovalLog={() => setActiveApprovalLogTx(voucherPreviewTx)}
-                showToolbar={false}
-              />
-            </div>
-
-            {/* Modal Actions */}
-            <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
-              <span className="text-xs text-slate-500 hidden sm:inline">
-                Logo resmi <strong className="text-[#00204A]">geotekindowarna.png</strong> tercetak di pojok kiri atas voucher.
-              </span>
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
                 <button
                   type="button"
                   onClick={() => setVoucherPreviewTx(null)}
-                  className="w-full sm:w-auto px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 transition text-center"
+                  className="text-slate-400 hover:text-slate-700 p-1.5 rounded-lg hover:bg-slate-100 transition flex-shrink-0"
+                  aria-label="Tutup"
                 >
-                  {t.closeBtn}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    recordPrintVoucher([voucherPreviewTx.txId], user.email);
-                    printVoucherNative(voucherPreviewTx, 'DJOLLY.P');
-                    showToast(`Voucher ${voucherPreviewTx.voucherNo} diunduh (PDF A5)!`, 'ok');
-                    setTransactions(getTransactions());
-                  }}
-                  className="btn-tactile w-full sm:w-auto px-4 py-2 rounded-xl bg-[#0F9E8E] hover:bg-[#0C8678] text-white text-xs font-semibold flex items-center justify-center gap-2 shadow-xs"
-                >
-                  <Printer className="w-4 h-4" />
-                  <span>{t.printPdfA5}</span>
+                  <X className="w-5 h-5" />
                 </button>
               </div>
-            </div>
+
+              {/* Scrollable A5 Landscape Preview Stage */}
+              <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 bg-slate-50/70">
+                <PettyCashVoucherCard
+                  tx={voucherPreviewTx}
+                  allTransactions={transactions}
+                  onOpenApprovalLog={() => setActiveApprovalLogTx(voucherPreviewTx)}
+                  showToolbar={false}
+                  compact={false}
+                />
+              </div>
+
+              {/* Pinned Modal Footer */}
+              <div className="px-4 sm:px-6 py-3 border-t border-slate-200 bg-white flex-shrink-0 flex flex-wrap items-center justify-between gap-2.5">
+                <span className="text-xs text-slate-500 hidden sm:inline">
+                  Format standar A5 Landscape — siap cetak PDF.
+                </span>
+                <div className="flex items-center justify-end gap-2 w-full sm:w-auto">
+                  <button
+                    type="button"
+                    onClick={() => setVoucherPreviewTx(null)}
+                    className="flex-1 sm:flex-initial px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 transition text-center whitespace-nowrap"
+                  >
+                    {t.closeBtn}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      recordPrintVoucher([voucherPreviewTx.txId], user.email);
+                      printVoucherNative(voucherPreviewTx, 'DJOLLY.P');
+                      showToast(`Voucher ${voucherPreviewTx.voucherNo} diunduh (PDF A5)!`, 'ok');
+                      setTransactions(getTransactions());
+                    }}
+                    className="btn-tactile flex-1 sm:flex-initial px-4 py-2 rounded-lg bg-[#0F9E8E] hover:bg-[#0C8678] text-white text-xs font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap"
+                  >
+                    <Printer className="w-4 h-4" />
+                    <span>{t.printPdfA5}</span>
+                  </button>
+                </div>
+              </div>
             </AnimatedModalCard>
           </AnimatedModalBackdrop>
         )}
