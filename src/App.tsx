@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, Suspense, lazy } from 'react';
 import {
   ArrowUpCircle,
   ArrowDownCircle,
@@ -29,6 +29,7 @@ import {
   RefreshCw,
   FolderOpen,
   Camera,
+  ChevronLeft,
   ChevronRight,
   ShieldCheck,
   TrendingUp,
@@ -62,10 +63,30 @@ import {
   PanelLeftClose,
   PanelLeftOpen
 } from 'lucide-react';
-import { SummaryInquiryView } from './components/SummaryInquiryView';
-import { UserManagementDashboard } from './components/UserManagementDashboard';
-import { HeaderFormatSetupDashboard } from './components/HeaderFormatSetupDashboard';
-import { DeptCashOnHandDashboard } from './components/DeptCashOnHandDashboard';
+import { ViewErrorBoundary } from './components/ViewErrorBoundary';
+import { ViewSkeleton } from './components/ViewSkeleton';
+import {
+  AppTab,
+  TxPageSizeOption,
+  parseTabFromHash,
+  syncHashForTab,
+  paginateItems,
+  loadSavedPageSize,
+  savePageSize
+} from './utils/navigationHelpers';
+
+const SummaryInquiryView = lazy(() =>
+  import('./components/SummaryInquiryView').then(m => ({ default: m.SummaryInquiryView }))
+);
+const UserManagementDashboard = lazy(() =>
+  import('./components/UserManagementDashboard').then(m => ({ default: m.UserManagementDashboard }))
+);
+const HeaderFormatSetupDashboard = lazy(() =>
+  import('./components/HeaderFormatSetupDashboard').then(m => ({ default: m.HeaderFormatSetupDashboard }))
+);
+const DeptCashOnHandDashboard = lazy(() =>
+  import('./components/DeptCashOnHandDashboard').then(m => ({ default: m.DeptCashOnHandDashboard }))
+);
 // v3.16.4 Phase 1 MVP — project scoping surfaces (all flag-gated; OFF = zero DOM)
 import { ProjectSwitcher } from './components/ProjectSwitcher';
 import { ProjectCashOnHandCard } from './components/ProjectCashOnHandCard';
@@ -118,7 +139,6 @@ import {
   ProjectInfo
 } from './services/projectService';
 import { CATEGORIES, normalizeToStandardCategory } from './services/coaEngine';
-import { printVoucherNative, printBulkVouchersNative } from './services/pdfService';
 import {
   logoutGoogle,
   initAuth,
@@ -151,7 +171,7 @@ import {
 } from './services/driveService';
 import SettingsPanel from './components/SettingsPanel';
 import VersionFreshnessPanel from './components/VersionFreshnessPanel';
-import FeishuEmailAdminPanel from './components/FeishuEmailAdminPanel';
+const FeishuEmailAdminPanel = lazy(() => import('./components/FeishuEmailAdminPanel'));
 import { sendApprovalReminder } from './services/feishuService';
 import {
   restoreSessionFromFirestore,
@@ -199,10 +219,15 @@ import {
   blobToDataUrl,
   StoredAttachment
 } from './services/attachmentStorage';
-import { EditTransactionModal, EditAttachedFile } from './components/EditTransactionModal';
+import type { EditAttachedFile } from './components/EditTransactionModal';
+const EditTransactionModal = lazy(() =>
+  import('./components/EditTransactionModal').then(m => ({ default: m.EditTransactionModal }))
+);
 import { DeleteConfirmationModal } from './components/DeleteConfirmationModal';
 import { LoginPage } from './components/LoginPage';
-import { ReceiptScannerModal } from './components/ReceiptScannerModal';
+const ReceiptScannerModal = lazy(() =>
+  import('./components/ReceiptScannerModal').then(m => ({ default: m.ReceiptScannerModal }))
+);
 import { ChangePasswordModal } from './components/ChangePasswordModal';
 import { AnimatePresence } from 'framer-motion';
 import {
@@ -276,7 +301,33 @@ export default function App() {
   const user = currentUser || FALLBACK_EMPTY_USER;
   // v3.16.4: 'projects' tab added — only reachable when the project-scoping
   // flag is ON and the user is Admin-or-above (guarded below + in navGroups).
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'transaksi' | 'tambah' | 'approval' | 'cash_on_hand' | 'cetak' | 'laporan' | 'pengaturan' | 'sheet_inspect' | 'tanya_summary' | 'kelola_user' | 'setup_header' | 'projects'>('dashboard');
+  // v3.18.7: Synchronized with browser hash routing (#/dashboard, #/transaksi, etc.)
+  // while preserving ?feishu_action=... and ?approval_log=... query parameters.
+  const [activeTab, setActiveTabState] = useState<AppTab>(() => {
+    if (typeof window === 'undefined') return 'dashboard';
+    return parseTabFromHash(window.location.hash) || 'dashboard';
+  });
+  const setActiveTab = (nextTab: AppTab, options?: { replace?: boolean }) => {
+    setActiveTabState(nextTab);
+    syncHashForTab(nextTab, options);
+  };
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    // Normalize initial empty/unknown hash via replaceState so Back button does not trap
+    const parsedInitial = parseTabFromHash(window.location.hash);
+    if (!parsedInitial) {
+      syncHashForTab(activeTab, { replace: true });
+    }
+    const handleHashChange = () => {
+      const target = parseTabFromHash(window.location.hash);
+      if (target) {
+        setActiveTabState(target);
+      }
+    };
+    window.addEventListener('hashchange', handleHashChange);
+    return () => window.removeEventListener('hashchange', handleHashChange);
+  }, []);
 
   // v3.16.4 Phase 1 MVP — PROJECT_SCOPING_ENABLED flag gate. Fail-closed:
   // defaults OFF; the async reader (System_Config tab via read_sheet) can only
@@ -443,8 +494,13 @@ export default function App() {
   const [sheetIdInput, setSheetIdInput] = useState(CONTAINER_SPREADSHEET_ID);
   const [inspectError, setInspectError] = useState<string | null>(null);
 
-  // Search & Filters
+  // Search, Debounce, Pagination & Filters
   const [txSearch, setTxSearch] = useState('');
+  const [debouncedTxSearch, setDebouncedTxSearch] = useState('');
+  const [txPage, setTxPage] = useState(1);
+  const [txPageSize, setTxPageSize] = useState<TxPageSizeOption>(() => loadSavedPageSize());
+  const txSearchInputRef = useRef<HTMLInputElement | null>(null);
+  const txListTopRef = useRef<HTMLDivElement | null>(null);
   const [txFilter, setTxFilter] = useState<'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED'>('ALL');
   const [dashboardProjectFilter, setDashboardProjectFilter] = useState<string>('ALL');
   const [selectedTableProjectFilter, setSelectedTableProjectFilter] = useState<string>('ALL');
@@ -453,6 +509,22 @@ export default function App() {
   // Sorting state for Daftar Mutasi Kas Table
   const [txSortField, setTxSortField] = useState<'txDate' | 'voucherNo' | 'description' | 'simplifiedCategory' | 'amount' | 'status' | 'noUrut'>('txDate');
   const [txSortDirection, setTxSortDirection] = useState<'asc' | 'desc'>('desc');
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedTxSearch(txSearch);
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [txSearch]);
+
+  useEffect(() => {
+    setTxPage(1);
+  }, [debouncedTxSearch, txFilter, selectedTableProjectFilter, selectedDeptFilter, txSortField, txSortDirection, txPageSize]);
+
+  const handleChangeTxPageSize = (nextSize: TxPageSizeOption) => {
+    setTxPageSize(nextSize);
+    savePageSize(nextSize);
+  };
 
   const handleToggleSort = (field: 'txDate' | 'voucherNo' | 'description' | 'simplifiedCategory' | 'amount' | 'status' | 'noUrut') => {
     if (txSortField === field) {
@@ -2275,8 +2347,45 @@ export default function App() {
     }
   };
 
+  // ON-DEMAND PDF ENGINE LOADERS (keeps jsPDF out of initial boot bundle)
+  const triggerPrintVoucher = async (tx: Transaction, pmName?: string) => {
+    try {
+      const { printVoucherNative } = await import('./services/pdfService');
+      await printVoucherNative(tx, pmName);
+    } catch (err: any) {
+      console.error('[GATE PDF] Failed to load pdfService:', err);
+      showToast(
+        language === 'zh'
+          ? '无法加载 PDF 打印模块，请检查网络后重试。'
+          : language === 'en'
+            ? 'Could not load PDF module. Please check your connection and try again.'
+            : 'Gagal memuat modul cetak PDF. Periksa koneksi jaringan lalu coba lagi.',
+        'err'
+      );
+    }
+  };
+
+  const triggerPrintBulkVouchers = async (targetTxs: Transaction[], pmName?: string) => {
+    try {
+      const { printBulkVouchersNative } = await import('./services/pdfService');
+      await printBulkVouchersNative(targetTxs, pmName);
+      return true;
+    } catch (err: any) {
+      console.error('[GATE PDF] Failed to load bulk pdfService:', err);
+      showToast(
+        language === 'zh'
+          ? '无法加载批量 PDF 模块，请检查网络后重试。'
+          : language === 'en'
+            ? 'Could not load batch PDF module. Please check your connection and try again.'
+            : 'Gagal memuat modul cetak PDF batch. Periksa koneksi jaringan lalu coba lagi.',
+        'err'
+      );
+      return false;
+    }
+  };
+
   // BULK PRINT VOUCHER HANDLER (Consolidated multi-page A5 Landscape PDF)
-  const handleBulkPrint = () => {
+  const handleBulkPrint = async () => {
     if (selectedVoucherIds.length === 0) {
       showToast('Pilih minimal 1 voucher untuk dicetak.', 'err');
       return;
@@ -2285,14 +2394,16 @@ export default function App() {
     if (!targetTxs.length) return;
 
     recordPrintVoucher(selectedVoucherIds, user.email);
-    printBulkVouchersNative(targetTxs, 'DJOLLY.P');
-    showToast(`Berhasil mencetak ${targetTxs.length} voucher ke PDF A5 batch!`, 'ok');
-    setSelectedVoucherIds([]);
-    setTransactions(getTransactions());
+    const ok = await triggerPrintBulkVouchers(targetTxs, 'DJOLLY.P');
+    if (ok) {
+      showToast(`Berhasil mencetak ${targetTxs.length} voucher ke PDF A5 batch!`, 'ok');
+      setSelectedVoucherIds([]);
+      setTransactions(getTransactions());
+    }
   };
 
   // BULK PRINT VOUCHER DIRECTLY FROM TABLE
-  const handleBulkPrintFromTable = () => {
+  const handleBulkPrintFromTable = async () => {
     if (selectedTxTableIds.length === 0) {
       showToast('Pilih minimal 1 transaksi untuk dicetak vouchernya.', 'err');
       return;
@@ -2301,10 +2412,12 @@ export default function App() {
     if (!targetTxs.length) return;
 
     recordPrintVoucher(selectedTxTableIds, user.email);
-    printBulkVouchersNative(targetTxs, 'DJOLLY.P');
-    showToast(`Berhasil mencetak ${targetTxs.length} voucher ke PDF A5 batch!`, 'ok');
-    setSelectedTxTableIds([]);
-    setTransactions(getTransactions());
+    const ok = await triggerPrintBulkVouchers(targetTxs, 'DJOLLY.P');
+    if (ok) {
+      showToast(`Berhasil mencetak ${targetTxs.length} voucher ke PDF A5 batch!`, 'ok');
+      setSelectedTxTableIds([]);
+      setTransactions(getTransactions());
+    }
   };
 
   const handleTopUpSubmit = (e: React.FormEvent) => {
@@ -2968,30 +3081,32 @@ export default function App() {
   const displayApproved = activeScopedProject ? activeScopedProject.approvedCount : approvedCount;
   const displayRejected = activeScopedProject ? activeScopedProject.rejectedCount : rejectedCount;
 
-  const filteredTransactions = mainTx.filter(t => {
-    if (selectedTableProjectFilter !== 'ALL' && t.projectCode !== selectedTableProjectFilter) {
-      return false;
-    }
-    if (txFilter === 'PENDING') {
-      if (t.status !== 'PENDING_SM' && t.status !== 'PENDING_PM') return false;
-    } else if (txFilter === 'APPROVED') {
-      if (t.status !== 'APPROVED' && t.status !== 'REIMBURSED') return false;
-    } else if (txFilter === 'REJECTED') {
-      if (t.status !== 'REJECT_SM' && t.status !== 'REJECT_PM') return false;
-    }
-    if (txSearch.trim()) {
-      const q = txSearch.toLowerCase();
-      return (
-        t.description.toLowerCase().includes(q) ||
-        t.vendor.toLowerCase().includes(q) ||
-        t.voucherNo.toLowerCase().includes(q) ||
-        t.dept.toLowerCase().includes(q) ||
-        t.pic.toLowerCase().includes(q) ||
-        (t.projectCode && t.projectCode.toLowerCase().includes(q))
-      );
-    }
-    return true;
-  });
+  const filteredTransactions = useMemo(() => {
+    const q = debouncedTxSearch.trim().toLowerCase();
+    return mainTx.filter(t => {
+      if (selectedTableProjectFilter !== 'ALL' && t.projectCode !== selectedTableProjectFilter) {
+        return false;
+      }
+      if (txFilter === 'PENDING') {
+        if (t.status !== 'PENDING_SM' && t.status !== 'PENDING_PM') return false;
+      } else if (txFilter === 'APPROVED') {
+        if (t.status !== 'APPROVED' && t.status !== 'REIMBURSED') return false;
+      } else if (txFilter === 'REJECTED') {
+        if (t.status !== 'REJECT_SM' && t.status !== 'REJECT_PM') return false;
+      }
+      if (q) {
+        return (
+          t.description.toLowerCase().includes(q) ||
+          t.vendor.toLowerCase().includes(q) ||
+          t.voucherNo.toLowerCase().includes(q) ||
+          t.dept.toLowerCase().includes(q) ||
+          t.pic.toLowerCase().includes(q) ||
+          (t.projectCode && t.projectCode.toLowerCase().includes(q))
+        );
+      }
+      return true;
+    });
+  }, [mainTx, selectedTableProjectFilter, txFilter, debouncedTxSearch]);
 
   const sortedTransactions = useMemo(() => {
     const list = [...filteredTransactions];
@@ -3040,6 +3155,17 @@ export default function App() {
     });
     return list;
   }, [filteredTransactions, txSortField, txSortDirection]);
+
+  const paginatedTx = useMemo(
+    () => paginateItems(sortedTransactions, txPage, txPageSize),
+    [sortedTransactions, txPage, txPageSize]
+  );
+
+  useEffect(() => {
+    if (paginatedTx.currentPage !== txPage) {
+      setTxPage(paginatedTx.currentPage);
+    }
+  }, [paginatedTx.currentPage, txPage]);
 
   const getVoucherAgeDays = (txItem: Transaction): number | null => {
     const rawDate = String(txItem.txDate || '').trim();
@@ -3128,19 +3254,97 @@ export default function App() {
 
   useEffect(() => {
     if (activeTab === 'kelola_user' && !canAccessUserManagement) {
-      setActiveTab('dashboard');
+      setActiveTab('dashboard', { replace: true });
     }
     if (activeTab === 'setup_header' && !isSuperAdmin) {
-      setActiveTab('dashboard');
+      setActiveTab('dashboard', { replace: true });
     }
     if (activeTab === 'sheet_inspect' && !isSuperAdmin) {
-      setActiveTab('dashboard');
+      setActiveTab('dashboard', { replace: true });
     }
     // v3.16.4: projects tab is flag-gated + Admin-or-above.
     if (activeTab === 'projects' && !canAccessProjectsTab) {
-      setActiveTab('dashboard');
+      setActiveTab('dashboard', { replace: true });
     }
   }, [activeTab, canAccessUserManagement, isSuperAdmin, canAccessProjectsTab]);
+
+  // Global keyboard shortcuts: Escape closes topmost open modal; "/" focuses search on transaksi tab
+  useEffect(() => {
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (deletingTx) {
+          setDeletingTx(null);
+        } else if (showScannerModal) {
+          setShowScannerModal(false);
+          setScannerInitialFile(null);
+          setScannerTargetTx(null);
+        } else if (editingTx) {
+          setEditingTx(null);
+        } else if (showBulkRejectModal) {
+          setShowBulkRejectModal(false);
+        } else if (showTopUpModal) {
+          setShowTopUpModal(false);
+        } else if (showCreateProjectModal) {
+          setShowCreateProjectModal(false);
+        } else if (previewPdfModalUrl) {
+          setPreviewPdfModalUrl(null);
+        } else if (activeApprovalLogTx) {
+          setActiveApprovalLogTx(null);
+        } else if (voucherPreviewTx) {
+          setVoucherPreviewTx(null);
+        } else if (selectedTx) {
+          setSelectedTx(null);
+        } else if (feishuQuickAction) {
+          clearFeishuQuickActionFromUrl();
+        } else if (showGoogleConnectModal && !isTestingWebhook) {
+          setShowGoogleConnectModal(false);
+        } else if (showChangePasswordModal) {
+          setShowChangePasswordModal(false);
+        } else if (showProfileModal) {
+          setShowProfileModal(false);
+        } else if (showInstructionModal) {
+          setShowInstructionModal(false);
+        } else if (isMobileMenuOpen) {
+          setIsMobileMenuOpen(false);
+        }
+        return;
+      }
+
+      if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const target = e.target as HTMLElement | null;
+        const tag = target?.tagName?.toLowerCase();
+        if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) {
+          return;
+        }
+        if (activeTab === 'transaksi' && txSearchInputRef.current) {
+          e.preventDefault();
+          txSearchInputRef.current.focus();
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    return () => window.removeEventListener('keydown', handleGlobalKeyDown);
+  }, [
+    deletingTx,
+    showScannerModal,
+    editingTx,
+    showBulkRejectModal,
+    showTopUpModal,
+    showCreateProjectModal,
+    previewPdfModalUrl,
+    activeApprovalLogTx,
+    voucherPreviewTx,
+    selectedTx,
+    feishuQuickAction,
+    showGoogleConnectModal,
+    isTestingWebhook,
+    showChangePasswordModal,
+    showProfileModal,
+    showInstructionModal,
+    isMobileMenuOpen,
+    activeTab
+  ]);
 
   const navGroups: { groupLabel: string; items: { id: string; label: string; icon: any; count?: number }[] }[] = [
     {
@@ -3314,7 +3518,7 @@ export default function App() {
         onOpenApprovalLog={() => setActiveApprovalLogTx(tx)}
         onPrint={() => {
           recordPrintVoucher([tx.txId], user.email);
-          printVoucherNative(tx, 'DJOLLY.P');
+          triggerPrintVoucher(tx, 'DJOLLY.P');
           showToast(`Voucher ${tx.voucherNo} dicetak (PDF A5)!`, 'ok');
           setTransactions(getTransactions());
         }}
@@ -4116,6 +4320,11 @@ export default function App() {
               : 'overflow-y-auto p-4 sm:p-6 md:p-8 pb-24 md:pb-8'
           }`}
         >
+          <ViewErrorBoundary
+            resetKey={activeTab}
+            language={language}
+            onGoDashboard={() => setActiveTab('dashboard')}
+          >
           {/* SUPER ADMIN ACTIVE MAINTENANCE BANNER */}
           {isSuperAdmin && systemMode.mode === 'maintenance' && (
             <div className="w-full mb-4 p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
@@ -5302,23 +5511,44 @@ export default function App() {
 
           {/* VIEW 3: DAFTAR TRANSAKSI */}
           {activeTab === 'transaksi' && (
-            <div className="w-full space-y-4">
+            <div ref={txListTopRef} className="w-full max-w-[1400px] mx-auto space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <h3 className="font-bold text-base text-[#00204A]">{t.txListTitle}</h3>
                   <p className="text-xs text-slate-500">{t.txListSub}</p>
                 </div>
 
-                {/* Search Bar */}
-                <div className="relative w-full sm:w-72">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                {/* Search Bar with "/" keyboard shortcut & clear button */}
+                <div className="relative w-full sm:w-80">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
+                    ref={txSearchInputRef}
                     type="text"
                     value={txSearch}
                     onChange={e => setTxSearch(e.target.value)}
                     placeholder={t.searchPlaceholder}
-                    className="w-full pl-8 pr-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs outline-none focus:border-[#0F9E8E] focus:ring-1 focus:ring-[#0F9E8E]"
+                    className="w-full pl-8 pr-14 py-2 sm:py-1.5 bg-white border border-slate-300 rounded-lg text-xs outline-none focus:border-[#0F9E8E] focus:ring-1 focus:ring-[#0F9E8E]"
                   />
+                  {txSearch ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTxSearch('');
+                        txSearchInputRef.current?.focus();
+                      }}
+                      aria-label={language === 'en' ? 'Clear search' : 'Hapus pencarian'}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  ) : (
+                    <kbd
+                      aria-hidden="true"
+                      className="hidden sm:inline-flex items-center justify-center absolute right-2.5 top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-[10px] font-mono text-slate-400 bg-slate-50 border border-slate-200 rounded"
+                    >
+                      /
+                    </kbd>
+                  )}
                 </div>
               </div>
 
@@ -5495,24 +5725,42 @@ export default function App() {
               {/* Bulk Action Toolbar (Shown when rows are selected) */}
               {selectedTxTableIds.length > 0 && (
                 <div className="p-3 bg-[#00204A] text-white rounded-xl shadow-md flex flex-wrap items-center justify-between gap-3 animate-fadeIn">
-                  <div className="flex items-center gap-3">
-                    <span className="font-bold text-xs">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <span className="font-bold text-xs tabular-nums">
                       {selectedTxTableIds.length} {t.bulkSelected}
                     </span>
-                    <span className="text-xs text-teal-300 font-mono">
+                    <span className="text-xs text-teal-300 font-mono tabular-nums">
                       ({formatRupiah(
                         transactions
                           .filter(t => selectedTxTableIds.includes(t.txId))
                           .reduce((s, t) => s + (parseCurrency(t.paidIdr) || parseCurrency(t.receivedIdr) || 0), 0)
                       )})
                     </span>
+                    {sortedTransactions.length > paginatedTx.items.length &&
+                      !sortedTransactions.every(t => selectedTxTableIds.includes(t.txId)) && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSelectedTxTableIds(
+                              Array.from(new Set([...selectedTxTableIds, ...sortedTransactions.map(t => t.txId)]))
+                            )
+                          }
+                          className="text-[11px] font-semibold text-teal-200 hover:text-white underline underline-offset-2 whitespace-nowrap"
+                        >
+                          {language === 'zh'
+                            ? `全选筛选结果 (${sortedTransactions.length})`
+                            : language === 'en'
+                              ? `Select all ${sortedTransactions.length} filtered`
+                              : `Pilih semua ${sortedTransactions.length} hasil filter`}
+                        </button>
+                      )}
                   </div>
 
                   <div className="flex items-center gap-2 flex-wrap">
                     <button
                       type="button"
                       onClick={handleBulkPrintFromTable}
-                      className="px-3 py-1.5 bg-[#0F9E8E] hover:bg-[#0C8678] text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-xs transition"
+                      className="px-3 py-1.5 bg-[#0F9E8E] hover:bg-[#0C8678] text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-xs transition whitespace-nowrap"
                     >
                       <Printer className="w-3.5 h-3.5" />
                       <span>{t.bulkPrintVoucher} ({selectedTxTableIds.length})</span>
@@ -5532,7 +5780,7 @@ export default function App() {
                             onClick={() => {
                               handleBulkApprove(approvableSelected.map(t => t.txId));
                             }}
-                            className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-xs transition"
+                            className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-xs transition whitespace-nowrap"
                           >
                             <CheckCircle className="w-3.5 h-3.5" />
                             <span>{t.bulkApprove} ({approvableSelected.length})</span>
@@ -5541,7 +5789,7 @@ export default function App() {
                           <button
                             type="button"
                             onClick={() => handleOpenBulkReject('table')}
-                            className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-xs transition"
+                            className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-xs transition whitespace-nowrap"
                           >
                             <XCircle className="w-3.5 h-3.5" />
                             <span>{t.bulkReject} ({approvableSelected.length})</span>
@@ -5553,7 +5801,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setSelectedTxTableIds([])}
-                      className="px-2.5 py-1.5 bg-white/10 hover:bg-white/20 text-slate-200 rounded-lg text-xs font-semibold transition"
+                      className="px-2.5 py-1.5 bg-white/10 hover:bg-white/20 text-slate-200 rounded-lg text-xs font-semibold transition whitespace-nowrap"
                     >
                       {t.clearSelection}
                     </button>
@@ -5562,7 +5810,7 @@ export default function App() {
               )}
 
               {/* Desktop Table View */}
-              <div className="hidden md:block bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
+              <div className="hidden md:block bg-white rounded-xl border border-slate-200 overflow-x-auto shadow-xs">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold uppercase text-[10px] tracking-wider">
                     <tr>
@@ -5570,15 +5818,15 @@ export default function App() {
                         <input
                           type="checkbox"
                           checked={
-                            sortedTransactions.length > 0 &&
-                            sortedTransactions.every(t => selectedTxTableIds.includes(t.txId))
+                            paginatedTx.items.length > 0 &&
+                            paginatedTx.items.every(t => selectedTxTableIds.includes(t.txId))
                           }
                           onChange={e => {
                             if (e.target.checked) {
-                              const allIds = Array.from(new Set([...selectedTxTableIds, ...sortedTransactions.map(t => t.txId)]));
-                              setSelectedTxTableIds(allIds);
+                              const pageIds = Array.from(new Set([...selectedTxTableIds, ...paginatedTx.items.map(t => t.txId)]));
+                              setSelectedTxTableIds(pageIds);
                             } else {
-                              const removeSet = new Set(sortedTransactions.map(t => t.txId));
+                              const removeSet = new Set(paginatedTx.items.map(t => t.txId));
                               setSelectedTxTableIds(prev => prev.filter(id => !removeSet.has(id)));
                             }
                           }}
@@ -5697,7 +5945,60 @@ export default function App() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {sortedTransactions.map(tx => {
+                    {paginatedTx.items.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={projectScopingEnabled && currentProjectScope === 'ALL' ? 9 : 8}
+                          className="py-12 px-6 text-center"
+                        >
+                          <div className="max-w-sm mx-auto space-y-2.5">
+                            <p className="text-sm font-bold text-[#00204A]">
+                              {language === 'zh'
+                                ? '未找到匹配的交易记录'
+                                : language === 'en'
+                                  ? 'No matching transactions found'
+                                  : 'Tidak ada transaksi yang cocok'}
+                            </p>
+                            <p className="text-xs text-slate-500">
+                              {txSearch || txFilter !== 'ALL' || selectedTableProjectFilter !== 'ALL' || selectedDeptFilter !== 'ALL'
+                                ? (language === 'zh'
+                                    ? '请尝试调整筛选条件或清空搜索关键词。'
+                                    : language === 'en'
+                                      ? 'Try adjusting your active filters or clearing your search query.'
+                                      : 'Coba ubah filter status/proyek atau hapus kata kunci pencarian.')
+                                : (language === 'zh'
+                                    ? '还没有录入交易。点击下方按钮创建第一笔交易。'
+                                    : language === 'en'
+                                      ? 'No transactions recorded yet. Create your first voucher to get started.'
+                                      : 'Belum ada transaksi tercatat. Mulai dengan mencatat transaksi pertama.')}
+                            </p>
+                            {(txSearch || txFilter !== 'ALL' || selectedTableProjectFilter !== 'ALL' || (isDepartmentUnrestricted && selectedDeptFilter !== 'ALL')) ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setTxSearch('');
+                                  setTxFilter('ALL');
+                                  setSelectedTableProjectFilter('ALL');
+                                  if (isDepartmentUnrestricted) setSelectedDeptFilter('ALL');
+                                }}
+                                className="px-3.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[#00204A] text-xs font-bold transition whitespace-nowrap"
+                              >
+                                {language === 'zh' ? '重置筛选' : language === 'en' ? 'Reset Filters' : 'Reset Filter'}
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setActiveTab('tambah')}
+                                className="px-3.5 py-1.5 rounded-lg bg-[#0F9E8E] hover:bg-[#0C8678] text-white text-xs font-bold transition whitespace-nowrap"
+                              >
+                                {t.navNewTx}
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ) : (
+                    paginatedTx.items.map(tx => {
                       const isSelected = selectedTxTableIds.includes(tx.txId);
                       return (
                         <tr
@@ -5715,65 +6016,53 @@ export default function App() {
                               className="rounded accent-[#0F9E8E] w-3.5 h-3.5"
                             />
                           </td>
-                          <td className="py-2.5 px-3 font-mono text-slate-500 whitespace-nowrap">{formatToDmy(tx.txDate) || tx.txDate}</td>
+                          <td className="py-2.5 px-3 font-mono tabular-nums text-slate-500 whitespace-nowrap">{formatToDmy(tx.txDate) || tx.txDate}</td>
                           {/* v3.16.4 surface 4: Project column body cell */}
                           {projectScopingEnabled && currentProjectScope === 'ALL' && (
                             <td className="py-2.5 px-3 font-mono text-slate-500 whitespace-nowrap">{tx.projectCode || '—'}</td>
                           )}
-                          <td className="py-2.5 px-3 font-bold font-mono text-[#00204A] whitespace-nowrap">
+                          <td className="py-2.5 px-3 font-bold font-mono tabular-nums text-[#00204A] whitespace-nowrap">
                             <div className="flex items-center gap-1.5">
                               <span>{tx.voucherNo}</span>
                               {tx.txId.endsWith('_WHT') && (
-                                <span className="px-1.5 py-0.5 rounded text-[8px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300" title="Anak Transaksi Potongan WHT (Menambah Kas/Received)">
-                                  WHT (+Kas)
+                                <span className="text-[10px] font-semibold text-emerald-700" title="Anak Transaksi Potongan WHT (Menambah Kas/Received)">
+                                  · WHT
                                 </span>
                               )}
                               {tx.txId.endsWith('_PPN') && (
-                                <span className="px-1.5 py-0.5 rounded text-[8px] font-bold bg-amber-100 text-amber-800 border border-amber-300" title="Child Transaction: VAT (Reduces Cash/Paid)">
-                                  VAT (-Kas)
+                                <span className="text-[10px] font-semibold text-amber-700" title="Child Transaction: VAT (Reduces Cash/Paid)">
+                                  · VAT
                                 </span>
                               )}
                               {tx.txId.endsWith('_BC') && (
-                                <span className="px-1.5 py-0.5 rounded text-[8px] font-bold bg-indigo-100 text-indigo-800 border border-indigo-300" title="Anak Transaksi Biaya Transfer / Bank Charge (Mengurangi Kas/Paid)">
-                                  BANK CHARGE
+                                <span className="text-[10px] font-semibold text-indigo-700" title="Anak Transaksi Biaya Transfer / Bank Charge (Mengurangi Kas/Paid)">
+                                  · BC
                                 </span>
                               )}
                               {tx.syncStatus === 'pending_sync' && (
-                                <span className="px-1.5 py-0.5 rounded text-[8px] font-bold bg-amber-50 text-amber-800 border border-amber-300" title="Data tersimpan di penyimpanan offline PWA, belum tersinkron ke Google Sheets">
-                                  Offline
+                                <span className="text-[10px] font-semibold text-amber-700" title="Data tersimpan di penyimpanan offline PWA, belum tersinkron ke Google Sheets">
+                                  · Offline
                                 </span>
                               )}
                             </div>
                           </td>
-                          <td className="py-2.5 px-3">
-                            <p className="font-semibold text-[#00204A]">{tx.description}</p>
-                            <p className="text-[10px] text-slate-400">Vendor: {tx.vendor} · PIC: {tx.pic}</p>
+                          <td className="py-2.5 px-3 min-w-[200px]">
+                            <p className="font-semibold text-[#00204A] leading-snug">{tx.description}</p>
+                            <p className="text-[11px] text-slate-500">{tx.vendor} · {tx.pic}</p>
                           </td>
-                          <td className="py-2.5 px-3 text-slate-600 truncate max-w-[140px]">{tx.simplifiedCategory}</td>
-                          <td className={`py-2.5 px-3 text-right font-bold font-mono whitespace-nowrap ${tx.flow === 'IN' ? 'text-emerald-600' : 'text-[#00204A]'}`}>
+                          <td className="py-2.5 px-3 text-slate-600 truncate max-w-[150px]">{tx.simplifiedCategory}</td>
+                          <td className={`py-2.5 px-3 text-right font-bold font-mono tabular-nums whitespace-nowrap ${tx.flow === 'IN' ? 'text-emerald-600' : 'text-[#00204A]'}`}>
                             {tx.flow === 'IN' ? `+ ${formatRupiah(tx.receivedIdr || tx.paidIdr)}` : formatRupiah(tx.paidIdr || tx.receivedIdr)}
                           </td>
                           <td className="py-2.5 px-3 whitespace-nowrap">
                             {tx.status === 'APPROVED' ? (
-                              <span className="flex items-center gap-1.5 text-teal-700 font-semibold text-[11px]">
-                                <span className="w-1.5 h-1.5 rounded-full bg-teal-600" />
-                                <span>{t.statusApproved}</span>
-                              </span>
+                              <span className="text-emerald-700 font-semibold text-[11px]">{t.statusApproved}</span>
                             ) : tx.status === 'PENDING_SM' ? (
-                              <span className="flex items-center gap-1.5 text-amber-700 font-semibold text-[11px]">
-                                <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-                                <span>{t.statusPendingSm}</span>
-                              </span>
+                              <span className="text-amber-700 font-semibold text-[11px]">{t.statusPendingSm}</span>
                             ) : tx.status === 'PENDING_PM' ? (
-                              <span className="flex items-center gap-1.5 text-blue-700 font-semibold text-[11px]">
-                                <span className="w-1.5 h-1.5 rounded-full bg-blue-600" />
-                                <span>{t.statusPendingPm}</span>
-                              </span>
+                              <span className="text-blue-700 font-semibold text-[11px]">{t.statusPendingPm}</span>
                             ) : (
-                              <span className="flex items-center gap-1.5 text-rose-700 font-semibold text-[11px]">
-                                <span className="w-1.5 h-1.5 rounded-full bg-rose-600" />
-                                <span>{t.statusRejected}</span>
-                              </span>
+                              <span className="text-rose-700 font-semibold text-[11px]">{t.statusRejected}</span>
                             )}
                           </td>
                           <td className="py-2.5 px-3 text-center whitespace-nowrap">
@@ -5785,7 +6074,7 @@ export default function App() {
                                   setDetailModalTab('split');
                                 }}
                                 title={t.detailBtn}
-                                className="h-7 px-2 inline-flex items-center gap-1 rounded-lg bg-slate-100 hover:bg-teal-50 text-slate-700 hover:text-teal-900 font-semibold text-[11px] transition"
+                                className="h-7 px-2 inline-flex items-center gap-1 rounded-lg bg-slate-100 hover:bg-teal-50 text-slate-700 hover:text-teal-900 font-semibold text-[11px] transition whitespace-nowrap"
                               >
                                 <Eye className="w-3.5 h-3.5 text-teal-600" />
                                 <span>{t.detailBtn}</span>
@@ -5794,7 +6083,8 @@ export default function App() {
                                 )}
                               </button>
                               <button
-                                onClick={() => printVoucherNative(tx)}
+                                type="button"
+                                onClick={() => triggerPrintVoucher(tx)}
                                 title={t.printA5}
                                 className="w-7 h-7 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-teal-700 hover:bg-teal-50 transition"
                               >
@@ -5824,16 +6114,16 @@ export default function App() {
                           </td>
                         </tr>
                       );
-                    })}
+                    }))}
                   </tbody>
                 </table>
               </div>
 
               {/* Mobile Card List View */}
-              <div className="md:hidden space-y-2.5 pb-28">
+              <div className="md:hidden space-y-2.5 pb-4">
                 {/* Mobile Sorting Toolbar */}
                 <div className="flex items-center justify-between gap-2 p-2.5 bg-slate-100 rounded-xl text-xs">
-                  <span className="font-semibold text-slate-600 flex items-center gap-1">
+                  <span className="font-semibold text-slate-600 flex items-center gap-1 whitespace-nowrap">
                     <ArrowUpDown className="w-3.5 h-3.5 text-[#0F9E8E]" />
                     <span>{t.sortByLabel}</span>
                   </span>
@@ -5841,7 +6131,7 @@ export default function App() {
                     <select
                       value={txSortField}
                       onChange={e => handleToggleSort(e.target.value as any)}
-                      className="bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-semibold text-[#00204A]"
+                      className="bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs font-semibold text-[#00204A]"
                     >
                       <option value="txDate">{t.colDate}</option>
                       <option value="voucherNo">{t.colVoucher}</option>
@@ -5853,7 +6143,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setTxSortDirection(prev => (prev === 'asc' ? 'desc' : 'asc'))}
-                      className="px-2 py-1 bg-white border border-slate-300 rounded-lg text-xs font-bold text-[#0F9E8E] flex items-center gap-1"
+                      className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-bold text-[#0F9E8E] flex items-center gap-1 whitespace-nowrap"
                       title="Ubah Arah Urutan"
                     >
                       {txSortDirection === 'asc' ? <ArrowUp className="w-3 h-3" /> : <ArrowDown className="w-3 h-3" />}
@@ -5862,18 +6152,43 @@ export default function App() {
                   </div>
                 </div>
 
-                {sortedTransactions.map((tx, txIdx) => {
+                {paginatedTx.items.length === 0 ? (
+                  <div className="bg-white border border-slate-200 rounded-xl p-6 text-center space-y-2.5">
+                    <p className="text-sm font-bold text-[#00204A]">
+                      {language === 'zh'
+                        ? '未找到匹配的交易记录'
+                        : language === 'en'
+                          ? 'No matching transactions found'
+                          : 'Tidak ada transaksi yang cocok'}
+                    </p>
+                    {(txSearch || txFilter !== 'ALL' || selectedTableProjectFilter !== 'ALL' || (isDepartmentUnrestricted && selectedDeptFilter !== 'ALL')) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTxSearch('');
+                          setTxFilter('ALL');
+                          setSelectedTableProjectFilter('ALL');
+                          if (isDepartmentUnrestricted) setSelectedDeptFilter('ALL');
+                        }}
+                        className="px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-[#00204A] text-xs font-bold transition"
+                      >
+                        {language === 'zh' ? '重置筛选' : language === 'en' ? 'Reset Filters' : 'Reset Filter'}
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                paginatedTx.items.map((tx, txIdx) => {
                   const isSelected = selectedTxTableIds.includes(tx.txId);
                   return (
                     <StaggerCard
                       key={tx.txId}
-                      index={txIdx}
-                      className={`border p-3.5 rounded-xl shadow-xs space-y-2 transition-colors ${
+                      index={Math.min(txIdx, 8)}
+                      className={`border p-3.5 rounded-xl shadow-xs space-y-2.5 transition-colors ${
                         isSelected ? 'bg-teal-50/50 border-teal-400' : 'bg-white border-slate-200'
                       }`}
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex items-start gap-2.5">
+                      <div className="flex items-start justify-between gap-2.5">
+                        <div className="flex items-start gap-2.5 min-w-0">
                           <input
                             type="checkbox"
                             checked={isSelected}
@@ -5881,76 +6196,68 @@ export default function App() {
                               if (e.target.checked) setSelectedTxTableIds(prev => [...prev, tx.txId]);
                               else setSelectedTxTableIds(prev => prev.filter(id => id !== tx.txId));
                             }}
-                            className="rounded accent-[#0F9E8E] w-4 h-4 mt-0.5"
+                            className="rounded accent-[#0F9E8E] w-4 h-4 mt-0.5 flex-shrink-0"
                           />
-                          <div>
-                            <div className="flex items-center gap-1.5 font-mono text-xs font-bold text-[#00204A]">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono tabular-nums text-xs font-bold text-[#00204A]">
                               <span>{tx.voucherNo}</span>
                               {tx.txId.endsWith('_WHT') && (
-                                <span className="px-1 py-0.2 rounded text-[8px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
-                                   WHT (+Kas)
-                                </span>
+                                <span className="text-[10px] font-semibold text-emerald-700">· WHT</span>
                               )}
                               {tx.txId.endsWith('_PPN') && (
-                                <span className="px-1 py-0.2 rounded text-[8px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
-                                   VAT (-Kas)
-                                </span>
+                                <span className="text-[10px] font-semibold text-amber-700">· VAT</span>
                               )}
                               {tx.txId.endsWith('_BC') && (
-                                <span className="px-1 py-0.2 rounded text-[8px] font-bold bg-indigo-100 text-indigo-800 border border-indigo-300">
-                                   BANK CHARGE
-                                </span>
+                                <span className="text-[10px] font-semibold text-indigo-700">· BC</span>
                               )}
                               {tx.syncStatus === 'pending_sync' && (
-                                <span className="px-1 py-0.2 rounded text-[8px] font-bold bg-amber-50 text-amber-800 border border-amber-300">
-                                   Offline
-                                </span>
+                                <span className="text-[10px] font-semibold text-amber-700">· Offline</span>
                               )}
-                              <span className="text-[10px] text-slate-400 font-normal">· {formatToDmy(tx.txDate) || tx.txDate}</span>
+                              <span className="text-[11px] text-slate-400 font-normal">· {formatToDmy(tx.txDate) || tx.txDate}</span>
                             </div>
                             <h4 className="text-xs font-semibold text-slate-800 mt-0.5 line-clamp-2">{tx.description}</h4>
-                            <p className="text-[10px] text-slate-400 mt-0.5">{tx.vendor}</p>
+                            <p className="text-[11px] text-slate-500 mt-0.5 truncate">{tx.vendor} · {tx.pic}</p>
                           </div>
                         </div>
                         <div className="text-right flex-shrink-0">
-                          <span className={`font-mono font-bold text-xs block ${tx.flow === 'IN' ? 'text-emerald-600' : 'text-[#00204A]'}`}>
+                          <span className={`font-mono tabular-nums font-bold text-xs block ${tx.flow === 'IN' ? 'text-emerald-600' : 'text-[#00204A]'}`}>
                             {tx.flow === 'IN' ? `+ ${formatRupiah(tx.receivedIdr || tx.paidIdr)}` : formatRupiah(tx.paidIdr || tx.receivedIdr)}
                           </span>
-                          <div className="text-[10px] mt-0.5 text-right font-medium">
+                          <div className="text-[11px] mt-0.5 text-right font-semibold">
                             {tx.status === 'APPROVED' ? (
-                              <span className="text-teal-700 font-semibold">{t.statusApproved}</span>
+                              <span className="text-emerald-700">{t.statusApproved}</span>
                             ) : tx.status === 'PENDING_SM' ? (
-                              <span className="text-amber-700 font-semibold">{t.statusPendingSm}</span>
+                              <span className="text-amber-700">{t.statusPendingSm}</span>
                             ) : tx.status === 'PENDING_PM' ? (
-                              <span className="text-blue-700 font-semibold">{t.statusPendingPm}</span>
+                              <span className="text-blue-700">{t.statusPendingPm}</span>
                             ) : (
-                              <span className="text-rose-700 font-semibold">{t.statusRejected}</span>
+                              <span className="text-rose-700">{t.statusRejected}</span>
                             )}
                           </div>
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-slate-100 pt-2.5">
+                      <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-2.5">
                         <button
                           type="button"
                           onClick={() => {
                             setSelectedTx(tx);
                             setDetailModalTab('split');
                           }}
-                          className="h-7 px-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-[11px] rounded-lg inline-flex items-center gap-1 transition"
+                          className="min-h-[38px] px-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-lg inline-flex items-center gap-1.5 transition whitespace-nowrap"
                         >
-                          <Eye className="w-3 h-3 text-teal-600" />
+                          <Eye className="w-3.5 h-3.5 text-teal-600" />
                           <span>{t.detailBtn}</span>
                           {(tx.attachmentUrls || tx.attachmentIds) && (
-                            <Paperclip className="w-2.5 h-2.5 text-teal-600" />
+                            <Paperclip className="w-3 h-3 text-teal-600" />
                           )}
                         </button>
                         <button
                           type="button"
-                          onClick={() => printVoucherNative(tx)}
-                          className="h-7 px-2.5 bg-[#0F9E8E] hover:bg-[#0C8678] text-white font-semibold text-[11px] rounded-lg inline-flex items-center gap-1 shadow-2xs transition"
+                          onClick={() => triggerPrintVoucher(tx)}
+                          className="min-h-[38px] px-3 bg-[#0F9E8E] hover:bg-[#0C8678] text-white font-semibold text-xs rounded-lg inline-flex items-center gap-1.5 shadow-2xs transition whitespace-nowrap"
                         >
-                          <Printer className="w-3 h-3" />
+                          <Printer className="w-3.5 h-3.5" />
                           <span>{t.printA5}</span>
                         </button>
                         {canUserEditTransaction(user, tx) && (
@@ -5958,9 +6265,9 @@ export default function App() {
                             type="button"
                             onClick={() => setEditingTx(tx)}
                             title={t.editAddReceiptBtn}
-                            className="h-7 px-2.5 rounded-lg inline-flex items-center justify-center gap-1 bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200 font-semibold text-[11px] transition"
+                            className="min-h-[38px] px-3 rounded-lg inline-flex items-center justify-center gap-1.5 bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200 font-semibold text-xs transition whitespace-nowrap"
                           >
-                            <Edit3 className="w-3 h-3" />
+                            <Edit3 className="w-3.5 h-3.5" />
                             <span>{t.editAddReceiptBtn}</span>
                           </button>
                         )}
@@ -5969,16 +6276,92 @@ export default function App() {
                             type="button"
                             onClick={() => setDeletingTx(tx)}
                             title={t.delete}
-                            className="h-7 w-7 rounded-lg inline-flex items-center justify-center bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 transition"
+                            className="min-h-[38px] min-w-[38px] rounded-lg inline-flex items-center justify-center bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 transition"
                           >
-                            <Trash2 className="w-3 h-3" />
+                            <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         )}
                       </div>
                     </StaggerCard>
                   );
-                })}
+                }))}
               </div>
+
+              {/* Pagination Footer Bar (Desktop & Mobile) */}
+              {paginatedTx.totalItems > 0 && (
+                <div className="bg-white border border-slate-200 rounded-xl px-4 py-3 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs mb-20 md:mb-0">
+                  <div className="flex flex-wrap items-center gap-2 text-slate-600 tabular-nums">
+                    <span>
+                      {language === 'zh'
+                        ? `显示 ${paginatedTx.startIndex}–${paginatedTx.endIndex}，共 ${paginatedTx.totalItems} 笔`
+                        : language === 'en'
+                          ? `Showing ${paginatedTx.startIndex}–${paginatedTx.endIndex} of ${paginatedTx.totalItems} transactions`
+                          : `Menampilkan ${paginatedTx.startIndex}–${paginatedTx.endIndex} dari ${paginatedTx.totalItems} transaksi`}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2.5">
+                    <label className="inline-flex items-center gap-1.5 text-slate-500">
+                      <span className="whitespace-nowrap">
+                        {language === 'zh' ? '每页' : language === 'en' ? 'Rows' : 'Per hal.'}
+                      </span>
+                      <select
+                        value={String(txPageSize)}
+                        onChange={e => {
+                          const v = e.target.value;
+                          handleChangeTxPageSize(v === 'ALL' ? 'ALL' : (Number(v) as 25 | 50 | 100));
+                        }}
+                        className="bg-slate-50 border border-slate-300 rounded-lg px-2 py-1.5 text-xs font-semibold text-[#00204A] outline-none focus:border-[#0F9E8E]"
+                      >
+                        <option value="25">25</option>
+                        <option value="50">50</option>
+                        <option value="100">100</option>
+                        <option value="ALL">
+                          {language === 'zh' ? '全部' : language === 'en' ? 'All' : 'Semua'}
+                        </option>
+                      </select>
+                    </label>
+
+                    {paginatedTx.totalPages > 1 && (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={paginatedTx.currentPage <= 1}
+                          onClick={() => {
+                            setTxPage(p => Math.max(1, p - 1));
+                            txListTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                          }}
+                          className="min-h-[36px] px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed text-[#00204A] font-semibold inline-flex items-center gap-1 transition whitespace-nowrap"
+                        >
+                          <ChevronLeft className="w-3.5 h-3.5" />
+                          <span className="hidden sm:inline">
+                            {language === 'zh' ? '上一页' : language === 'en' ? 'Prev' : 'Sebelumnya'}
+                          </span>
+                        </button>
+
+                        <span className="px-2.5 py-1 font-mono tabular-nums font-bold text-[#00204A] whitespace-nowrap">
+                          {paginatedTx.currentPage} / {paginatedTx.totalPages}
+                        </span>
+
+                        <button
+                          type="button"
+                          disabled={paginatedTx.currentPage >= paginatedTx.totalPages}
+                          onClick={() => {
+                            setTxPage(p => Math.min(paginatedTx.totalPages, p + 1));
+                            txListTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                          }}
+                          className="min-h-[36px] px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed text-[#00204A] font-semibold inline-flex items-center gap-1 transition whitespace-nowrap"
+                        >
+                          <span className="hidden sm:inline">
+                            {language === 'zh' ? '下一页' : language === 'en' ? 'Next' : 'Berikutnya'}
+                          </span>
+                          <ChevronRight className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -6750,7 +7133,7 @@ export default function App() {
                               <button
                                 onClick={() => {
                                   recordPrintVoucher([item.txId], user.email);
-                                  printVoucherNative(item);
+                                  triggerPrintVoucher(item);
                                   showToast(`Voucher ${item.voucherNo} dicetak!`, 'ok');
                                   setTransactions(getTransactions());
                                 }}
@@ -6990,35 +7373,39 @@ export default function App() {
 
           {/* VIEW: DASHBOARD CASH ON HAND DEPARTEMEN */}
           {activeTab === 'cash_on_hand' && (
-            <DeptCashOnHandDashboard
-              transactions={transactions}
-              currentUser={user}
-              webhookUrl={webhookUrl}
-              showToast={showToast}
-              onNavigateToTx={(deptFilter) => {
-                if (deptFilter) {
-                  setSelectedDeptFilter(deptFilter);
-                }
-                setActiveTab('transaksi');
-              }}
-            />
+            <Suspense fallback={<ViewSkeleton variant="panel" />}>
+              <DeptCashOnHandDashboard
+                transactions={transactions}
+                currentUser={user}
+                webhookUrl={webhookUrl}
+                showToast={showToast}
+                onNavigateToTx={(deptFilter) => {
+                  if (deptFilter) {
+                    setSelectedDeptFilter(deptFilter);
+                  }
+                  setActiveTab('transaksi');
+                }}
+              />
+            </Suspense>
           )}
 
           {/* VIEW: KELOLA PENGGUNA (USER MANAGEMENT DASHBOARD) */}
           {activeTab === 'kelola_user' && (
-            <UserManagementDashboard
-              currentUser={user}
-              googleToken={googleToken}
-              /* v3.16.4 Phase 1 MVP — surfaces 5 & 8 (both no-op when flag OFF) */
-              projectScopingEnabled={projectScopingEnabled}
-              scopingProjects={scopingProjectsList}
-              onSwitchUser={u => {
-                setCurrentUser(u);
-                showToast(`Beralih ke akun ${u.name} (${u.role})`, 'ok');
-              }}
-              onUserUpdated={setCurrentUser}
-              showToast={showToast}
-            />
+            <Suspense fallback={<ViewSkeleton variant="table" />}>
+              <UserManagementDashboard
+                currentUser={user}
+                googleToken={googleToken}
+                /* v3.16.4 Phase 1 MVP — surfaces 5 & 8 (both no-op when flag OFF) */
+                projectScopingEnabled={projectScopingEnabled}
+                scopingProjects={scopingProjectsList}
+                onSwitchUser={u => {
+                  setCurrentUser(u);
+                  showToast(`Beralih ke akun ${u.name} (${u.role})`, 'ok');
+                }}
+                onUserUpdated={setCurrentUser}
+                showToast={showToast}
+              />
+            </Suspense>
           )}
 
           {/* VIEW: PROJECTS (v3.16.4 Phase 1 MVP — surface 2; flag ON + Admin-or-above).
@@ -7051,12 +7438,14 @@ export default function App() {
 
           {/* VIEW: SETUP HEADER & FORMAT KOLOM (KHUSUS SUPER ADMIN) */}
           {activeTab === 'setup_header' && isSuperAdmin && (
-            <HeaderFormatSetupDashboard
-              currentUser={user}
-              googleToken={googleToken}
-              showToast={showToast}
-              onConnectGoogle={handleGoogleLogin}
-            />
+            <Suspense fallback={<ViewSkeleton variant="panel" />}>
+              <HeaderFormatSetupDashboard
+                currentUser={user}
+                googleToken={googleToken}
+                showToast={showToast}
+                onConnectGoogle={handleGoogleLogin}
+              />
+            </Suspense>
           )}
 
           {/* VIEW 7: PENGATURAN */}
@@ -7276,10 +7665,12 @@ export default function App() {
 
               {/* v3.17.7: Panel Admin Integrasi Bot Feishu Interaktif & Email Internal Perusahaan */}
               {(isSuperAdmin || user.role === 'ADMIN') && (
-                <FeishuEmailAdminPanel
-                  currentUserEmail={user.email}
-                  showToast={showToast}
-                />
+                <Suspense fallback={<ViewSkeleton variant="panel" />}>
+                  <FeishuEmailAdminPanel
+                    currentUserEmail={user.email}
+                    showToast={showToast}
+                  />
+                </Suspense>
               )}
 
               {/* v3.16.4 Phase 1 MVP — surface 6: Settings "Project" section
@@ -7749,69 +8140,77 @@ export default function App() {
           {/* VIEW 9: TANYA SUMMARY DATA */}
           {activeTab === 'tanya_summary' && (
             <div className="w-full flex-1 flex flex-col sm:rounded-xl sm:border sm:border-slate-200 shadow-xs overflow-hidden bg-white pb-14 md:pb-0 min-h-0">
-              <SummaryInquiryView
-                transactions={mainTx}
-                currentUser={user}
-                onSwitchUser={setCurrentUser}
-              />
+              <Suspense fallback={<ViewSkeleton variant="panel" />}>
+                <SummaryInquiryView
+                  transactions={mainTx}
+                  currentUser={user}
+                  onSwitchUser={setCurrentUser}
+                />
+              </Suspense>
             </div>
           )}
+          </ViewErrorBoundary>
         </main>
 
         {/* Mobile Bottom Navigation Bar */}
-        <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 px-3 py-1.5 flex items-center justify-around z-30 shadow-md">
+        <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 px-2 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] flex items-center justify-around z-30 shadow-md">
           <button
+            type="button"
             onClick={() => setActiveTab('dashboard')}
-            className={`flex flex-col items-center gap-0.5 p-1 rounded-md ${
+            className={`min-h-[44px] min-w-[52px] flex flex-col items-center justify-center gap-0.5 px-1.5 rounded-lg transition-colors ${
               activeTab === 'dashboard' ? 'text-[#0F9E8E]' : 'text-slate-400'
             }`}
           >
             <GateLogoIcon className="w-5 h-5" />
-            <span className="text-[9px] font-semibold">{t.navDashboard}</span>
+            <span className="text-[10px] font-semibold leading-none">{t.navDashboard}</span>
           </button>
 
           <button
+            type="button"
             onClick={() => setActiveTab('transaksi')}
-            className={`flex flex-col items-center gap-0.5 p-1 rounded-md ${
+            className={`min-h-[44px] min-w-[52px] flex flex-col items-center justify-center gap-0.5 px-1.5 rounded-lg transition-colors ${
               activeTab === 'transaksi' ? 'text-[#0F9E8E]' : 'text-slate-400'
             }`}
           >
             <List className="w-5 h-5" />
-            <span className="text-[9px] font-semibold">{t.navTxList}</span>
+            <span className="text-[10px] font-semibold leading-none">{t.navTxList}</span>
           </button>
 
           {/* Center Action Button */}
           <button
+            type="button"
             onClick={() => setActiveTab('tambah')}
-            className="w-11 h-11 rounded-full bg-[#0F9E8E] text-white flex items-center justify-center shadow-md -mt-4 border-2 border-white"
+            className="w-11 h-11 rounded-full bg-[#0F9E8E] hover:bg-[#0C8678] text-white flex items-center justify-center shadow-md -mt-4 border-2 border-white transition-colors"
             aria-label={t.navNewTx}
           >
             <PlusSquare className="w-5 h-5" />
           </button>
 
           <button
+            type="button"
             onClick={() => setActiveTab('approval')}
-            className={`flex flex-col items-center gap-0.5 p-1 rounded-md relative ${
+            className={`min-h-[44px] min-w-[52px] flex flex-col items-center justify-center gap-0.5 px-1.5 rounded-lg relative transition-colors ${
               activeTab === 'approval' ? 'text-[#0F9E8E]' : 'text-slate-400'
             }`}
           >
             <CheckSquare className="w-5 h-5" />
-            <span className="text-[9px] font-semibold">{t.navApproval}</span>
+            <span className="text-[10px] font-semibold leading-none">{t.navApproval}</span>
             {pendingCount > 0 && (
-              <span className="absolute top-0 right-0.5 w-3.5 h-3.5 bg-amber-500 text-white rounded-full text-[8px] font-bold flex items-center justify-center">
-                {pendingCount}
+              <span className="absolute top-0.5 right-1 min-w-[16px] h-4 px-1 bg-amber-500 text-white rounded-full text-[9px] font-bold tabular-nums flex items-center justify-center">
+                {pendingCount > 99 ? '99+' : pendingCount}
               </span>
             )}
           </button>
 
           <button
+            type="button"
             onClick={() => setActiveTab('cetak')}
-            className={`flex flex-col items-center gap-0.5 p-1 rounded-md ${
+            className={`min-h-[44px] min-w-[52px] flex flex-col items-center justify-center gap-0.5 px-1.5 rounded-lg transition-colors ${
               activeTab === 'cetak' ? 'text-[#0F9E8E]' : 'text-slate-400'
             }`}
           >
             <Printer className="w-5 h-5" />
-            <span className="text-[9px] font-semibold">{t.navPrint}</span>
+            <span className="text-[10px] font-semibold leading-none">{t.navPrint}</span>
           </button>
         </nav>
       </div>
@@ -8090,7 +8489,7 @@ export default function App() {
                     type="button"
                     onClick={() => {
                       recordPrintVoucher([selectedTx.txId], user.email);
-                      printVoucherNative(selectedTx, 'DJOLLY.P');
+                      triggerPrintVoucher(selectedTx, 'DJOLLY.P');
                       showToast(`Voucher ${selectedTx.voucherNo} dicetak (PDF A5)!`, 'ok');
                       setTransactions(getTransactions());
                     }}
@@ -8170,7 +8569,7 @@ export default function App() {
                     type="button"
                     onClick={() => {
                       recordPrintVoucher([voucherPreviewTx.txId], user.email);
-                      printVoucherNative(voucherPreviewTx, 'DJOLLY.P');
+                      triggerPrintVoucher(voucherPreviewTx, 'DJOLLY.P');
                       showToast(`Voucher ${voucherPreviewTx.voucherNo} diunduh (PDF A5)!`, 'ok');
                       setTransactions(getTransactions());
                     }}
@@ -8341,15 +8740,17 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* RECEIPT SCANNER & AUTO PDF STUDIO MODAL */}
-      <ReceiptScannerModal
-        isOpen={showScannerModal}
-        initialFile={scannerInitialFile}
-        onClose={() => {
-          setShowScannerModal(false);
-          setScannerInitialFile(null);
-          setScannerTargetTx(null);
-        }}
+      {/* RECEIPT SCANNER & AUTO PDF STUDIO MODAL (lazy-mounted on demand) */}
+      {showScannerModal && (
+        <Suspense fallback={<ViewSkeleton variant="modal" />}>
+          <ReceiptScannerModal
+            isOpen={showScannerModal}
+            initialFile={scannerInitialFile}
+            onClose={() => {
+              setShowScannerModal(false);
+              setScannerInitialFile(null);
+              setScannerTargetTx(null);
+            }}
         onAttachFile={async attached => {
           if (scannerTargetTx) {
             try {
@@ -8419,12 +8820,17 @@ export default function App() {
               }
         }
       />
+        </Suspense>
+      )}
 
       {/* PDF PREVIEW MODAL (Chrome-Safe) */}
       <AnimatePresence>
         {previewPdfModalUrl && (
           <AnimatedModalBackdrop
             key="preview-pdf-modal"
+            onClick={e => {
+              if (e.target === e.currentTarget) setPreviewPdfModalUrl(null);
+            }}
             className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
           >
             <AnimatedModalCard className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 p-4 sm:p-5 space-y-4">
@@ -8958,15 +9364,16 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* EDIT TRANSACTION MODAL */}
+      {/* EDIT TRANSACTION MODAL (lazy-loaded on demand) */}
       <AnimatePresence>
         {editingTx && canUserEditTransaction(user, editingTx) && (
-          <EditTransactionModal
-            key={`edit-tx-${editingTx.txId}`}
-            tx={editingTx}
-            onClose={() => setEditingTx(null)}
-            onSave={handleSaveEditTransaction}
-          />
+          <Suspense key={`edit-tx-${editingTx.txId}`} fallback={<ViewSkeleton variant="modal" />}>
+            <EditTransactionModal
+              tx={editingTx}
+              onClose={() => setEditingTx(null)}
+              onSave={handleSaveEditTransaction}
+            />
+          </Suspense>
         )}
       </AnimatePresence>
 

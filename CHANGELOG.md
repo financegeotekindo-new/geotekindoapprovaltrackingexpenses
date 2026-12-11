@@ -1,6 +1,19 @@
 # Changelog
 All notable changes to this project will be documented in this file.
 
+## [v3.18.7] - 2026-12-10
+### Peningkatan Bertahap UI/UX, Navigasi URL Hash, Responsivitas Mobile, Code Splitting & Optimasi Daftar Transaksi Besar
+Peningkatan bertahap dan aman tanpa mengubah alur kerja harian maupun backend Google Sheets & Apps Script (`webhook.gs` dan skema tabel tidak diubah).
+- **Navigasi URL Hash (`src/utils/navigationHelpers.ts`, `src/App.tsx`)**: seluruh 13 tab kini tersinkron dua arah dengan hash URL (`#/dashboard`, `#/transaksi`, `#/approval`, `#/cash-on-hand`, `#/tanya-summary`, `#/kelola-user`, `#/setup-header`, `#/sheet-inspect`, dst.). Tombol Back/Forward browser, bookmark, dan refresh kini mempertahankan halaman aktif sambil menjaga parameter query `?feishu_action=...` dan `?approval_log=...`. Redirect RBAC memakai `replaceState` agar tombol Back tidak terjebak loop.
+- **Performa Initial Loading & Code Splitting (`src/App.tsx`, `vite.config.ts`, `src/components/ViewSkeleton.tsx`)**: modul-modul berat (`DeptCashOnHandDashboard`, `UserManagementDashboard`, `SummaryInquiryView`, `HeaderFormatSetupDashboard`, `FeishuEmailAdminPanel`, `EditTransactionModal`, `ReceiptScannerModal`) kini dimuat secara *lazy* (`React.lazy` + `Suspense` dengan *skeleton fallback*), mesin cetak PDF (`pdfService` / `jspdf`) dimuat *on-demand* saat tombol cetak diklik, dan vendor berat (`firebase`, `jspdf`, `framer-motion`, `lucide-react`, `qrcode`) dipecah ke chunk terpisah via `manualChunks`.
+- **Optimasi Daftar Transaksi Besar (`src/App.tsx`, `src/utils/navigationHelpers.ts`)**: menambahkan *debounced search* (180ms) dengan tombol hapus cepat (`×`) dan pintasan keyboard `/`, `useMemo` pada penyaringan transaksi, paginasi klien (`25 / 50 / 100 / Semua`, default `50`, tersimpan di preferensi lokal) dengan info rentang baris (`tabular-nums`), opsi cepat *Pilih semua hasil filter* pada bulk toolbar, tampilan status teks bersih tanpa titik baris yang menyebar, serta *Empty State* dengan tombol **Reset Filter**.
+- **Proteksi Crash per Tampilan (`src/components/ViewErrorBoundary.tsx`)**: membungkus area `<main>` sehingga error runtime atau kegagalan unduh chunk pada satu tab tidak lagi membuat seluruh aplikasi menjadi layar putih; menyediakan tombol **Muat Ulang Tampilan** dan **Kembali ke Dashboard** (i18n id/en/zh) sambil mereset otomatis saat pengguna berpindah tab.
+- **Perapihan Modal Preview Voucher, Dashboard, Keyboard `Esc` & Mobile Touch (`src/App.tsx`, `src/components/PettyCashVoucherCard.tsx`)**:
+  - Modal Detail/Preview 2-in-1 dan Pratinjau A5 memakai struktur 3 zona (header & footer tersemat, scroll internal, proporsi split `xl:col-span-7 / xl:col-span-5`, mode `compact` pada kartu A5 agar tidak terpotong).
+  - Hierarki Dashboard dirapikan (`max-w-[1400px]`, hero saldo utama + 3 KPI sejajar, daftar saldo proyek satu elevasi tanpa sub-kartu bersarang).
+  - Menambahkan handler keyboard global `Esc` untuk menutup modal aktif teratas secara aman, serta memperbesar target sentuh tombol mobile (`min-h-[38px]`–`44px`) dan *safe-area padding* pada bilah navigasi bawah.
+- **Verifikasi**: seluruh rangkaian uji (`bun test` termasuk suite baru `scripts/verify-navigation-pagination.test.ts`), `tsc --noEmit` (0 error), dan `vite build` terverifikasi hijau dengan pemecahan chunk vendor & lazy aktif. **Versi**: `src/config/version.ts`, `public/version.json`, `webhook.gs`, `CHANGELOG.md` → v3.18.7.
+
 ## [v3.18.6] - 2026-12-09
 ### Lima perbaikan keamanan & operasional — sesi 12 jam, hapus fallback identitas, backup harian, Error_Log, delete ter-scope
 Lima perbaikan yang disetujui pengguna (kontrak PM, nama fungsi/tabel beku). Tanpa perubahan logika WHT/PPh/approval/PDF/表头; semantik fail-loud v3.18.2–v3.18.5 tidak disentuh.
