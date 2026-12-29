@@ -4,6 +4,7 @@ import { Transaction } from '../types';
 import { GEOTEKINDO_WARNA_LOGO_BASE64 } from '../constants/logoData';
 import { formatRupiah, formatVoucherDateEn } from '../utils/formatters';
 import { buildApprovalLogQrUrl, generateQrDataUrl } from '../utils/approvalLogHelper';
+import { resolveSignerDisplay } from '../utils/signerRegistry';
 import { getSettings, resolveEffectiveWhtMeta } from '../services/transactionService';
 import { useTranslation } from '../utils/i18n';
 
@@ -62,8 +63,15 @@ export const PettyCashVoucherCard: React.FC<PettyCashVoucherCardProps> = ({
   const whtPct = whtMeta.whtPct;
   const ppnPct = whtMeta.ppnPct;
 
-  const pmName = tx.approvalPm || 'Sun Songkang';
-  const smName = tx.approvalSm || 'Adhitya Mahaputera';
+  // Blank-safe (REQ 1) + signer-registry aware (v3.19.0): absent approval
+  // renders as a neutral "-" so the on-screen voucher card never disagrees
+  // with the printed voucher; a RESIGNED signer shows name + "(Resign)";
+  // a CLEARED signer shows "-", never a hardcoded person name.
+  // Prepared By stays out of scope.
+  const pmDisp = resolveSignerDisplay(tx.approvalPm);
+  const smDisp = resolveSignerDisplay(tx.approvalSm);
+  const pmName = pmDisp.cleared ? '-' : pmDisp.display;
+  const smName = smDisp.cleared ? '-' : smDisp.display;
   const prepName = 'DJOLLY. P';
   const recName = tx.pic || '-';
 

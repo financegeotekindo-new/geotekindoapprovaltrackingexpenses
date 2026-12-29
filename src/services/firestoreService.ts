@@ -513,3 +513,139 @@ export function subscribeToSystemMode(
   }
 }
 
+
+
+export interface SignerDisplayDoc {
+  hideRetiredNames: boolean;
+  retiredNames: string[];
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
+/**
+ * v3.19.0 (REQ 6): fetches the global "hide retired signer names" switch from
+ * Cloud Firestore once (`system_config/signer_settings`, written by the Apps
+ * Script `set_signer_display` action). The `retiredNames` field is stored as a
+ * JSON array STRING (the GAS REST mirror has no array encoder), so it is
+ * parsed defensively here. Degrades silently to the webhook if Firestore is
+ * quota-exhausted or rules deny the read.
+ */
+export async function fetchSignerDisplayFromCloud(): Promise<SignerDisplayDoc | null> {
+  if (!db || isFirestoreQuotaExhausted()) return null;
+  try {
+    const ref = doc(db, 'system_config', 'signer_settings');
+    const snapshot = await getDoc(ref);
+    if (snapshot.exists()) {
+      const data = snapshot.data();
+      if (typeof data?.hideRetiredNames !== 'boolean') return null;
+      let retiredNames: string[] = [];
+      if (typeof data?.retiredNames === 'string') {
+        try {
+          const parsed = JSON.parse(data.retiredNames);
+          if (Array.isArray(parsed)) retiredNames = parsed.map(String);
+        } catch { /* corrupt mirror — fall back to empty list */ }
+      } else if (Array.isArray(data?.retiredNames)) {
+        retiredNames = data.retiredNames.map(String);
+      }
+      return {
+        hideRetiredNames: data.hideRetiredNames,
+        retiredNames,
+        updatedBy: data?.updatedBy ? String(data.updatedBy).slice(0, 254) : undefined,
+        updatedAt: data?.updatedAt ? String(data.updatedAt).slice(0, 64) : undefined
+      };
+    }
+  } catch (err: any) {
+    if (
+      err?.code === 'resource-exhausted' ||
+      err?.message?.includes('Quota exceeded') ||
+      err?.message?.includes('resource-exhausted')
+    ) {
+      await handleFirestoreQuotaExceeded(60);
+      return null;
+    }
+    // Optional mirror: if Firestore rules deny read, silently fall back to the webhook
+    if (isPermissionDeniedError(err)) {
+      return null;
+    }
+  }
+  return null;
+}
+
+/**
+ * v3.19.0 (REQ 6): subscribes in real time to the global signer display
+ * switch on `system_config/signer_settings`. Degrades gracefully when
+ * Firestore is unavailable or denies access (webhook remains authoritative).
+ */
+export function subscribeToSignerDisplay(
+  onChange: (state: SignerDisplayDoc) => void
+): Unsubscribe | null {
+  if (!db || isFirestoreQuotaExhausted()) return null;
+  let unsub: Unsubscribe | null = null;
+  let lastSig: string | null = null;
+  try {
+    const ref = doc(db, 'system_config', 'signer_settings');
+    unsub = onSnapshot(
+      ref,
+      snapshot => {
+        if (!snapshot.exists()) return;
+        const data = snapshot.data();
+        if (typeof data?.hideRetiredNames !== 'boolean') return;
+        let retiredNames: string[] = [];
+        if (typeof data?.retiredNames === 'string') {
+          try {
+            const parsed = JSON.parse(data.retiredNames);
+            if (Array.isArray(parsed)) retiredNames = parsed.map(String);
+          } catch { /* corrupt mirror — empty list */ }
+        } else if (Array.isArray(data?.retiredNames)) {
+          retiredNames = data.retiredNames.map(String);
+        }
+        const next: SignerDisplayDoc = {
+          hideRetiredNames: data.hideRetiredNames,
+          retiredNames,
+          updatedBy: data?.updatedBy ? String(data.updatedBy).slice(0, 254) : undefined,
+          updatedAt: data?.updatedAt ? String(data.updatedAt).slice(0, 64) : undefined
+        };
+        const sig = `${next.hideRetiredNames}|${next.retiredNames.join('|')}|${next.updatedAt || ''}`;
+        if (sig === lastSig) return;
+        lastSig = sig;
+        onChange(next);
+      },
+      (err: any) => {
+        if (
+          err?.code === 'resource-exhausted' ||
+          err?.message?.includes('Quota exceeded') ||
+          err?.message?.includes('resource-exhausted')
+        ) {
+          handleFirestoreQuotaExceeded(60);
+          return;
+        }
+        // Optional realtime mirror: detach cleanly on permission-denied without crashing UI
+        if (isPermissionDeniedError(err)) {
+          if (unsub) {
+            activeUnsubscribers.delete(unsub);
+            try { unsub(); } catch {}
+          }
+          return;
+        }
+      }
+    );
+    if (unsub) {
+      activeUnsubscribers.add(unsub);
+    }
+    return () => {
+      if (unsub) {
+        activeUnsubscribers.delete(unsub);
+        try { unsub(); } catch {}
+      }
+    };
+  } catch (err: any) {
+    if (
+      err?.code === 'resource-exhausted' ||
+      err?.message?.includes('Quota exceeded') ||
+      err?.message?.includes('resource-exhausted')
+    ) {
+      handleFirestoreQuotaExceeded(60);
+    }
+    return null;
+  }
+}

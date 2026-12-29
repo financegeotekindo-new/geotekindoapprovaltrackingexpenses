@@ -4,6 +4,7 @@ import { Transaction } from '../types';
 import { GEOTEKINDO_WARNA_LOGO_BASE64 } from '../constants/logoData';
 import { formatRupiah, formatVoucherDateEn } from '../utils/formatters';
 import { buildApprovalLogQrUrl } from '../utils/approvalLogHelper';
+import { resolveSignerDisplay } from '../utils/signerRegistry';
 import { getSettings, resolveEffectiveWhtMeta } from './transactionService';
 
 /**
@@ -258,9 +259,15 @@ export function renderVoucherPage(doc: jsPDF, tx: Transaction, preparedByName = 
   doc.text('Prepared By,', colCenters[2], sigHeadersY, { align: 'center' });
   doc.text('Received By,', colCenters[3], sigHeadersY, { align: 'center' });
 
-  // Names at bottom
-  const pmName = tx.approvalPm || 'Sun Songkang';
-  const smName = tx.approvalSm || 'Adhitya Mahaputera';
+  // Names at bottom — blank-safe (REQ 1) + signer-registry aware (v3.19.0):
+  // absent approval renders as a neutral "-" marker; a signer the Super Admin
+  // marked RESIGNED prints the real name + "(Resign)" label; a CLEARED signer
+  // prints "-" and is never shown as a live approver. Never a hardcoded person
+  // name. The hardcoded Prepared By name below is out of scope per the brief.
+  const pmDisp = resolveSignerDisplay(tx.approvalPm);
+  const smDisp = resolveSignerDisplay(tx.approvalSm);
+  const pmName = pmDisp.cleared ? '-' : pmDisp.display;
+  const smName = smDisp.cleared ? '-' : smDisp.display;
   const prepName = 'DJOLLY. P';
   const recName = tx.pic || '-';
 

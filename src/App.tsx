@@ -61,7 +61,8 @@ import {
   Send,
   Image as ImageIcon,
   PanelLeftClose,
-  PanelLeftOpen
+  PanelLeftOpen,
+  UserCheck2
 } from 'lucide-react';
 import { ViewErrorBoundary } from './components/ViewErrorBoundary';
 import { ViewSkeleton } from './components/ViewSkeleton';
@@ -80,6 +81,10 @@ const SummaryInquiryView = lazy(() =>
 );
 const UserManagementDashboard = lazy(() =>
   import('./components/UserManagementDashboard').then(m => ({ default: m.UserManagementDashboard }))
+);
+// v3.19.0 — Super Admin Signer Management screen.
+const SignerManagementDashboard = lazy(() =>
+  import('./components/SignerManagementDashboard').then(m => ({ default: m.SignerManagementDashboard }))
 );
 const HeaderFormatSetupDashboard = lazy(() =>
   import('./components/HeaderFormatSetupDashboard').then(m => ({ default: m.HeaderFormatSetupDashboard }))
@@ -109,6 +114,7 @@ import { InstructionModal } from './components/InstructionModal';
 import { UserProfileModal } from './components/UserProfileModal';
 import { PettyCashVoucherCard } from './components/PettyCashVoucherCard';
 import { buildApprovalLogQrUrl, generateQrDataUrl, parseApprovalLogFromUrl } from './utils/approvalLogHelper';
+import { loadSignerRegistryRemote } from './utils/signerRegistry';
 import { Transaction, UserProfile, NewTransactionPayload } from './types';
 import {
   getTransactions,
@@ -251,6 +257,15 @@ import {
   watchSystemMode,
   updateSystemMode
 } from './services/systemModeService';
+// v3.19.0 (REQ 6): GLOBAL hide/show retired signer names switch (server-side
+// authoritative — deliberately NOT a per-browser getSettings() flag).
+import {
+  SignerDisplayState,
+  getCachedSignerDisplay,
+  fetchSignerDisplay,
+  watchSignerDisplay,
+  updateSignerDisplay
+} from './services/signerDisplayService';
 import { getSavedCashOnHandEntries, CashOnHandEntry, collectOwnedDepartments, normalizeDepartmentName } from './services/cashOnHandService';
 // v3.15.7 FIX-1: single-source-of-truth arbitration for transactions & CoH state.
 import { reconcile, stableContentHash, ReconcileSource } from './services/dataReconciler';
@@ -448,6 +463,13 @@ export default function App() {
   const [isUpdatingSystemMode, setIsUpdatingSystemMode] = useState(false);
   const [isCheckingSystemMode, setIsCheckingSystemMode] = useState(false);
   const [showAdminLoginDuringMaintenance, setShowAdminLoginDuringMaintenance] = useState(false);
+
+  // v3.19.0 (REQ 6): GLOBAL "hide retired signer names on vouchers" switch.
+  // Cached value seeds the UI; fetch + Firestore onSnapshot keep every device
+  // in sync. The display layer (signerRegistry) already read the same cache at
+  // module init, so the print path is correct even before this resolves.
+  const [signerDisplay, setSignerDisplay] = useState<SignerDisplayState>(() => getCachedSignerDisplay());
+  const [isUpdatingSignerDisplay, setIsUpdatingSignerDisplay] = useState(false);
 
   // Google Workspace Connection Modal State (v3.14.2: webhook-only — OAuth &
   // manual-token connection methods removed)
@@ -728,6 +750,9 @@ export default function App() {
     if (parsed) {
       setScannedApprovalLog(parsed);
     }
+    // Best-effort live signer-registry refresh (works logged-out; feeds the
+    // public QR scan page so cleared/resigned names never show as live approvers).
+    loadSignerRegistryRemote().catch(() => undefined);
     try {
       const params = new URLSearchParams(window.location.search);
       const fAction = (params.get('feishu_action') || '').trim().toLowerCase();
@@ -1346,6 +1371,51 @@ export default function App() {
       }
     };
   }, []);
+
+  // v3.19.0 (REQ 6): sync the GLOBAL hide/show retired-signer-names switch on
+  // boot + Firestore realtime updates. Runs for the scan page too (the fetch
+  // is authKey-only, session-free), so a logged-out QR scan renders the same
+  // hidden state as the printed voucher.
+  useEffect(() => {
+    let mounted = true;
+    fetchSignerDisplay()
+      .then((next) => {
+        if (mounted) setSignerDisplay(next);
+      })
+      .catch(() => {});
+
+    const unsubscribe = watchSignerDisplay((next) => {
+      if (mounted) setSignerDisplay(next);
+    });
+
+    return () => {
+      mounted = false;
+      if (unsubscribe) unsubscribe();
+    };
+  }, []);
+
+  /**
+   * v3.19.0 (REQ 6): Super Admin flips the GLOBAL switch. Server-side write
+   * (webhook `set_signer_display`) + Firestore mirror, so every user on every
+   * device picks it up — deliberately unlike the QR toggle, which only writes
+   * localStorage in the admin's own browser. Reversible: the switch is a
+   * display-layer control only; the underlying approvalSm/approvalPm values
+   * are never modified.
+   */
+  const handleChangeSignerDisplay = async (nextHide: boolean) => {
+    setIsUpdatingSignerDisplay(true);
+    try {
+      const result = await updateSignerDisplay({ hideRetiredNames: nextHide });
+      setSignerDisplay(result.state);
+      showToast(result.message, result.success ? 'ok' : 'err');
+      if (result.needsBackendRedeploy) {
+        // Backend lacks the new action — surfaced in the toast; audit entry is
+        // server-side only, so nothing further to do client-side.
+      }
+    } finally {
+      setIsUpdatingSignerDisplay(false);
+    }
+  };
 
   // Gentle auto-recovery poll while in Maintenance mode so blocked users return to Live automatically
   useEffect(() => {
@@ -3391,6 +3461,8 @@ export default function App() {
       items: [
         ...(isSuperAdmin ? [{ id: 'sheet_inspect', label: t.navSheetInspect, icon: Search }] : []),
         ...(canAccessUserManagement ? [{ id: 'kelola_user', label: t.navManageUsers, icon: Users }] : []),
+        // v3.19.0 — Signer Management (Super Admin only), directly below User Management.
+        ...(isSuperAdmin ? [{ id: 'signer_mgmt', label: t.navSignerManagement, icon: UserCheck2 }] : []),
         ...(isSuperAdmin ? [{ id: 'setup_header', label: t.navSetupHeader, icon: Table }] : []),
         // v3.16.4 Phase 1 MVP — surface 2: Projects nav item (flag ON + Admin-or-above).
         ...(canAccessProjectsTab ? [{ id: 'projects', label: t.projects, icon: Building }] : []),
@@ -3489,6 +3561,7 @@ export default function App() {
       case 'tanya_summary': return t.navSummaryInquiry;
       case 'sheet_inspect': return t.navSheetInspect;
       case 'kelola_user': return t.navManageUsers;
+      case 'signer_mgmt': return t.navSignerManagement;
       case 'setup_header': return t.navSetupHeader;
       case 'projects': return t.projects;
       case 'pengaturan': return t.navSettings;
@@ -7417,6 +7490,14 @@ export default function App() {
           )}
 
           {/* VIEW: KELOLA PENGGUNA (USER MANAGEMENT DASHBOARD) */}
+          {activeTab === 'signer_mgmt' && isSuperAdmin && (
+            <Suspense fallback={<ViewSkeleton variant="table" />}>
+              <SignerManagementDashboard
+                currentUser={user}
+                showToast={showToast}
+              />
+            </Suspense>
+          )}
           {activeTab === 'kelola_user' && (
             <Suspense fallback={<ViewSkeleton variant="table" />}>
               <UserManagementDashboard
@@ -7500,23 +7581,42 @@ export default function App() {
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-[#00204A] uppercase tracking-wider">{t.adminConfigTitle}</span>
                     {isSuperAdmin && (
-                      <div className="flex items-center gap-2">
-                        <span className="text-[11px] font-semibold text-slate-600">QR Voucher:</span>
-                        <SpringToggleSwitch
-                          checked={showQrOnVoucher}
-                          onChange={next => {
-                            setShowQrOnVoucher(next);
-                            const current = getSettings();
-                            saveSettings({ ...current, SHOW_QR_ON_VOUCHER: next ? 'TRUE' : 'FALSE' });
-                            showToast(
-                              next ? 'QR Code voucher diaktifkan.' : 'QR Code voucher dinonaktifkan.',
-                              'ok'
-                            );
-                          }}
-                          ariaLabel="QR Voucher"
-                          onColorClass="bg-emerald-500"
-                          size="sm"
-                        />
+                      <div className="flex flex-col gap-1.5 items-end">
+                        <div className="flex items-center gap-2">
+                          <span className="text-[11px] font-semibold text-slate-600">QR Voucher:</span>
+                          <SpringToggleSwitch
+                            checked={showQrOnVoucher}
+                            onChange={next => {
+                              setShowQrOnVoucher(next);
+                              const current = getSettings();
+                              saveSettings({ ...current, SHOW_QR_ON_VOUCHER: next ? 'TRUE' : 'FALSE' });
+                              showToast(
+                                next ? 'QR Code voucher diaktifkan.' : 'QR Code voucher dinonaktifkan.',
+                                'ok'
+                              );
+                            }}
+                            ariaLabel="QR Voucher"
+                            onColorClass="bg-emerald-500"
+                            size="sm"
+                          />
+                        </div>
+                        {/* v3.19.0 (REQ 6): GLOBAL hide/show retired signer names switch.
+                            Same UI pattern as the QR toggle, but stored server-side
+                            (webhook + Firestore `system_config/signer_settings`) so it
+                            applies to EVERY user on EVERY device — the QR toggle's
+                            localStorage scope would only affect this browser. */}
+                        <div className="flex items-center gap-2">
+                          <span className="text-[11px] font-semibold text-slate-600">{t.sm_hide_retired_label}</span>
+                          <SpringToggleSwitch
+                            checked={signerDisplay.hideRetiredNames === true}
+                            onChange={handleChangeSignerDisplay}
+                            disabled={isUpdatingSignerDisplay}
+                            ariaLabel={t.sm_hide_retired_label}
+                            title={t.sm_hide_retired_title}
+                            onColorClass="bg-emerald-500"
+                            size="sm"
+                          />
+                        </div>
                       </div>
                     )}
                   </div>

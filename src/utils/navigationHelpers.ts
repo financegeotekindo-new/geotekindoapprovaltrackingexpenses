@@ -11,7 +11,8 @@ export type AppTab =
   | 'tanya_summary'
   | 'kelola_user'
   | 'setup_header'
-  | 'projects';
+  | 'projects'
+  | 'signer_mgmt';
 
 export type TxPageSizeOption = 25 | 50 | 100 | 'ALL';
 
@@ -29,6 +30,7 @@ const TAB_TO_SLUG: Record<AppTab, string> = {
   kelola_user: 'kelola-user',
   setup_header: 'setup-header',
   projects: 'projects',
+  signer_mgmt: 'signer-mgmt',
 };
 
 const SLUG_TO_TAB: Record<string, AppTab> = {
@@ -50,6 +52,8 @@ const SLUG_TO_TAB: Record<string, AppTab> = {
   'setup-header': 'setup_header',
   setup_header: 'setup_header',
   projects: 'projects',
+  'signer-mgmt': 'signer_mgmt',
+  signer_mgmt: 'signer_mgmt',
 };
 
 export const TX_PAGE_SIZE_STORAGE_KEY = 'gate_tx_page_size_v1';

@@ -38,7 +38,7 @@
  * 7. Tempelkan URL tersebut ke aplikasi GATE di menu 'Google Workspace Terpusat'.
  */
 
-var GATE_BACKEND_VERSION = 'v3.18.6';
+var GATE_BACKEND_VERSION = 'v3.19.0';
 
 var TARGET_SPREADSHEET_ID = (function() {
   try {
@@ -248,7 +248,14 @@ var RBAC_READ_ACTIONS = ['get_transactions', 'read_transactions', 'read', 'list'
 var RBAC_CREATE_ACTIONS = ['upload_attachment', 'append_transaction', 'batch_append', 'send_approval_reminder'];
 // v3.17.0: 'fix_voucher_numbers' terdaftar di sini sebagai registri kanonik + jaring
 // pengaman (ADMIN-only). Jalur aktifnya adalah cabang khusus di checkRbac di bawah.
-var RBAC_ADMIN_ACTIONS = ['init_cash_on_hand', 'add_cash_on_hand', 'update_user', 'apply_header_format', 'fix_voucher_numbers', 'get_feishu_admin_data', 'save_feishu_config', 'upsert_feishu_mapping', 'lookup_feishu_open_id', 'test_feishu_notify', 'set_system_mode'];
+var RBAC_ADMIN_ACTIONS = ['init_cash_on_hand', 'add_cash_on_hand', 'update_user', 'apply_header_format', 'fix_voucher_numbers', 'get_feishu_admin_data', 'save_feishu_config', 'upsert_feishu_mapping', 'lookup_feishu_open_id', 'test_feishu_notify', 'set_system_mode',
+  // v3.19.0 — Signer Management (Super Admin only; the handler re-checks
+  // isSuperAdmin_ so RBAC-ADMIN is necessary but not sufficient).
+  'signer_get_registry', 'signer_get_audit', 'signer_bulk_run', 'signer_mark_resigned', 'signer_log_undo', 'signer_bulk_rollback',
+  // v3.19.0 — global hide/show retired-signer switch (Super Admin only,
+  // session-gated; handler re-checks isSuperAdmin_). Canonical registry entry
+  // so checkRbac's default allow never becomes the only gate for a write.
+  'set_signer_display'];
 
 function checkRbac(action, role, data) {
   // Login & baca: sudah digerbang authKey/rate-limit sendiri; semua user internal boleh.
@@ -3912,6 +3919,23 @@ function handlePayload(data) {
   // getSheetByName; error tertelan agar tidak pernah mengganggu aksi inti).
   try { ensureFeishuSheets_(ss); } catch (feInitErr) {}
 
+  // v3.19.0 — Signer Management: public registry read for the LOGGED-OUT QR
+  // scan page. authKey-gated (it is NOT in publicActions, so isAuthorized
+  // still applies) but session-free and role-free: the scan page has no
+  // login session by design. Returns a minimal whitelist (name/role/status).
+  if (action === 'public_signer_registry') {
+    return jsonResponse(handlePublicSignerRegistry_(ss), reqIdempotencyKey);
+  }
+
+  // v3.19.0 (REQ 6) — GLOBAL "hide retired signer names" switch read.
+  // authKey-gated but session-free and role-free: every client (including the
+  // logged-out QR scan page and any staff browser printing a voucher) must be
+  // able to read the switch so display is consistent across ALL devices.
+  // Returns only the switch value + retired-name list (no emails, no audit).
+  if (action === 'get_signer_display') {
+    return jsonResponse(handleSignerGetDisplay_(ss), reqIdempotencyKey);
+  }
+
   // =========================================================================
   // RBAC (nomor 3): validasi role SERVER-SIDE dari sheet Users (otoritatif).
   // Client hanya kirim `actorEmail`; role di payload TIDAK dipercaya.
@@ -3947,7 +3971,12 @@ function handlePayload(data) {
     // v3.17.12: 5 dead route entries removed here (Batch B cleanup).
     'get_feishu_admin_data', 'save_feishu_config', 'upsert_feishu_mapping',
     'lookup_feishu_open_id', 'test_feishu_notify', 'send_approval_reminder',
-    'set_system_mode'
+    'set_system_mode',
+    // v3.19.0 — Signer Management write paths (bulk run / resign / undo log /
+    // rollback / global display switch). Reads (signer_get_registry /
+    // signer_get_audit) follow the read_users pattern and stay outside this gate.
+    'signer_bulk_run', 'signer_mark_resigned', 'signer_log_undo', 'signer_bulk_rollback',
+    'set_signer_display'
   ];
   if (SESSION_REQUIRED_ACTIONS.indexOf(action) !== -1) {
     var sessCheck = requireValidSession_(data);
@@ -4119,6 +4148,31 @@ function handlePayload(data) {
   }
 
   // 3. READ TRANSACTIONS (CRUD - READ)
+  // 3s. SIGNER MANAGEMENT (v3.19.0): Super Admin signer registry / audit /
+  // bulk engine, dispatched to the dedicated signerManagement.gs module.
+  // The write actions are already gated by the session token check above;
+  // every handler additionally enforces isSuperAdmin_ server-side.
+  if (action === 'signer_get_registry' || action === 'signer_get_audit') {
+    if (!isSuperAdmin_(ss, (data && data.actorEmail) || '')) {
+      return jsonResponse({ success: false, error: 'Access denied: only the Super Admin may access signer management.', rbacDenied: true }, reqIdempotencyKey);
+    }
+    if (action === 'signer_get_registry') return jsonResponse(handleSignerGetRegistry_(ss, data), reqIdempotencyKey);
+    return jsonResponse(handleSignerGetAudit_(ss, data), reqIdempotencyKey);
+  }
+  if (action === 'signer_bulk_run' || action === 'signer_mark_resigned' ||
+      action === 'signer_log_undo' || action === 'signer_bulk_rollback' ||
+      action === 'set_signer_display') {
+    if (!isSuperAdmin_(ss, (data && data.actorEmail) || '')) {
+      return jsonResponse({ success: false, error: 'Access denied: only the Super Admin may modify signer data.', rbacDenied: true }, reqIdempotencyKey);
+    }
+    if (action === 'signer_bulk_run') return jsonResponse(handleSignerBulkRun_(ss, data), reqIdempotencyKey);
+    if (action === 'signer_mark_resigned') return jsonResponse(handleSignerMarkResigned_(ss, data), reqIdempotencyKey);
+    if (action === 'signer_log_undo') return jsonResponse(handleSignerLogUndo_(ss, data), reqIdempotencyKey);
+    if (action === 'set_signer_display') return jsonResponse(handleSignerSetDisplay_(ss, data), reqIdempotencyKey);
+    return jsonResponse(handleSignerBulkRollback_(ss, data), reqIdempotencyKey);
+  }
+
+  // 3. READ TRANSACTIONS
   if (action === 'get_transactions' || action === 'read_transactions' || action === 'read' || action === 'list') {
     var headerColsCount = Math.max(1, sheet.getLastColumn());
     var headerRow = sheet.getRange(1, 1, 1, headerColsCount).getValues()[0];
@@ -4278,6 +4332,11 @@ function handlePayload(data) {
       }
       txList = gtFiltered;
     }
+
+    // v3.19.0 — Signer Management: attach smSignerStatus / pmSignerStatus
+    // (registry lookup by exact name) so the display layer can render the
+    // cleared / resigned state without ever mutating approval names.
+    signerOverlayTransactionStatus_(ss, txList);
 
     return jsonResponse({
       success: true,

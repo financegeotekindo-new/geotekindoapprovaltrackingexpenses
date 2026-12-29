@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { Transaction } from '../types';
 import { formatRupiah, extractDriveFileId, extractCleanUrl } from '../utils/formatters';
+import { resolveSignerDisplay } from '../utils/signerRegistry';
 import { GEOTEKINDO_WARNA_LOGO_BASE64 } from '../constants/logoData';
 import { useTranslation } from '../utils/i18n';
 import { AnimatedModalBackdrop, AnimatedModalCard } from './MotionPrimitives';
@@ -31,6 +32,10 @@ interface ApprovalLogModalProps {
     attachmentUrls?: string;
     /** v3.17.15: PM direct-approved at stage 1 (SM auto-approved) — shown only on scan page. */
     smBypassed?: boolean;
+    /** v3.19.0 (REQ 2): QR explicitly encodes a cleared SM slot (`smc=1`). */
+    smCleared?: boolean;
+    /** v3.19.0 (REQ 2): QR explicitly encodes a cleared PM slot (`pmc=1`). */
+    pmCleared?: boolean;
   };
   onClose?: () => void;
   isStandalonePage?: boolean;
@@ -49,6 +54,18 @@ export const ApprovalLogModal: React.FC<ApprovalLogModalProps> = ({
   const txDateStr = 'date' in tx ? tx.date : (tx.txDate || '-');
   const picName = tx.pic || '-';
   const safeAttachmentUrl = extractCleanUrl(tx.attachmentUrls);
+
+  // v3.19.0 (REQ 1 + REQ 2): never substitute a hardcoded person name for an
+  // absent approval. The signer slots resolve against the signer registry
+  // (live public fetch when available, otherwise the bundled default copy):
+  //   - cleared / absent           -> neutral cleared-state text, no name
+  //   - signer registry RESIGNED    -> real name + "(Resign)" label for audit
+  //   - signer registry CLEARED     -> cleared-state text, never a live approver
+  //   - otherwise                   -> the real recorded approver name
+  const smClearedFlag = 'smCleared' in tx ? (tx as { smCleared?: boolean }).smCleared === true : false;
+  const pmClearedFlag = 'pmCleared' in tx ? (tx as { pmCleared?: boolean }).pmCleared === true : false;
+  const smDisp = resolveSignerDisplay(tx.approvalSm, smClearedFlag);
+  const pmDisp = resolveSignerDisplay(tx.approvalPm, pmClearedFlag);
 
   const content = (
     <AnimatedModalCard className="bg-white rounded-2xl max-w-sm sm:max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden text-slate-800 flex flex-col">
@@ -130,9 +147,15 @@ export const ApprovalLogModal: React.FC<ApprovalLogModalProps> = ({
                 <span className="text-[10px] text-blue-900 block font-medium leading-none">
                   Checked By (Site Manager)
                 </span>
-                <span className="font-bold text-slate-800 text-[11px] truncate block mt-0.5">
-                  {tx.approvalSm || 'Adhitya Mahaputera'}
-                </span>
+                {smDisp.cleared ? (
+                  <span className="text-slate-400 text-[10px] italic block mt-0.5 leading-tight">
+                    {t.sm_scan_cleared}
+                  </span>
+                ) : (
+                  <span className={`font-bold text-[11px] truncate block mt-0.5 ${smDisp.resigned ? 'text-slate-600' : 'text-slate-800'}`}>
+                    {smDisp.display}
+                  </span>
+                )}
               </div>
             </div>
             <span className="px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-blue-100 text-blue-800 border border-blue-300 flex-shrink-0">
@@ -156,9 +179,15 @@ export const ApprovalLogModal: React.FC<ApprovalLogModalProps> = ({
                 <span className="text-[10px] text-emerald-900 block font-medium leading-none">
                   Approve By (Project Manager)
                 </span>
-                <span className="font-bold text-slate-800 text-[11px] truncate block mt-0.5">
-                  {tx.approvalPm || 'Sun Songkang'}
-                </span>
+                {pmDisp.cleared ? (
+                  <span className="text-slate-400 text-[10px] italic block mt-0.5 leading-tight">
+                    {t.sm_scan_cleared}
+                  </span>
+                ) : (
+                  <span className={`font-bold text-[11px] truncate block mt-0.5 ${pmDisp.resigned ? 'text-slate-600' : 'text-slate-800'}`}>
+                    {pmDisp.display}
+                  </span>
+                )}
               </div>
             </div>
             <span className="px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 flex-shrink-0">

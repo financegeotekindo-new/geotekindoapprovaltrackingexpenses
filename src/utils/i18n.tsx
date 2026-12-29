@@ -280,6 +280,115 @@ export interface Translations {
   // Statuses
   statusApproved: string;
   smBypassNote: string;
+  /** v3.19.0: cleared-state placeholder shown where an approval name was removed (scan page / log modal). */
+  sm_scan_cleared: string;
+
+  // v3.19.0 Signer Management (Super Admin) — sm_ prefix per spec §8
+  sm_hdr_title: string;
+  sm_hdr_subtitle: string;
+  sm_safety_title: string;
+  sm_safety_body: string;
+  sm_tab_signers: string;
+  sm_tab_audit: string;
+  sm_stat_total: string;
+  sm_stat_active: string;
+  sm_stat_resigned: string;
+  sm_search_placeholder: string;
+  sm_filter_all: string;
+  sm_filter_pm: string;
+  sm_filter_sm: string;
+  sm_filter_pic: string;
+  sm_col_name: string;
+  sm_col_role: string;
+  sm_col_vouchers: string;
+  sm_col_status: string;
+  sm_col_projects: string;
+  sm_col_actions: string;
+  sm_badge_active: string;
+  sm_badge_resigned: string;
+  sm_badge_cleared: string;
+  sm_action_clear: string;
+  sm_action_resign: string;
+  sm_action_reassign: string;
+  sm_empty_title: string;
+  sm_empty_body: string;
+  sm_loading: string;
+  sm_error_title: string;
+  sm_error_body: string;
+  sm_error_retry: string;
+  sm_clear_title: string;
+  sm_clear_body1: string;
+  sm_clear_body2: string;
+  sm_clear_body3: string;
+  sm_clear_cancel: string;
+  sm_clear_confirm: string;
+  sm_clear_toast: string;
+  sm_clear_undo: string;
+  sm_clear_countdown: string;
+  sm_undone_toast: string;
+  sm_resign_title: string;
+  sm_resign_body1: string;
+  sm_resign_body2: string;
+  sm_resign_body3: string;
+  sm_resign_preview: string;
+  sm_resign_before: string;
+  sm_resign_after: string;
+  sm_resign_cancel: string;
+  sm_resign_confirm: string;
+  sm_resign_success: string;
+  sm_reassign_step1_title: string;
+  sm_reassign_step1_of: string;
+  sm_reassign_from: string;
+  sm_reassign_to: string;
+  sm_reassign_select_placeholder: string;
+  sm_reassign_helper: string;
+  sm_reassign_back: string;
+  sm_reassign_cancel: string;
+  sm_reassign_next: string;
+  sm_reassign_step2_title: string;
+  sm_reassign_step2_of: string;
+  sm_scope_all: string;
+  sm_scope_all_desc: string;
+  sm_scope_pending: string;
+  sm_scope_pending_desc: string;
+  sm_scope_project: string;
+  sm_scope_project_desc: string;
+  sm_scope_project_label: string;
+  sm_reassign_step3_title: string;
+  sm_reassign_step3_of: string;
+  sm_review_from: string;
+  sm_review_to: string;
+  sm_review_scope: string;
+  sm_review_count: string;
+  sm_review_projects: string;
+  sm_review_warning: string;
+  sm_reassign_confirm: string;
+  sm_reassign_success_title: string;
+  sm_reassign_success_body: string;
+  sm_reassign_success_close: string;
+  sm_audit_all: string;
+  sm_audit_clear: string;
+  sm_audit_resign: string;
+  sm_audit_reassign: string;
+  sm_audit_undo: string;
+  sm_audit_settings: string;
+  sm_hide_retired_label: string;
+  sm_hide_retired_title: string;
+  sm_audit_col_time: string;
+  sm_audit_col_admin: string;
+  sm_audit_col_action: string;
+  sm_audit_col_signer: string;
+  sm_audit_col_old: string;
+  sm_audit_col_new: string;
+  sm_audit_col_records: string;
+  sm_act_clear: string;
+  sm_act_resign: string;
+  sm_act_reassign: string;
+  sm_act_undo: string;
+  sm_audit_empty_title: string;
+  sm_audit_empty_body: string;
+  /** v3.19.0: generic failure toast for a signer-management backend call. */
+  sm_action_failed: string;
   statusPendingSm: string;
   statusPendingPm: string;
   statusRejected: string;
@@ -378,6 +487,7 @@ export interface Translations {
   umConfirmDeleteTitle: string;
   umConfirmDeleteMsg: string;
   navManageUsers: string;
+  navSignerManagement: string;
   scanCamera: string;
   uploadGalleryReceipt: string;
   chooseFile: string;
@@ -1271,6 +1381,113 @@ export const TRANSLATIONS: Record<Language, Translations> = {
 
     statusApproved: 'Disetujui',
     smBypassNote: 'Disetujui otomatis oleh PM (tahap SM dilewati) — {time}',
+    sm_scan_cleared: 'Nama approval telah dihapus',
+
+    // v3.19.0 Signer Management — ID copy per spec
+    sm_hdr_title: 'Pengelola Tanda Tangan',
+    sm_hdr_subtitle: 'Kelola nama yang tercetak pada baris tanda tangan voucher',
+    sm_safety_title: 'Semua perubahan tercatat di jejak audit',
+    sm_safety_body: 'Tindakan "Hapus Nama" dapat dibatalkan dalam 8 detik. Tindakan "Tandai Resign" dan "Serahkan" tidak dapat dibatalkan.',
+    sm_tab_signers: 'Daftar Penandatangan',
+    sm_tab_audit: 'Jejak Audit',
+    sm_stat_total: 'Total Penandatangan',
+    sm_stat_active: 'Aktif',
+    sm_stat_resigned: 'Resign',
+    sm_search_placeholder: 'Cari nama penandatangan...',
+    sm_filter_all: 'Semua Peran',
+    sm_filter_pm: 'PM (Project Manager)',
+    sm_filter_sm: 'SM (Site Manager)',
+    sm_filter_pic: 'PIC (Person in Charge)',
+    sm_col_name: 'Nama',
+    sm_col_role: 'Peran',
+    sm_col_vouchers: 'Jumlah Voucher',
+    sm_col_status: 'Status',
+    sm_col_projects: 'Proyek',
+    sm_col_actions: 'Aksi',
+    sm_badge_active: 'Aktif',
+    sm_badge_resigned: 'Resign',
+    sm_badge_cleared: 'Dihapus',
+    sm_action_clear: 'Hapus Nama dari Tanda Tangan',
+    sm_action_resign: 'Tandai sebagai Resign',
+    sm_action_reassign: 'Serahkan ke Pengganti',
+    sm_empty_title: 'Tidak ada penandatangan yang ditemukan',
+    sm_empty_body: 'Coba ubah kata kunci pencarian atau filter peran',
+    sm_loading: 'Memuat data penandatangan...',
+    sm_error_title: 'Gagal memuat data',
+    sm_error_body: 'Terjadi kesalahan saat mengambil data. Silakan coba lagi.',
+    sm_error_retry: 'Coba Lagi',
+    sm_clear_title: 'Hapus Nama dari Tanda Tangan?',
+    sm_clear_body1: 'Nama **{name}** akan dihapus dari baris tanda tangan pada **{count} voucher**.',
+    sm_clear_body2: 'Voucher yang sudah dicetak tidak akan berubah. Hanya cetakan ulang yang akan menampilkan perubahan.',
+    sm_clear_body3: 'Anda dapat membatalkan tindakan ini dalam **8 detik** setelah konfirmasi.',
+    sm_clear_cancel: 'Batal',
+    sm_clear_confirm: 'Hapus Nama',
+    sm_clear_toast: 'Nama dihapus dari {count} voucher.',
+    sm_clear_undo: 'Batalkan',
+    sm_clear_countdown: 'Tersisa {n}s',
+    sm_undone_toast: 'Penghapusan dibatalkan. Nama telah dikembalikan.',
+    sm_resign_title: 'Tandai sebagai Resign?',
+    sm_resign_body1: '**{name}** akan ditandai sebagai resign pada **{count} voucher**.',
+    sm_resign_body2: 'Nama tetap tercetak untuk keperluan audit, dengan label "(Resign)".',
+    sm_resign_body3: 'Tindakan ini **tidak dapat dibatalkan**.',
+    sm_resign_preview: 'Pratinjau tampilan tanda tangan:',
+    sm_resign_before: 'Sebelum',
+    sm_resign_after: 'Sesudah',
+    sm_resign_cancel: 'Batal',
+    sm_resign_confirm: 'Tandai Resign',
+    sm_resign_success: '{name} telah ditandai sebagai resign pada {count} voucher.',
+    sm_reassign_step1_title: 'Serahkan ke Pengganti',
+    sm_reassign_step1_of: 'Langkah 1 dari 3',
+    sm_reassign_from: 'Penandatangan lama',
+    sm_reassign_to: 'Pengganti',
+    sm_reassign_select_placeholder: 'Pilih pengganti...',
+    sm_reassign_helper: 'Pilih pengguna aktif dengan peran yang sama ({role}).',
+    sm_reassign_back: 'Kembali',
+    sm_reassign_cancel: 'Batal',
+    sm_reassign_next: 'Lanjutkan',
+    sm_reassign_step2_title: 'Pilih Cakupan',
+    sm_reassign_step2_of: 'Langkah 2 dari 3',
+    sm_scope_all: 'Semua voucher',
+    sm_scope_all_desc: 'Ganti nama di semua voucher ({count} lembar)',
+    sm_scope_pending: 'Hanya voucher yang menunggu persetujuan',
+    sm_scope_pending_desc: 'Hanya voucher dengan status Menunggu {role} ({count} lembar)',
+    sm_scope_project: 'Berdasarkan proyek',
+    sm_scope_project_desc: 'Pilih proyek mana saja yang akan dialihkan',
+    sm_scope_project_label: 'Pilih proyek:',
+    sm_reassign_step3_title: 'Tinjau & Konfirmasi',
+    sm_reassign_step3_of: 'Langkah 3 dari 3',
+    sm_review_from: 'Dari:',
+    sm_review_to: 'Ke:',
+    sm_review_scope: 'Cakupan:',
+    sm_review_count: 'Jumlah voucher:',
+    sm_review_projects: 'Proyek:',
+    sm_review_warning: 'Tindakan ini **tidak dapat dibatalkan**. Semua perubahan akan tercatat di jejak audit.',
+    sm_reassign_confirm: 'Serahkan Sekarang',
+    sm_reassign_success_title: 'Berhasil Diserahkan',
+    sm_reassign_success_body: '{count} voucher telah dialihkan dari **{oldName}** ke **{newName}**.',
+    sm_reassign_success_close: 'Tutup',
+    sm_audit_all: 'Semua Aksi',
+    sm_audit_clear: 'Hapus Nama',
+    sm_audit_resign: 'Tandai Resign',
+    sm_audit_reassign: 'Serahkan',
+    sm_audit_undo: 'Batalkan (Undo)',
+    sm_audit_settings: 'Pengaturan Tampilan',
+    sm_hide_retired_label: 'Sembunyikan Nama Signer Resign:',
+    sm_hide_retired_title: 'Sembunyikan atau tampilkan kembali nama signer resign pada semua voucher. Berlaku global untuk semua pengguna dan perangkat.',
+    sm_audit_col_time: 'Waktu',
+    sm_audit_col_admin: 'Admin',
+    sm_audit_col_action: 'Aksi',
+    sm_audit_col_signer: 'Penandatangan',
+    sm_audit_col_old: 'Nilai Lama',
+    sm_audit_col_new: 'Nilai Baru',
+    sm_audit_col_records: 'Jumlah Record',
+    sm_act_clear: 'Hapus Nama',
+    sm_act_resign: 'Tandai Resign',
+    sm_act_reassign: 'Serahkan',
+    sm_act_undo: 'Dibatalkan',
+    sm_audit_empty_title: 'Belum ada catatan audit',
+    sm_audit_empty_body: 'Setiap perubahan pada nama penandatangan akan tercatat di sini.',
+    sm_action_failed: 'Aksi gagal dijalankan. Silakan coba lagi.',
     statusPendingSm: 'Site Manager',
     statusPendingPm: 'Project Manager',
     statusRejected: 'Ditolak',
@@ -1366,6 +1583,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     umConfirmDeleteTitle: 'Hapus pengguna?',
     umConfirmDeleteMsg: 'Pengguna akan dihapus permanen.',
     navManageUsers: 'Kelola Pengguna',
+    navSignerManagement: 'Kelola Signer',
     scanCamera: 'Scan Kamera',
     uploadGalleryReceipt: 'Upload Galeri',
     chooseFile: 'Pilih File',
@@ -2251,6 +2469,113 @@ export const TRANSLATIONS: Record<Language, Translations> = {
 
     statusApproved: 'Approved',
     smBypassNote: 'Auto-approved by PM (SM stage bypassed) — {time}',
+    sm_scan_cleared: 'Approval name cleared',
+
+    // v3.19.0 Signer Management — EN copy per spec
+    sm_hdr_title: 'Signer Management',
+    sm_hdr_subtitle: 'Manage names printed on the voucher signature line',
+    sm_safety_title: 'All changes are recorded in the audit trail',
+    sm_safety_body: '"Clear Name" can be undone within 8 seconds. "Mark as Resigned" and "Reassign" are irreversible.',
+    sm_tab_signers: 'Signers',
+    sm_tab_audit: 'Audit Trail',
+    sm_stat_total: 'Total Signers',
+    sm_stat_active: 'Active',
+    sm_stat_resigned: 'Resigned',
+    sm_search_placeholder: 'Search signer name...',
+    sm_filter_all: 'All Roles',
+    sm_filter_pm: 'PM (Project Manager)',
+    sm_filter_sm: 'SM (Site Manager)',
+    sm_filter_pic: 'PIC (Person in Charge)',
+    sm_col_name: 'Name',
+    sm_col_role: 'Role',
+    sm_col_vouchers: 'Voucher Count',
+    sm_col_status: 'Status',
+    sm_col_projects: 'Projects',
+    sm_col_actions: 'Actions',
+    sm_badge_active: 'Active',
+    sm_badge_resigned: 'Resigned',
+    sm_badge_cleared: 'Cleared',
+    sm_action_clear: 'Clear Name from Signature',
+    sm_action_resign: 'Mark as Resigned',
+    sm_action_reassign: 'Reassign to Successor',
+    sm_empty_title: 'No signers found',
+    sm_empty_body: 'Try adjusting the search keyword or role filter',
+    sm_loading: 'Loading signer data...',
+    sm_error_title: 'Failed to load data',
+    sm_error_body: 'An error occurred while fetching data. Please try again.',
+    sm_error_retry: 'Retry',
+    sm_clear_title: 'Clear Name from Signature?',
+    sm_clear_body1: 'The name **{name}** will be removed from the signature line on **{count} vouchers**.',
+    sm_clear_body2: 'Already-printed vouchers will not change. Only reprints will show the change.',
+    sm_clear_body3: 'You can undo this action within **8 seconds** after confirmation.',
+    sm_clear_cancel: 'Cancel',
+    sm_clear_confirm: 'Clear Name',
+    sm_clear_toast: 'Name cleared from {count} vouchers.',
+    sm_clear_undo: 'Undo',
+    sm_clear_countdown: '{n}s left',
+    sm_undone_toast: 'Clear undone. Name has been restored.',
+    sm_resign_title: 'Mark as Resigned?',
+    sm_resign_body1: '**{name}** will be marked as resigned on **{count} vouchers**.',
+    sm_resign_body2: 'The name remains printed for audit purposes, with a "(Resign)" label.',
+    sm_resign_body3: 'This action **cannot be undone**.',
+    sm_resign_preview: 'Signature preview:',
+    sm_resign_before: 'Before',
+    sm_resign_after: 'After',
+    sm_resign_cancel: 'Cancel',
+    sm_resign_confirm: 'Mark as Resigned',
+    sm_resign_success: '{name} marked as resigned on {count} vouchers.',
+    sm_reassign_step1_title: 'Reassign to Successor',
+    sm_reassign_step1_of: 'Step 1 of 3',
+    sm_reassign_from: 'Current signer',
+    sm_reassign_to: 'Successor',
+    sm_reassign_select_placeholder: 'Select a successor...',
+    sm_reassign_helper: 'Choose an active user with the same role ({role}).',
+    sm_reassign_back: 'Back',
+    sm_reassign_cancel: 'Cancel',
+    sm_reassign_next: 'Continue',
+    sm_reassign_step2_title: 'Choose Scope',
+    sm_reassign_step2_of: 'Step 2 of 3',
+    sm_scope_all: 'All vouchers',
+    sm_scope_all_desc: 'Replace name on all vouchers ({count} total)',
+    sm_scope_pending: 'Only vouchers pending approval',
+    sm_scope_pending_desc: 'Only vouchers with status Pending {role} ({count} total)',
+    sm_scope_project: 'By project',
+    sm_scope_project_desc: 'Select which projects to reassign',
+    sm_scope_project_label: 'Select projects:',
+    sm_reassign_step3_title: 'Review & Confirm',
+    sm_reassign_step3_of: 'Step 3 of 3',
+    sm_review_from: 'From:',
+    sm_review_to: 'To:',
+    sm_review_scope: 'Scope:',
+    sm_review_count: 'Voucher count:',
+    sm_review_projects: 'Projects:',
+    sm_review_warning: 'This action **cannot be undone**. All changes will be recorded in the audit trail.',
+    sm_reassign_confirm: 'Reassign Now',
+    sm_reassign_success_title: 'Successfully Reassigned',
+    sm_reassign_success_body: '{count} vouchers have been reassigned from **{oldName}** to **{newName}**.',
+    sm_reassign_success_close: 'Close',
+    sm_audit_all: 'All Actions',
+    sm_audit_clear: 'Clear Name',
+    sm_audit_resign: 'Mark as Resigned',
+    sm_audit_reassign: 'Reassign',
+    sm_audit_undo: 'Undo',
+    sm_audit_settings: 'Display Setting',
+    sm_hide_retired_label: 'Hide Retired Signer Names:',
+    sm_hide_retired_title: 'Hide or show retired signer names on all vouchers. Applies globally to every user and device.',
+    sm_audit_col_time: 'Time',
+    sm_audit_col_admin: 'Admin',
+    sm_audit_col_action: 'Action',
+    sm_audit_col_signer: 'Signer',
+    sm_audit_col_old: 'Old Value',
+    sm_audit_col_new: 'New Value',
+    sm_audit_col_records: 'Records',
+    sm_act_clear: 'Clear Name',
+    sm_act_resign: 'Mark Resigned',
+    sm_act_reassign: 'Reassign',
+    sm_act_undo: 'Undone',
+    sm_audit_empty_title: 'No audit entries yet',
+    sm_audit_empty_body: 'Every change to signer names will be recorded here.',
+    sm_action_failed: 'The action failed. Please try again.',
     statusPendingSm: 'Site Manager',
     statusPendingPm: 'Project Manager',
     statusRejected: 'Rejected',
@@ -2346,6 +2671,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     umConfirmDeleteTitle: 'Delete user?',
     umConfirmDeleteMsg: 'User will be permanently removed.',
     navManageUsers: 'Manage Users',
+    navSignerManagement: 'Signer Management',
     scanCamera: 'Scan Camera',
     uploadGalleryReceipt: 'Upload Gallery',
     chooseFile: 'Choose File',
@@ -3231,6 +3557,113 @@ export const TRANSLATIONS: Record<Language, Translations> = {
 
     statusApproved: '已批',
     smBypassNote: '由 PM 自动通过（SM 阶段已跳过）— {time}',
+    sm_scan_cleared: '审批人姓名已清除',
+
+    // v3.19.0 Signer Management — ZH copy per spec
+    sm_hdr_title: '签名人管理',
+    sm_hdr_subtitle: '管理凭证签名行上打印的姓名',
+    sm_safety_title: '所有更改都会记录在审计跟踪中',
+    sm_safety_body: '"清除姓名"可在8秒内撤销。"标记为离职"和"移交"不可撤销。',
+    sm_tab_signers: '签名人列表',
+    sm_tab_audit: '审计跟踪',
+    sm_stat_total: '签名人总数',
+    sm_stat_active: '在职',
+    sm_stat_resigned: '已离职',
+    sm_search_placeholder: '搜索签名人姓名...',
+    sm_filter_all: '全部角色',
+    sm_filter_pm: '项目经理',
+    sm_filter_sm: '现场经理',
+    sm_filter_pic: '负责人',
+    sm_col_name: '姓名',
+    sm_col_role: '角色',
+    sm_col_vouchers: '凭证数量',
+    sm_col_status: '状态',
+    sm_col_projects: '项目',
+    sm_col_actions: '操作',
+    sm_badge_active: '在职',
+    sm_badge_resigned: '已离职',
+    sm_badge_cleared: '已清除',
+    sm_action_clear: '从签名中清除姓名',
+    sm_action_resign: '标记为离职',
+    sm_action_reassign: '移交给继任者',
+    sm_empty_title: '未找到签名人',
+    sm_empty_body: '尝试调整搜索关键词或角色筛选',
+    sm_loading: '正在加载签名人数据...',
+    sm_error_title: '加载数据失败',
+    sm_error_body: '获取数据时出错，请重试。',
+    sm_error_retry: '重试',
+    sm_clear_title: '从签名中清除姓名？',
+    sm_clear_body1: '姓名 **{name}** 将从 **{count} 张凭证**的签名行中移除。',
+    sm_clear_body2: '已打印的凭证不会改变，只有重新打印才会显示更改。',
+    sm_clear_body3: '您可以在确认后 **8 秒内** 撤销此操作。',
+    sm_clear_cancel: '取消',
+    sm_clear_confirm: '清除姓名',
+    sm_clear_toast: '姓名已从 {count} 张凭证中清除。',
+    sm_clear_undo: '撤销',
+    sm_clear_countdown: '剩余 {n} 秒',
+    sm_undone_toast: '已撤销清除，姓名已恢复。',
+    sm_resign_title: '标记为离职？',
+    sm_resign_body1: '**{name}** 将在 **{count} 张凭证**上被标记为离职。',
+    sm_resign_body2: '出于审计目的，姓名仍会打印，并带有"(已离职)"标签。',
+    sm_resign_body3: '此操作**不可撤销**。',
+    sm_resign_preview: '签名预览：',
+    sm_resign_before: '之前',
+    sm_resign_after: '之后',
+    sm_resign_cancel: '取消',
+    sm_resign_confirm: '标记为离职',
+    sm_resign_success: '{name} 已在 {count} 张凭证上标记为离职。',
+    sm_reassign_step1_title: '移交给继任者',
+    sm_reassign_step1_of: '第 1 步，共 3 步',
+    sm_reassign_from: '原签名人',
+    sm_reassign_to: '继任者',
+    sm_reassign_select_placeholder: '选择继任者...',
+    sm_reassign_helper: '选择具有相同角色（{role}）的活跃用户。',
+    sm_reassign_back: '返回',
+    sm_reassign_cancel: '取消',
+    sm_reassign_next: '继续',
+    sm_reassign_step2_title: '选择范围',
+    sm_reassign_step2_of: '第 2 步，共 3 步',
+    sm_scope_all: '所有凭证',
+    sm_scope_all_desc: '替换所有凭证上的姓名（共 {count} 张）',
+    sm_scope_pending: '仅待审批凭证',
+    sm_scope_pending_desc: '仅状态为"待{role}审批"的凭证（共 {count} 张）',
+    sm_scope_project: '按项目',
+    sm_scope_project_desc: '选择要移交的项目',
+    sm_scope_project_label: '选择项目：',
+    sm_reassign_step3_title: '审核并确认',
+    sm_reassign_step3_of: '第 3 步，共 3 步',
+    sm_review_from: '来自：',
+    sm_review_to: '给：',
+    sm_review_scope: '范围：',
+    sm_review_count: '凭证数量：',
+    sm_review_projects: '项目：',
+    sm_review_warning: '此操作**不可撤销**。所有更改都将记录在审计跟踪中。',
+    sm_reassign_confirm: '立即移交',
+    sm_reassign_success_title: '移交成功',
+    sm_reassign_success_body: '{count} 张凭证已从 **{oldName}** 移交给 **{newName}**。',
+    sm_reassign_success_close: '关闭',
+    sm_audit_all: '全部操作',
+    sm_audit_clear: '清除姓名',
+    sm_audit_resign: '标记离职',
+    sm_audit_reassign: '移交',
+    sm_audit_undo: '撤销',
+    sm_audit_settings: '显示设置',
+    sm_hide_retired_label: '隐藏已离职签署人：',
+    sm_hide_retired_title: '在所有凭证上隐藏或重新显示已离职签署人的姓名。全局对所有用户和设备生效。',
+    sm_audit_col_time: '时间',
+    sm_audit_col_admin: '管理员',
+    sm_audit_col_action: '操作',
+    sm_audit_col_signer: '签名人',
+    sm_audit_col_old: '旧值',
+    sm_audit_col_new: '新值',
+    sm_audit_col_records: '记录数',
+    sm_act_clear: '清除姓名',
+    sm_act_resign: '标记离职',
+    sm_act_reassign: '移交',
+    sm_act_undo: '已撤销',
+    sm_audit_empty_title: '暂无审计记录',
+    sm_audit_empty_body: '对签名人姓名的每一次更改都将记录在此处。',
+    sm_action_failed: '操作失败，请重试。',
     statusPendingSm: 'Site Manager',
     statusPendingPm: 'Project Manager',
     statusRejected: '驳回',
@@ -3326,6 +3759,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     umConfirmDeleteTitle: '删除用户?',
     umConfirmDeleteMsg: '用户将被永久删除。',
     navManageUsers: '用户管理',
+    navSignerManagement: '签署人管理',
     scanCamera: '相机扫描',
     uploadGalleryReceipt: '从相册上传',
     chooseFile: '选择文件',

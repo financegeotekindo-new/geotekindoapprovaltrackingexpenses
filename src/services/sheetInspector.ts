@@ -913,10 +913,11 @@ export async function inspectLiveGoogleSheet(
       rawAttIds = String(row[9] || '').trim();
     }
 
-    // Smart approval attribution:
-    // If status is APPROVED and SM/PM was empty in sheet, populate with standard project authority
-    const effectiveSm = rawSm || (status === 'APPROVED' ? 'Adhitya Mahaputera' : '');
-    const effectivePm = rawPm || (status === 'APPROVED' ? 'Sun Songkang' : '');
+    // Blank-safe (REQ 1): read path no longer backfills a default signer name.
+    // An APPROVED row with an empty APPROVAL_SM/APPROVAL_PM reads as empty,
+    // so downstream display layers can render their neutral cleared state.
+    const effectiveSm = rawSm;
+    const effectivePm = rawPm;
 
     const rawSmTime = smApproveTimeIdx >= 0 ? String(row[smApproveTimeIdx] || '').trim() : '';
     const rawPmTime = pmApproveTimeIdx >= 0 ? String(row[pmApproveTimeIdx] || '').trim() : '';
@@ -1058,9 +1059,10 @@ export async function syncApprovedTransactionsBackToSheet(
   const txIdIdx = findIdx(['TX_ID', 'ID_TRANSAKSI', 'TXID']);
   const voucherIdx = findIdx(['VOUCHER_NO', 'VOUCHER', 'NO_VOUCHER'], 7);
   const statusIdx = findIdx(['STATUS', 'APPROVAL_STATUS'], 17);
-  const smIdx = findIdx(['APPROVAL_SM', 'SETUJU_SM', 'SITE_MANAGER'], 15);
+  // v3.19.0: smIdx/pmIdx fixed-position fallbacks (15/16) removed — column
+  // resolution must never fall back to a fixed index; blank-safe write-back
+  // no longer stamps approval names anyway (REQ 1 / REQ 4).
   const smTimeIdx = findIdx(['SM_APPROVE_TIME', 'SM_APPROVED_AT', 'WAKTU_SM', 'SM_TIME', 'TGL_APPROVE_SM']);
-  const pmIdx = findIdx(['APPROVAL_PM', 'SETUJU_PM', 'PROJECT_MANAGER'], 16);
   const pmTimeIdx = findIdx(['PM_APPROVE_TIME', 'PM_APPROVED_AT', 'WAKTU_PM', 'PM_TIME', 'TGL_APPROVE_PM']);
   const dateIdx = findIdx(['DATE', 'TANGGAL', 'TX_DATE'], 0);
   const descIdx = findIdx(['DESCRIPTION', 'URAIAN', 'DESKRIPSI', 'KETERANGAN'], 3);
@@ -1110,25 +1112,9 @@ export async function syncApprovedTransactionsBackToSheet(
         hasChangeInRow = true;
       }
 
-      // Update APPROVAL_SM if empty
-      if (smIdx >= 0 && (!row[smIdx] || String(row[smIdx]).trim() === '')) {
-        const colLetter = indexToColLetter(smIdx);
-        updates.push({
-          range: `db!${colLetter}${sheetRowNum}`,
-          values: [[matched.approvalSm || 'Adhitya Mahaputera']]
-        });
-        hasChangeInRow = true;
-      }
-
-      // Update APPROVAL_PM if empty
-      if (pmIdx >= 0 && (!row[pmIdx] || String(row[pmIdx]).trim() === '')) {
-        const colLetter = indexToColLetter(pmIdx);
-        updates.push({
-          range: `db!${colLetter}${sheetRowNum}`,
-          values: [[matched.approvalPm || 'Sun Songkang']]
-        });
-        hasChangeInRow = true;
-      }
+      // Blank-safe (REQ 1): the write-back path no longer stamps any name into
+      // an empty APPROVAL_SM / APPROVAL_PM cell. Empty approval cells stay
+      // empty; a historical voucher's approval is never back-filled here.
 
       // Update SM_APPROVE_TIME if empty or updated
       if (smTimeIdx >= 0 && matched.smApproveTime && (!row[smTimeIdx] || String(row[smTimeIdx]).trim() === '')) {
@@ -1212,7 +1198,7 @@ export async function syncApprovedTransactionsBackToSheet(
     success: true,
     updatedRows: updatedCount,
     message: updates.length > 0
-      ? `Berhasil menulis balik ke Google Sheets! ${updatedCount} baris telah resmi diperbarui dengan status APPROVED, Pejabat Penyetuju (Adhitya Mahaputera & Sun Songkang), dan Nomor Voucher.`
+      ? `Berhasil menulis balik ke Google Sheets! ${updatedCount} baris telah resmi diperbarui dengan status APPROVED, nama Pejabat Penyetuju yang tersimpan, dan Nomor Voucher.`
       : 'Semua baris di Google Sheets sudah terisi lengkap dengan status persetujuan & nama pejabat.'
   };
 }

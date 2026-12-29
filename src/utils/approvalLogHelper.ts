@@ -1,6 +1,7 @@
 import QRCode from 'qrcode';
 import { Transaction } from '../types';
 import { extractCleanUrl } from './formatters';
+import { isSignerHiddenFromDisplay } from './signerRegistry';
 
 export const PUBLIC_SHARED_APP_URL = 'https://gate-app.ai.studio';
 
@@ -32,6 +33,11 @@ export function getPublicAppOrigin(): string {
 export function buildApprovalLogQrUrl(tx: Transaction): string {
   const origin = getPublicAppOrigin();
 
+  // v3.19.0 (REQ 6) — global hide switch: a registry RESIGNED/CLEARED signer
+  // hidden on the printed voucher must ALSO be absent from the QR payload.
+  const smHidden = isSignerHiddenFromDisplay(tx.approvalSm);
+  const pmHidden = isSignerHiddenFromDisplay(tx.approvalPm);
+
   const params = new URLSearchParams();
   params.set('verify', 'true');
   if (tx.voucherNo) params.set('v', tx.voucherNo);
@@ -42,8 +48,8 @@ export function buildApprovalLogQrUrl(tx: Transaction): string {
   if (tx.txDate) params.set('d', tx.txDate);
   if (tx.vendor) params.set('vdr', tx.vendor.slice(0, 20));
   if (tx.description) params.set('desc', tx.description.slice(0, 30));
-  if (tx.approvalSm) params.set('sm', tx.approvalSm.slice(0, 18));
-  if (tx.approvalPm) params.set('pm', tx.approvalPm.slice(0, 18));
+  if (tx.approvalSm && !smHidden) params.set('sm', tx.approvalSm.slice(0, 18));
+  if (tx.approvalPm && !pmHidden) params.set('pm', tx.approvalPm.slice(0, 18));
   if (tx.pic) params.set('pic', tx.pic.slice(0, 18));
   if (tx.smApproveTime) params.set('smt', tx.smApproveTime.replace('T', ' ').slice(0, 16));
   if (tx.pmApproveTime) params.set('pmt', tx.pmApproveTime.replace('T', ' ').slice(0, 16));
@@ -59,6 +65,16 @@ export function buildApprovalLogQrUrl(tx: Transaction): string {
   // att= encodes a single Drive URL string. The ApprovalLogModal parses
   // it back via getEmbedPreviewUrl() / extractDriveFileId() in formatters.ts
   // to render a thumbnail preview alongside the log metadata.
+
+  // v3.19.0 (REQ 2): a QR generated after an approval name was cleared must
+  // encode the cleared state EXPLICITLY — the sm/pm param is omitted and a
+  // compact marker (`smc=1` / `pmc=1`) is carried instead, so the logged-out
+  // scan page can never read an absent approval as an implied approver.
+  // v3.19.0 (REQ 6) — GLOBAL hide switch: a name hidden by the switch is
+  // omitted here too and replaced by the same cleared marker, so a scan can
+  // NEVER reveal a name that the printed voucher hides (print/QR consistency).
+  if ((!String(tx.approvalSm || '').trim() || smHidden) && !params.get('sm')) params.set('smc', '1');
+  if ((!String(tx.approvalPm || '').trim() || pmHidden) && !params.get('pm')) params.set('pmc', '1');
 
   return `${origin}/?${params.toString()}`;
 }
@@ -106,6 +122,10 @@ export function parseApprovalLogFromUrl(): {
   attachmentUrls?: string;
   /** v3.17.15: true when the PM directly approved at stage 1 (SM auto-approved). */
   smBypassed?: boolean;
+  /** v3.19.0 (REQ 2): true when the QR explicitly encodes a cleared SM slot (`smc=1`). */
+  smCleared?: boolean;
+  /** v3.19.0 (REQ 2): true when the QR explicitly encodes a cleared PM slot (`pmc=1`). */
+  pmCleared?: boolean;
 } | null {
   if (typeof window === 'undefined' || !window.location.search) return null;
 
@@ -122,12 +142,17 @@ export function parseApprovalLogFromUrl(): {
     vendor: params.get('vdr') || '-',
     date: params.get('d') || params.get('dt') || '',
     description: params.get('desc') || '',
-    approvalSm: params.get('sm') || 'Adhitya Mahaputera',
-    approvalPm: params.get('pm') || 'Sun Songkang',
+    approvalSm: params.get('sm') || '',
+    approvalPm: params.get('pm') || '',
     pic: params.get('pic') || 'Site Team',
     smApproveTime: params.get('smt') || undefined,
     pmApproveTime: params.get('pmt') || undefined,
     attachmentUrls: extractCleanUrl(params.get('att')) || undefined,
-    smBypassed: params.get('bp') === '1'
+    smBypassed: params.get('bp') === '1',
+    // v3.19.0 (REQ 2): an absent sm/pm param NEVER falls back to a hardcoded
+    // person name. The cleared markers `smc=1` / `pmc=1` are parsed here so
+    // the scan page can render the explicit cleared state.
+    smCleared: params.get('smc') === '1',
+    pmCleared: params.get('pmc') === '1'
   };
 }

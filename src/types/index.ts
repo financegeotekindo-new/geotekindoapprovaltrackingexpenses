@@ -27,6 +27,15 @@ export interface Transaction {
   pmApproveTime?: string;
   /** v3.17.15: true when PM directly approved at stage 1 (SM auto-approved). Scan-log only. */
   smBypassed?: boolean;
+  /**
+   * v3.19.0 Signer Management: signer status is a SEPARATE field on the
+   * transaction — never baked into the approvalSm name string (the QR
+   * payload slices names to 18 chars, so a "(ex-SM)" suffix would be cut
+   * off). Values mirror the Signer_Registry STATUS vocabulary:
+   * 'RESIGNED' | 'CLEARED' (absent = ACTIVE / unmanaged).
+   */
+  smSignerStatus?: 'RESIGNED' | 'CLEARED';
+  pmSignerStatus?: 'RESIGNED' | 'CLEARED';
   smApproveTime?: string;
   flow: 'IN' | 'OUT';
   wht?: number;
