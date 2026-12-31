@@ -100,7 +100,7 @@ function actorPayload(actorEmail: string): { actorEmail: string } {
 /** Reads the full signer registry + voucher counts (Super Admin only). */
 export async function fetchSignerRegistry(actorEmail: string): Promise<SignerRegistryRow[]> {
   const body = await callSignerAction('signer_get_registry', actorPayload(actorEmail));
-  const registry = body.registry as SignerRegistryRow[] | undefined;
+  const registry = (body.signers ?? body.registry) as SignerRegistryRow[] | undefined;
   return Array.isArray(registry) ? registry : [];
 }
 
