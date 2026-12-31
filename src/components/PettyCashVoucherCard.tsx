@@ -4,7 +4,7 @@ import { Transaction } from '../types';
 import { GEOTEKINDO_WARNA_LOGO_BASE64 } from '../constants/logoData';
 import { formatRupiah, formatVoucherDateEn } from '../utils/formatters';
 import { buildApprovalLogQrUrl, generateQrDataUrl } from '../utils/approvalLogHelper';
-import { resolveSignerDisplay } from '../utils/signerRegistry';
+import { resolveVoucherSignerDisplay } from '../utils/voucherSignerDisplay';
 import { getSettings, resolveEffectiveWhtMeta } from '../services/transactionService';
 import { useTranslation } from '../utils/i18n';
 
@@ -29,8 +29,8 @@ export const PettyCashVoucherCard: React.FC<PettyCashVoucherCardProps> = ({
   const { t, language } = useTranslation();
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
 
-  const pmDisp = resolveSignerDisplay(tx.approvalPm, false, 'PM');
-  const smDisp = resolveSignerDisplay(tx.approvalSm, false, 'SM');
+  const pmDisp = resolveVoucherSignerDisplay(tx, 'PM');
+  const smDisp = resolveVoucherSignerDisplay(tx, 'SM');
 
   useEffect(() => {
     let isCancelled = false;
