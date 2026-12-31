@@ -235,7 +235,7 @@ export const UserManagementDashboard: React.FC<UserManagementDashboardProps> = (
     setFormRole(u.role);
     setFormDept(u.department || '');
     setFormProject(u.assignedProject || 'ALL');
-    setFormPassword(getUserPassword(u.email));
+    setFormPassword('');
     setFormProfilePicture(u.profilePicture || '');
     setFormLanguage(u.preferredLanguage || 'id');
     setFormPosition(u.position || '');
@@ -290,6 +290,12 @@ export const UserManagementDashboard: React.FC<UserManagementDashboardProps> = (
       .slice(0, 2)
       .toUpperCase() || 'US';
 
+    const cleanFormPass = formPassword.trim();
+    if (cleanFormPass && cleanFormPass.length < 6) {
+      showToast('Kata sandi minimal 6 karakter', 'err');
+      return;
+    }
+
     const updatedProfile: UserProfile = {
       email: normEmail,
       name: formName.trim().toUpperCase(),
@@ -304,7 +310,7 @@ export const UserManagementDashboard: React.FC<UserManagementDashboardProps> = (
       customFields: Object.keys(formCustomFields).length > 0 ? formCustomFields : undefined
     };
 
-    upsertManagedUser(updatedProfile, formPassword.trim() || undefined);
+    upsertManagedUser(updatedProfile, cleanFormPass || undefined);
     loadUsers();
     setShowUserModal(false);
     setShowFormPassword(false);
@@ -317,24 +323,32 @@ export const UserManagementDashboard: React.FC<UserManagementDashboardProps> = (
 
     // [GATE default-reset] Saat membuat user BARU (bukan edit), set flag
     // must_change_password = TRUE di sheet sehingga server memaksa ganti
-    // sandi pada login pertama. Saat edit user yang sudah ada, jangan override
-    // flag — biarkan nilai sebelumnya (admin dapat set manual jika perlu).
+    // sandi pada login pertama. Saat edit user yang sudah ada: hanya ubah
+    // password bila admin mengisi kolom sandi, dan reset mustChangePassword=false
+    // agar user langsung bisa login dengan sandi baru tersebut.
     const isNewUser = !editingEmail;
     const sheetUpdates = {
       ...updatedProfile,
-      newPassword: formPassword.trim() || undefined,
-      mustChangePassword: isNewUser && formPassword.trim().length > 0 ? true : undefined
+      newPassword: cleanFormPass || undefined,
+      mustChangePassword:
+        isNewUser && cleanFormPass.length > 0
+          ? true
+          : !isNewUser && cleanFormPass.length > 0
+          ? false
+          : undefined
     };
 
     // v3.14.0 P0-2: sync WEBHOOK-FIRST (aksi `update_user`, ADMIN-only,
     // divalidasi server-side). Fallback ke legacy OAuth path hanya bila
     // webhook belum dikonfigurasi.
-    const wbRes = await updateUserProfileViaWebhook(normEmail, sheetUpdates, currentUser.email);
+    const wbRes = await updateUserProfileViaWebhook(normEmail, sheetUpdates, currentUser.email, {
+      createIfMissing: isNewUser
+    });
     if (wbRes.viaWebhook) {
       if (wbRes.success) {
         showToast(wbRes.message, 'ok');
       } else {
-        showToast(`Sheet sync: ${wbRes.message}`, 'err');
+        showToast(`Sheet sync gagal: ${wbRes.message}`, 'err');
       }
     } else {
       // Auto-sync user profile, photo, and language to Google Sheets (legacy)
@@ -400,30 +414,69 @@ export const UserManagementDashboard: React.FC<UserManagementDashboardProps> = (
   };
 
   const handleSaveResetPassword = async () => {
-    if (!resetModalUser || !newPasswordInput) return;
-    if (newPasswordInput.length < 6) {
+    if (!resetModalUser) return;
+    const cleanPass = newPasswordInput.trim();
+    if (!cleanPass) return;
+    if (cleanPass.length < 6) {
       showToast('Kata sandi minimal 6 karakter', 'err');
       return;
     }
 
     setIsSavingPassword(true);
-    saveUserPasswordLocally(resetModalUser.email, newPasswordInput);
-    const res = await syncPasswordToGoogleSheet(resetModalUser.email, newPasswordInput, {
-      name: resetModalUser.name,
-      role: resetModalUser.role,
-      assignedProject: cleanProjectCode(resetModalUser.assignedProject, resetModalUser.email)
-    });
+    try {
+      const cleanProj = cleanProjectCode(resetModalUser.assignedProject, resetModalUser.email);
+      const wbRes = await updateUserProfileViaWebhook(
+        resetModalUser.email,
+        {
+          newPassword: cleanPass,
+          mustChangePassword: false
+        },
+        currentUser.email,
+        {
+          createIfMissing: true,
+          defaultProfile: {
+            name: resetModalUser.name,
+            role: resetModalUser.role,
+            assignedProject: cleanProj
+          }
+        }
+      );
 
-    setIsSavingPassword(false);
-    setResetModalUser(null);
-    setNewPasswordInput('');
-    setShowResetPassword(false);
-    loadUsers();
+      if (wbRes.viaWebhook) {
+        if (wbRes.success) {
+          saveUserPasswordLocally(resetModalUser.email, cleanPass);
+          const updatedName = resetModalUser.name;
+          setResetModalUser(null);
+          setNewPasswordInput('');
+          setShowResetPassword(false);
+          loadUsers();
+          showToast(`Kata sandi ${updatedName} berhasil diperbarui & disinkronkan ke Google Sheet!`, 'ok');
+        } else {
+          showToast(`Gagal memperbarui kata sandi di Google Sheet: ${wbRes.message}`, 'err');
+        }
+        return;
+      }
 
-    if (res.success) {
-      showToast(`Kata sandi ${resetModalUser.name} berhasil diperbarui & disinkronkan ke Google Sheet!`, 'ok');
-    } else {
-      showToast(`Kata sandi tersimpan lokal. (Google Sheet: ${res.message})`, 'info');
+      // Fallback legacy OAuth path hanya bila webhook belum dikonfigurasi
+      const res = await syncPasswordToGoogleSheet(resetModalUser.email, cleanPass, {
+        name: resetModalUser.name,
+        role: resetModalUser.role,
+        assignedProject: cleanProj
+      });
+
+      if (res.success) {
+        saveUserPasswordLocally(resetModalUser.email, cleanPass);
+        const updatedName = resetModalUser.name;
+        setResetModalUser(null);
+        setNewPasswordInput('');
+        setShowResetPassword(false);
+        loadUsers();
+        showToast(`Kata sandi ${updatedName} berhasil diperbarui & disinkronkan ke Google Sheet!`, 'ok');
+      } else {
+        showToast(`Gagal memperbarui kata sandi di Google Sheet: ${res.message}`, 'err');
+      }
+    } finally {
+      setIsSavingPassword(false);
     }
   };
 

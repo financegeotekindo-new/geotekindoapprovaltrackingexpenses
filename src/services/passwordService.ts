@@ -13,6 +13,7 @@ export { getWebhookEndpoint } from './hashService';
 import { fetchSharedWorkspaceFromCloud } from './firestoreService';
 import { saveWebhookUrl, saveWebhookAuthKey } from './autoSyncService';
 import { CANDIDATE_WEBHOOK_URLS, sanitizeWebhookUrl } from '../config/webhookConfig';
+import { notifySessionExpired } from './sessionExpiredNotifier';
 import { UserProfile, AppRole } from '../types';
 
 const PASSWORD_STORAGE_KEY = 'gate_user_passwords_v1';
@@ -269,6 +270,7 @@ export async function verifyUserPasswordViaWebhook(
           passwordHash,
           authKey: keyToUse,
           userAgent: shortUa,
+          ...(CONTAINER_SPREADSHEET_ID ? { spreadsheetId: CONTAINER_SPREADSHEET_ID } : {}),
           _ts: Date.now()
         }),
         signal: controller.signal
@@ -418,14 +420,16 @@ export async function changePasswordViaWebhook(
   rateLimited?: boolean;
 }> {
   const normEmail = email.trim().toLowerCase();
+  const cleanOldPass = String(oldPass || '').trim();
+  const cleanNewPass = String(newPass || '').trim();
 
-  if (!oldPass || !newPass) {
+  if (!cleanOldPass || !cleanNewPass) {
     return { success: false, message: 'Kata sandi lama dan baru wajib diisi.', sheetSynced: false };
   }
-  if (newPass.length < 6) {
+  if (cleanNewPass.length < 6) {
     return { success: false, message: 'Kata sandi baru minimal 6 karakter.', sheetSynced: false };
   }
-  if (newPass === oldPass) {
+  if (cleanNewPass === cleanOldPass) {
     return { success: false, message: 'Kata sandi baru tidak boleh sama dengan kata sandi lama.', sheetSynced: false };
   }
 
@@ -445,13 +449,13 @@ export async function changePasswordViaWebhook(
   }
   if (!url) {
     // Fallback: pakai flow changeUserPassword (lokal + sync via OAuth).
-    const fallback = await changeUserPassword(normEmail, oldPass, newPass);
+    const fallback = await changeUserPassword(normEmail, cleanOldPass, cleanNewPass);
     return { ...fallback, mustChangePassword: false };
   }
 
   try {
-    const oldPasswordHash = await gateHashPassword(normEmail, oldPass);
-    const newPasswordHash = await gateHashPassword(normEmail, newPass);
+    const oldPasswordHash = await gateHashPassword(normEmail, cleanOldPass);
+    const newPasswordHash = await gateHashPassword(normEmail, cleanNewPass);
     const shortUa = typeof navigator !== 'undefined' && navigator.userAgent ? navigator.userAgent.slice(0, 100) : '';
 
     const res = await fetch(url, {
@@ -462,7 +466,8 @@ export async function changePasswordViaWebhook(
         email: normEmail,
         oldPasswordHash,
         newPasswordHash,
-        userAgent: shortUa
+        userAgent: shortUa,
+        ...(CONTAINER_SPREADSHEET_ID ? { spreadsheetId: CONTAINER_SPREADSHEET_ID } : {})
       })
     });
     if (!res.ok) {
@@ -475,7 +480,7 @@ export async function changePasswordViaWebhook(
     const data = await res.json();
     if (data && data.success) {
       // Update local cache agar login offline berikutnya konsisten.
-      saveUserPasswordLocally(normEmail, newPass);
+      saveUserPasswordLocally(normEmail, cleanNewPass);
       const token =
         typeof data.token === 'string' && /^[0-9a-f]{64}$/.test(data.token) ? data.token : undefined;
       const sessionId = typeof data.sessionId === 'string' ? data.sessionId : undefined;
@@ -761,13 +766,32 @@ export function parseUsersSheetHeaders(headerRow: string[]): UsersSheetColumnMap
     ) {
       map.profilePicCol = idx;
     }
-    // 4. Password / Kata Sandi (ensure not timestamp log)
+    // 4. Must Change Password flag (must_change, ganti_password, ubah_sandi, force_change)
+    // Checked BEFORE Password so headers containing 'password' (e.g. must_change_password) are not misclassified.
+    else if (
+      map.mustChangeCol === -1 &&
+      (h.includes('must_change') ||
+        h.includes('ganti_password') ||
+        h.includes('ubah_sandi') ||
+        h.includes('force_change') ||
+        h.includes('harus_ganti') ||
+        h.includes('change_pass'))
+    ) {
+      map.mustChangeCol = idx;
+    }
+    // 5. Password / Kata Sandi (ensure not timestamp log or must_change flag)
     else if (
       map.passwordCol === -1 &&
       (h.includes('pass') || h.includes('sandi') || h.includes('pin') || h.includes('pwd')) &&
       !h.includes('tanggal') &&
       !h.includes('log') &&
-      !h.includes('update')
+      !h.includes('update') &&
+      !h.includes('must_change') &&
+      !h.includes('force_change') &&
+      !h.includes('ganti_password') &&
+      !h.includes('ubah_sandi') &&
+      !h.includes('harus_ganti') &&
+      !h.includes('change_pass')
     ) {
       map.passwordCol = idx;
     }
@@ -846,14 +870,15 @@ export function parseUsersSheetHeaders(headerRow: string[]): UsersSheetColumnMap
     ) {
       map.lastUpdatedCol = idx;
     }
-    // 13. Must Change Password flag (must_change, ganti_password, ubah_sandi, force_change)
+    // 13. Must Change Password flag (fallback if missed above)
     else if (
       map.mustChangeCol === -1 &&
       (h.includes('must_change') ||
         h.includes('ganti_password') ||
         h.includes('ubah_sandi') ||
         h.includes('force_change') ||
-        h.includes('harus_ganti'))
+        h.includes('harus_ganti') ||
+        h.includes('change_pass'))
     ) {
       map.mustChangeCol = idx;
     }
@@ -2165,10 +2190,24 @@ export interface UserProfileUpdates {
   mustChangePassword?: boolean;
 }
 
+export interface UpdateUserWebhookOptions {
+  createIfMissing?: boolean;
+  defaultProfile?: {
+    name?: string;
+    role?: string;
+    assignedProject?: string;
+    department?: string;
+    position?: string;
+    phone?: string;
+    status?: string;
+  };
+}
+
 export async function updateUserProfileViaWebhook(
   targetEmail: string,
   updates: UserProfileUpdates,
-  actorEmail: string
+  actorEmail: string,
+  options?: UpdateUserWebhookOptions
 ): Promise<{ success: boolean; message: string; viaWebhook: boolean; applied?: string[] }> {
   const normEmail = String(targetEmail || '').trim().toLowerCase();
   if (!normEmail) return { success: false, message: 'Email target kosong.', viaWebhook: false };
@@ -2193,23 +2232,46 @@ export async function updateUserProfileViaWebhook(
   }
 
   try {
+    // handleUpdateUser di webhook.gs membaca `data.updates` (nested).
+    // Kirim field perubahan di dalam `updates` agar kompatibel 100% dengan
+    // webhook v3.18.6 maupun v3.18.9+.
+    const updatesObj: Record<string, unknown> = {};
+    if (updates.name !== undefined) updatesObj.name = updates.name;
+    if (updates.role !== undefined) updatesObj.role = updates.role;
+    if (updates.assignedProject !== undefined) updatesObj.assignedProject = updates.assignedProject;
+    if (updates.department !== undefined) updatesObj.department = updates.department;
+    if (updates.position !== undefined) updatesObj.position = updates.position;
+    if (updates.phone !== undefined) updatesObj.phone = updates.phone;
+    if (updates.status !== undefined) updatesObj.status = updates.status;
+    if (updates.mustChangePassword !== undefined) updatesObj.mustChangePassword = updates.mustChangePassword;
+    if (updates.newPassword !== undefined) {
+      const cleanNewPass = String(updates.newPassword || '').trim();
+      if (cleanNewPass) {
+        updatesObj.newPasswordHash = await gateHashPassword(normEmail, cleanNewPass);
+      }
+    }
+
+    if (Object.keys(updatesObj).length === 0) {
+      return { success: false, message: 'Tidak ada perubahan yang dikirim.', viaWebhook: true };
+    }
+
     const payload: Record<string, unknown> = {
       action: 'update_user',
       authKey,
       actorEmail: String(actorEmail || '').trim().toLowerCase(),
       sessionToken: getSessionTokenForWebhook(), // v3.14.4 (MUST-3)
-      email: normEmail
+      email: normEmail,
+      targetEmail: normEmail,
+      updates: updatesObj
     };
-    if (updates.name !== undefined) payload.name = updates.name;
-    if (updates.role !== undefined) payload.role = updates.role;
-    if (updates.assignedProject !== undefined) payload.assignedProject = updates.assignedProject;
-    if (updates.department !== undefined) payload.department = updates.department;
-    if (updates.position !== undefined) payload.position = updates.position;
-    if (updates.phone !== undefined) payload.phone = updates.phone;
-    if (updates.status !== undefined) payload.status = updates.status;
-    if (updates.mustChangePassword !== undefined) payload.mustChangePassword = updates.mustChangePassword;
-    if (updates.newPassword) {
-      payload.newPasswordHash = await gateHashPassword(normEmail, updates.newPassword);
+    if (CONTAINER_SPREADSHEET_ID) {
+      payload.spreadsheetId = CONTAINER_SPREADSHEET_ID;
+    }
+    if (options?.createIfMissing) {
+      payload.createIfMissing = true;
+    }
+    if (options?.defaultProfile) {
+      payload.defaultProfile = options.defaultProfile;
     }
 
     const res = await fetch(url, {
@@ -2221,6 +2283,7 @@ export async function updateUserProfileViaWebhook(
       return { success: false, message: `Webhook error HTTP ${res.status}.`, viaWebhook: true };
     }
     const data = await res.json();
+    notifySessionExpired(data);
     if (data && data.success) {
       return {
         success: true,

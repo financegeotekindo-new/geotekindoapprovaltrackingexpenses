@@ -28,6 +28,7 @@ import {
   changePasswordViaWebhook,
   getWebhookEndpoint
 } from '../services/passwordService';
+import { storeLocalSession } from '../services/sessionService';
 import { compressAvatarImage } from '../utils/imageCompressor';
 import { useTranslation } from '../utils/i18n';
 import { AnimatedModalShell } from './MotionPrimitives';
@@ -147,12 +148,20 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
       if (wantsPasswordChange && webhookUrl) {
         const pwdRes = await changePasswordViaWebhook(
           currentUser.email,
-          currentPassword,
+          currentPassword.trim(),
           newPassword.trim()
         );
         if (!pwdRes.success) {
           showToast(pwdRes.message || 'Gagal memperbarui kata sandi.', 'err');
           return;
+        }
+        if (pwdRes.token && pwdRes.sessionId) {
+          storeLocalSession({
+            email: currentUser.email.trim().toLowerCase(),
+            token: pwdRes.token,
+            sessionId: pwdRes.sessionId,
+            savedAt: new Date().toISOString()
+          });
         }
         showToast('Kata sandi berhasil diperbarui & disinkronkan ke Google Sheet.', 'ok');
       } else {

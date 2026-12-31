@@ -35,7 +35,7 @@ import {
 // v3.18.0 P1: Firebase is an optional per-site add-on (gate.config.json via
 // src/config/siteConfig.ts) — replaces the hard-coded
 // firebase-applet-config.json import.
-import { getFirebaseConfig } from '../config/siteConfig';
+import { getFirebaseConfig, SITE_CONFIG } from '../config/siteConfig';
 import { getWebhookUrl, getWebhookAuthKey, getActorEmail } from './autoSyncService';
 import {
   isFirestoreQuotaExhausted,
@@ -141,11 +141,16 @@ async function postWebhook(payload: Record<string, unknown>, timeoutMs = 5000): 
   if (!url) return null;
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  const ssId = String(SITE_CONFIG.spreadsheetId || '').trim();
   try {
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ authKey: getWebhookAuthKey(), ...payload }),
+      body: JSON.stringify({
+        authKey: getWebhookAuthKey(),
+        ...(ssId ? { spreadsheetId: ssId } : {}),
+        ...payload
+      }),
       signal: controller.signal
     });
     if (!res.ok) return null;

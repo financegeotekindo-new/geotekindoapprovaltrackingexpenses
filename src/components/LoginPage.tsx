@@ -154,7 +154,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, webhookUrl
       // izinkan masuk ke aplikasi. Modal full-screen & tidak dismissable.
       if (res.mustChangePassword) {
         setMustChangeProfile(res.profile);
-        setMustOldPass(password);
+        setMustOldPass(password.trim());
         setMustNewPass('');
         setMustConfirmPass('');
         setMustError(null);
