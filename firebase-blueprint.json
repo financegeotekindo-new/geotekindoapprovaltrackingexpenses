@@ -67,6 +67,23 @@
           "type": "string",
           "description": "ISO timestamp of last update",
           "maxLength": 64
+        },
+        "hideRetiredNames": {
+          "type": "boolean",
+          "description": "Legacy combined flag (true when either SM or PM retired names are hidden)"
+        },
+        "hideRetiredSm": {
+          "type": "boolean",
+          "description": "Global switch to hide resigned/cleared Site Manager (SM) names on all vouchers and QR logs"
+        },
+        "hideRetiredPm": {
+          "type": "boolean",
+          "description": "Global switch to hide resigned/cleared Project Manager (PM) names on all vouchers and QR logs"
+        },
+        "retiredNames": {
+          "type": "string",
+          "description": "JSON-serialized list of retired signer names from Signer_Registry",
+          "maxLength": 16384
         }
       }
     },

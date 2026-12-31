@@ -29,6 +29,9 @@ export const PettyCashVoucherCard: React.FC<PettyCashVoucherCardProps> = ({
   const { t, language } = useTranslation();
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
 
+  const pmDisp = resolveSignerDisplay(tx.approvalPm, false, 'PM');
+  const smDisp = resolveSignerDisplay(tx.approvalSm, false, 'SM');
+
   useEffect(() => {
     let isCancelled = false;
     if (tx.status === 'APPROVED') {
@@ -40,7 +43,7 @@ export const PettyCashVoucherCard: React.FC<PettyCashVoucherCardProps> = ({
     return () => {
       isCancelled = true;
     };
-  }, [tx.voucherNo, tx.txId, tx.status]);
+  }, [tx.voucherNo, tx.txId, tx.status, tx.approvalSm, tx.approvalPm, smDisp.cleared, pmDisp.cleared]);
 
   // Tax calculations — v3.17.18: resolveEffectiveWhtMeta is the SHARED
   // resolver (also used by pdfService), so modal preview and PDF print can
@@ -68,8 +71,6 @@ export const PettyCashVoucherCard: React.FC<PettyCashVoucherCardProps> = ({
   // with the printed voucher; a RESIGNED signer shows name + "(Resign)";
   // a CLEARED signer shows "-", never a hardcoded person name.
   // Prepared By stays out of scope.
-  const pmDisp = resolveSignerDisplay(tx.approvalPm);
-  const smDisp = resolveSignerDisplay(tx.approvalSm);
   const pmName = pmDisp.cleared ? '-' : pmDisp.display;
   const smName = smDisp.cleared ? '-' : smDisp.display;
   const prepName = 'DJOLLY. P';

@@ -21,12 +21,16 @@ import { getWebhookUrl, getWebhookAuthKey, getActorEmail } from './autoSyncServi
 import { getSessionTokenForWebhook } from './sessionService';
 import { postWebhookJson } from './webhookClient';
 import { fetchSignerDisplayFromCloud, subscribeToSignerDisplay } from './firestoreService';
-import { setSignerHideRetired, applyRetiredSignerNames } from '../utils/signerRegistry';
+import { setSignerHideRetiredByRole, applyRetiredSignerNames } from '../utils/signerRegistry';
 
 export interface SignerDisplayState {
-  /** true = hide every registry RESIGNED/CLEARED signer name on all display paths. */
+  /** Legacy combined flag: true when either SM or PM retired names are hidden. */
   hideRetiredNames: boolean;
-  /** Retired-name list carried by the config so a cold client honours the switch immediately. */
+  /** true = hide RESIGNED/CLEARED Site Manager (SM / Checked By) names on all display paths. */
+  hideRetiredSm: boolean;
+  /** true = hide RESIGNED/CLEARED Project Manager (PM / Approve By) names on all display paths. */
+  hideRetiredPm: boolean;
+  /** Retired-name list carried by the config so a cold client honours the switches immediately. */
   retiredNames: string[];
   updatedBy?: string;
   updatedAt?: string;
@@ -38,6 +42,8 @@ export const SIGNER_DISPLAY_EVENT = 'gate_signer_display_updated';
 
 const DEFAULT_SIGNER_DISPLAY: SignerDisplayState = {
   hideRetiredNames: false,
+  hideRetiredSm: false,
+  hideRetiredPm: false,
   retiredNames: []
 };
 
@@ -56,17 +62,36 @@ function sanitizeRetiredNames(raw: unknown): string[] {
   return out.slice(0, 500);
 }
 
+function resolveRoleFlags(raw: {
+  hideRetiredNames?: unknown;
+  hideRetiredSm?: unknown;
+  hideRetiredPm?: unknown;
+}): { hideRetiredSm: boolean; hideRetiredPm: boolean; hideRetiredNames: boolean } {
+  const legacy = raw.hideRetiredNames === true;
+  const hideRetiredSm = typeof raw.hideRetiredSm === 'boolean' ? raw.hideRetiredSm : legacy;
+  const hideRetiredPm = typeof raw.hideRetiredPm === 'boolean' ? raw.hideRetiredPm : legacy;
+  return {
+    hideRetiredSm,
+    hideRetiredPm,
+    hideRetiredNames: hideRetiredSm || hideRetiredPm
+  };
+}
+
 /** Applies a resolved state to the display layer + writes the local cache. */
 function applyAndCacheSignerDisplay(state: SignerDisplayState): SignerDisplayState {
+  const flags = resolveRoleFlags(state);
   const normalized: SignerDisplayState = {
-    hideRetiredNames: state.hideRetiredNames === true,
+    ...flags,
     retiredNames: sanitizeRetiredNames(state.retiredNames),
     updatedBy: state.updatedBy ? String(state.updatedBy).slice(0, 254) : undefined,
     updatedAt: state.updatedAt ? String(state.updatedAt).slice(0, 64) : undefined,
     source: state.source || 'local'
   };
   // Display layer first: every voucher render / QR build reads this synchronously.
-  setSignerHideRetired(normalized.hideRetiredNames);
+  setSignerHideRetiredByRole({
+    hideRetiredSm: normalized.hideRetiredSm,
+    hideRetiredPm: normalized.hideRetiredPm
+  });
   applyRetiredSignerNames(normalized.retiredNames);
   try {
     localStorage.setItem(SIGNER_DISPLAY_STORAGE_KEY, JSON.stringify(normalized));
@@ -84,8 +109,9 @@ export function getCachedSignerDisplay(): SignerDisplayState {
     const raw = localStorage.getItem(SIGNER_DISPLAY_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
+      const flags = resolveRoleFlags(parsed || {});
       return {
-        hideRetiredNames: parsed?.hideRetiredNames === true,
+        ...flags,
         retiredNames: sanitizeRetiredNames(parsed?.retiredNames),
         updatedBy: parsed?.updatedBy ? String(parsed.updatedBy).slice(0, 254) : undefined,
         updatedAt: parsed?.updatedAt ? String(parsed.updatedAt).slice(0, 64) : undefined,
@@ -97,7 +123,7 @@ export function getCachedSignerDisplay(): SignerDisplayState {
 }
 
 /**
- * Fetches the authoritative switch value from the Apps Script webhook
+ * Fetches the authoritative switches from the Apps Script webhook
  * (authKey-only, session-free — works for the logged-out scan page too),
  * falling back to Firestore `system_config/signer_settings` and local cache.
  */
@@ -111,9 +137,14 @@ export async function fetchSignerDisplay(): Promise<SignerDisplayState> {
       });
       if (res.ok) {
         const data = await res.json();
-        if (data && data.success && typeof data.hideRetiredNames === 'boolean') {
+        const hasFlag =
+          typeof data?.hideRetiredSm === 'boolean' ||
+          typeof data?.hideRetiredPm === 'boolean' ||
+          typeof data?.hideRetiredNames === 'boolean';
+        if (data && data.success && hasFlag) {
+          const flags = resolveRoleFlags(data);
           return applyAndCacheSignerDisplay({
-            hideRetiredNames: data.hideRetiredNames === true,
+            ...flags,
             retiredNames: sanitizeRetiredNames(data.retiredNames),
             updatedBy: data.updatedBy ? String(data.updatedBy) : undefined,
             updatedAt: data.updatedAt ? String(data.updatedAt) : undefined,
@@ -146,7 +177,7 @@ export function watchSignerDisplay(onChange: (state: SignerDisplayState) => void
 
   const handleCustom = (e: Event) => {
     const detail = (e as CustomEvent<SignerDisplayState>).detail;
-    if (detail && typeof detail.hideRetiredNames === 'boolean') {
+    if (detail && (typeof detail.hideRetiredSm === 'boolean' || typeof detail.hideRetiredPm === 'boolean' || typeof detail.hideRetiredNames === 'boolean')) {
       onChange(detail);
     }
   };
@@ -174,13 +205,16 @@ export function watchSignerDisplay(onChange: (state: SignerDisplayState) => void
 }
 
 /**
- * Updates the GLOBAL switch (Super Admin only). Sends authenticated
- * `set_signer_display` to the Apps Script webhook (server persists to
- * ScriptProperties, mirrors to Firestore `system_config/signer_settings`,
- * and writes a Signer_Audit entry with admin identity / old value / new value).
+ * Updates the GLOBAL SM/PM display switches (Super Admin only). Sends
+ * authenticated `set_signer_display` to the Apps Script webhook (server
+ * persists to ScriptProperties, mirrors to Firestore
+ * `system_config/signer_settings`, and writes a Signer_Audit entry).
  */
 export async function updateSignerDisplay(params: {
-  hideRetiredNames: boolean;
+  hideRetiredSm?: boolean;
+  hideRetiredPm?: boolean;
+  /** Legacy helper: sets both SM and PM if role-specific fields are omitted. */
+  hideRetiredNames?: boolean;
   actorName?: string;
 }): Promise<{
   success: boolean;
@@ -189,7 +223,21 @@ export async function updateSignerDisplay(params: {
   needsBackendRedeploy?: boolean;
   message: string;
 }> {
-  const nextHide = params.hideRetiredNames === true;
+  const current = getCachedSignerDisplay();
+  const nextHideSm =
+    typeof params.hideRetiredSm === 'boolean'
+      ? params.hideRetiredSm
+      : typeof params.hideRetiredNames === 'boolean'
+        ? params.hideRetiredNames
+        : current.hideRetiredSm;
+  const nextHidePm =
+    typeof params.hideRetiredPm === 'boolean'
+      ? params.hideRetiredPm
+      : typeof params.hideRetiredNames === 'boolean'
+        ? params.hideRetiredNames
+        : current.hideRetiredPm;
+  const nextCombined = nextHideSm || nextHidePm;
+
   const nowIso = new Date().toISOString();
   const actorEmail = getActorEmail();
   const actorLabel = (params.actorName || actorEmail || 'Super Admin').slice(0, 254);
@@ -203,38 +251,61 @@ export async function updateSignerDisplay(params: {
         authKey: getWebhookAuthKey(),
         actorEmail,
         sessionToken,
-        hideRetiredNames: nextHide
+        hideRetiredSm: nextHideSm,
+        hideRetiredPm: nextHidePm,
+        hideRetiredNames: nextCombined
       });
 
       if (res.ok) {
         const data = await res.json();
         if (data && data.success) {
-          const saved = applyAndCacheSignerDisplay({
-            hideRetiredNames: typeof data.hideRetiredNames === 'boolean' ? data.hideRetiredNames : nextHide,
-            retiredNames: data.retiredNames !== undefined ? sanitizeRetiredNames(data.retiredNames) : getCachedSignerDisplay().retiredNames,
+          const serverSupportsPerRole =
+            typeof data.hideRetiredSm === 'boolean' && typeof data.hideRetiredPm === 'boolean';
+          if (serverSupportsPerRole) {
+            const saved = applyAndCacheSignerDisplay({
+              hideRetiredSm: data.hideRetiredSm,
+              hideRetiredPm: data.hideRetiredPm,
+              hideRetiredNames: data.hideRetiredSm || data.hideRetiredPm,
+              retiredNames: data.retiredNames !== undefined ? sanitizeRetiredNames(data.retiredNames) : current.retiredNames,
+              updatedBy: data.updatedBy ? String(data.updatedBy) : actorLabel,
+              updatedAt: data.updatedAt ? String(data.updatedAt) : nowIso,
+              source: 'server'
+            });
+            return {
+              success: true,
+              state: saved,
+              syncedToServer: true,
+              message: `Tampilan signer global diperbarui — SM: ${saved.hideRetiredSm ? 'Disembunyikan' : 'Ditampilkan'}, PM: ${saved.hideRetiredPm ? 'Disembunyikan' : 'Ditampilkan'}.`
+            };
+          }
+
+          // Backend is still on an older single-switch signerManagement.gs.
+          const savedLocal = applyAndCacheSignerDisplay({
+            hideRetiredSm: nextHideSm,
+            hideRetiredPm: nextHidePm,
+            hideRetiredNames: nextCombined,
+            retiredNames: data.retiredNames !== undefined ? sanitizeRetiredNames(data.retiredNames) : current.retiredNames,
             updatedBy: data.updatedBy ? String(data.updatedBy) : actorLabel,
             updatedAt: data.updatedAt ? String(data.updatedAt) : nowIso,
-            source: 'server'
+            source: 'local'
           });
           return {
             success: true,
-            state: saved,
-            syncedToServer: true,
-            message: nextHide
-              ? 'Retired signer names hidden on all vouchers (global).'
-              : 'Retired signer names shown again on all vouchers (global).'
+            state: savedLocal,
+            syncedToServer: false,
+            needsBackendRedeploy: true,
+            message: 'Pengaturan SM/PM tersimpan di perangkat ini. Perbarui & deploy ulang signerManagement.gs di Apps Script agar berlaku global untuk semua user.'
           };
         }
 
         const errText = String(data?.error || data?.message || '');
         const isUnknownAction = /tidak dikenali|unknown action|unrecognized/i.test(errText);
         if (isUnknownAction) {
-          // Backend not yet redeployed with the new action: keep the change
-          // local-only and tell the admin the deploy step (same contract as
-          // systemModeService's needsBackendRedeploy path).
           const savedLocal = applyAndCacheSignerDisplay({
-            hideRetiredNames: nextHide,
-            retiredNames: getCachedSignerDisplay().retiredNames,
+            hideRetiredSm: nextHideSm,
+            hideRetiredPm: nextHidePm,
+            hideRetiredNames: nextCombined,
+            retiredNames: current.retiredNames,
             updatedBy: actorLabel,
             updatedAt: nowIso,
             source: 'local'
@@ -244,37 +315,39 @@ export async function updateSignerDisplay(params: {
             state: savedLocal,
             syncedToServer: false,
             needsBackendRedeploy: true,
-            message: 'Switch saved on this device only. Redeploy webhook.gs in Apps Script so the change applies to every user.'
+            message: 'Pengaturan SM/PM tersimpan di perangkat ini saja. Deploy ulang webhook.gs & signerManagement.gs di Apps Script agar berlaku untuk semua user.'
           };
         }
 
         return {
           success: false,
-          state: getCachedSignerDisplay(),
+          state: current,
           syncedToServer: false,
-          message: errText || 'Server rejected the signer display change.'
+          message: errText || 'Server menolak perubahan tampilan signer.'
         };
       }
 
       return {
         success: false,
-        state: getCachedSignerDisplay(),
+        state: current,
         syncedToServer: false,
-        message: `Webhook returned HTTP ${res.status}.`
+        message: `Webhook mengembalikan HTTP ${res.status}.`
       };
     } catch (err: any) {
       return {
         success: false,
-        state: getCachedSignerDisplay(),
+        state: current,
         syncedToServer: false,
-        message: err?.message || 'Failed to reach the server while updating the signer display switch.'
+        message: err?.message || 'Gagal menghubungi server saat memperbarui pengaturan signer.'
       };
     }
   }
 
   const savedLocal = applyAndCacheSignerDisplay({
-    hideRetiredNames: nextHide,
-    retiredNames: getCachedSignerDisplay().retiredNames,
+    hideRetiredSm: nextHideSm,
+    hideRetiredPm: nextHidePm,
+    hideRetiredNames: nextCombined,
+    retiredNames: current.retiredNames,
     updatedBy: actorLabel,
     updatedAt: nowIso,
     source: 'local'
@@ -284,6 +357,6 @@ export async function updateSignerDisplay(params: {
     state: savedLocal,
     syncedToServer: false,
     needsBackendRedeploy: false,
-    message: 'Switch saved locally (log in online to sync it globally).'
+    message: 'Pengaturan SM/PM disimpan lokal (login online agar tersinkron ke semua user).'
   };
 }

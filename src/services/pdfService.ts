@@ -264,8 +264,8 @@ export function renderVoucherPage(doc: jsPDF, tx: Transaction, preparedByName = 
   // marked RESIGNED prints the real name + "(Resign)" label; a CLEARED signer
   // prints "-" and is never shown as a live approver. Never a hardcoded person
   // name. The hardcoded Prepared By name below is out of scope per the brief.
-  const pmDisp = resolveSignerDisplay(tx.approvalPm);
-  const smDisp = resolveSignerDisplay(tx.approvalSm);
+  const pmDisp = resolveSignerDisplay(tx.approvalPm, false, 'PM');
+  const smDisp = resolveSignerDisplay(tx.approvalSm, false, 'SM');
   const pmName = pmDisp.cleared ? '-' : pmDisp.display;
   const smName = smDisp.cleared ? '-' : smDisp.display;
   const prepName = 'DJOLLY. P';

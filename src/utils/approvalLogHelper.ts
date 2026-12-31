@@ -35,8 +35,8 @@ export function buildApprovalLogQrUrl(tx: Transaction): string {
 
   // v3.19.0 (REQ 6) — global hide switch: a registry RESIGNED/CLEARED signer
   // hidden on the printed voucher must ALSO be absent from the QR payload.
-  const smHidden = isSignerHiddenFromDisplay(tx.approvalSm);
-  const pmHidden = isSignerHiddenFromDisplay(tx.approvalPm);
+  const smHidden = isSignerHiddenFromDisplay(tx.approvalSm, 'SM');
+  const pmHidden = isSignerHiddenFromDisplay(tx.approvalPm, 'PM');
 
   const params = new URLSearchParams();
   params.set('verify', 'true');

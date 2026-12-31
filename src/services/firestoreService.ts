@@ -517,9 +517,25 @@ export function subscribeToSystemMode(
 
 export interface SignerDisplayDoc {
   hideRetiredNames: boolean;
+  hideRetiredSm: boolean;
+  hideRetiredPm: boolean;
   retiredNames: string[];
   updatedBy?: string;
   updatedAt?: string;
+}
+
+function parseSignerDisplayFlags(data: Record<string, any>): { hideRetiredSm: boolean; hideRetiredPm: boolean; hideRetiredNames: boolean } | null {
+  const hasPerRole = typeof data?.hideRetiredSm === 'boolean' || typeof data?.hideRetiredPm === 'boolean';
+  const hasLegacy = typeof data?.hideRetiredNames === 'boolean';
+  if (!hasPerRole && !hasLegacy) return null;
+  const legacy = data?.hideRetiredNames === true;
+  const hideRetiredSm = typeof data?.hideRetiredSm === 'boolean' ? data.hideRetiredSm : legacy;
+  const hideRetiredPm = typeof data?.hideRetiredPm === 'boolean' ? data.hideRetiredPm : legacy;
+  return {
+    hideRetiredSm,
+    hideRetiredPm,
+    hideRetiredNames: hideRetiredSm || hideRetiredPm
+  };
 }
 
 /**
@@ -537,7 +553,8 @@ export async function fetchSignerDisplayFromCloud(): Promise<SignerDisplayDoc | 
     const snapshot = await getDoc(ref);
     if (snapshot.exists()) {
       const data = snapshot.data();
-      if (typeof data?.hideRetiredNames !== 'boolean') return null;
+      const flags = parseSignerDisplayFlags(data);
+      if (!flags) return null;
       let retiredNames: string[] = [];
       if (typeof data?.retiredNames === 'string') {
         try {
@@ -548,7 +565,7 @@ export async function fetchSignerDisplayFromCloud(): Promise<SignerDisplayDoc | 
         retiredNames = data.retiredNames.map(String);
       }
       return {
-        hideRetiredNames: data.hideRetiredNames,
+        ...flags,
         retiredNames,
         updatedBy: data?.updatedBy ? String(data.updatedBy).slice(0, 254) : undefined,
         updatedAt: data?.updatedAt ? String(data.updatedAt).slice(0, 64) : undefined
@@ -589,7 +606,8 @@ export function subscribeToSignerDisplay(
       snapshot => {
         if (!snapshot.exists()) return;
         const data = snapshot.data();
-        if (typeof data?.hideRetiredNames !== 'boolean') return;
+        const flags = parseSignerDisplayFlags(data);
+        if (!flags) return;
         let retiredNames: string[] = [];
         if (typeof data?.retiredNames === 'string') {
           try {
@@ -600,12 +618,12 @@ export function subscribeToSignerDisplay(
           retiredNames = data.retiredNames.map(String);
         }
         const next: SignerDisplayDoc = {
-          hideRetiredNames: data.hideRetiredNames,
+          ...flags,
           retiredNames,
           updatedBy: data?.updatedBy ? String(data.updatedBy).slice(0, 254) : undefined,
           updatedAt: data?.updatedAt ? String(data.updatedAt).slice(0, 64) : undefined
         };
-        const sig = `${next.hideRetiredNames}|${next.retiredNames.join('|')}|${next.updatedAt || ''}`;
+        const sig = `${next.hideRetiredSm}|${next.hideRetiredPm}|${next.retiredNames.join('|')}|${next.updatedAt || ''}`;
         if (sig === lastSig) return;
         lastSig = sig;
         onChange(next);

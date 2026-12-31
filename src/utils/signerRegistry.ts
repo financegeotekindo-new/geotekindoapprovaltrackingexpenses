@@ -35,45 +35,80 @@ const REGISTRY_CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const SIGNER_DISPLAY_CACHE_KEY = 'gate_signer_display_v1';
 
 let currentRegistry: BundledSignerEntry[] = DEFAULT_SIGNER_REGISTRY.slice();
-let hideRetiredNames = false;
+let hideRetiredSm = false;
+let hideRetiredPm = false;
 
-// Cold-boot init: read the cached global switch (and its retired-name list)
+// Cold-boot init: read the cached global switches (and retired-name list)
 // synchronously so the very first voucher render is already correct.
 (function initDisplayCache() {
   try {
     const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(SIGNER_DISPLAY_CACHE_KEY) : null;
     if (!raw) return;
     const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed.hideRetiredNames === 'boolean') {
-      hideRetiredNames = parsed.hideRetiredNames === true;
-    }
-    if (parsed && Array.isArray(parsed.retiredNames)) {
-      applyRetiredSignerNames(parsed.retiredNames);
+    if (parsed) {
+      if (typeof parsed.hideRetiredSm === 'boolean' || typeof parsed.hideRetiredPm === 'boolean') {
+        hideRetiredSm = parsed.hideRetiredSm === true;
+        hideRetiredPm = parsed.hideRetiredPm === true;
+      } else if (typeof parsed.hideRetiredNames === 'boolean') {
+        hideRetiredSm = parsed.hideRetiredNames === true;
+        hideRetiredPm = parsed.hideRetiredNames === true;
+      }
+      if (Array.isArray(parsed.retiredNames)) {
+        applyRetiredSignerNames(parsed.retiredNames);
+      }
     }
   } catch { /* corrupt/missing cache — defaults stay in effect */ }
 })();
 
-/** v3.19.0 (REQ 6): set the GLOBAL display-layer switch (from signerDisplayService). */
+/** v3.19.0 (REQ 6): set both GLOBAL display-layer switches at once (legacy helper). */
 export function setSignerHideRetired(on: boolean): void {
-  hideRetiredNames = on === true;
+  const flag = on === true;
+  hideRetiredSm = flag;
+  hideRetiredPm = flag;
 }
 
-/** v3.19.0 (REQ 6): read the GLOBAL display-layer switch. */
+/** Set independent GLOBAL display-layer switches for Site Manager (SM) and Project Manager (PM). */
+export function setSignerHideRetiredByRole(flags: { hideRetiredSm: boolean; hideRetiredPm: boolean }): void {
+  hideRetiredSm = flags.hideRetiredSm === true;
+  hideRetiredPm = flags.hideRetiredPm === true;
+}
+
+/** true when either SM or PM hide switch is ON (legacy combined reader). */
 export function isSignerHideRetired(): boolean {
-  return hideRetiredNames;
+  return hideRetiredSm || hideRetiredPm;
+}
+
+/** true when the GLOBAL hide switch for Site Manager (SM / Checked By) is ON. */
+export function isSignerHideRetiredSm(): boolean {
+  return hideRetiredSm;
+}
+
+/** true when the GLOBAL hide switch for Project Manager (PM / Approve By) is ON. */
+export function isSignerHideRetiredPm(): boolean {
+  return hideRetiredPm;
+}
+
+function shouldHideForRole(role: 'SM' | 'PM' | undefined, entryRole: 'SM' | 'PM' | undefined): boolean {
+  if (role === 'SM') return hideRetiredSm;
+  if (role === 'PM') return hideRetiredPm;
+  if (entryRole === 'PM') return hideRetiredPm;
+  if (entryRole === 'SM') return hideRetiredSm;
+  return hideRetiredSm || hideRetiredPm;
 }
 
 /**
  * v3.19.0 (REQ 6): true when this name is a registry RESIGNED/CLEARED signer
- * AND the global switch is ON — i.e. the name must NOT appear on the voucher,
- * the card, the approval-log modal, or in the QR payload. Used by
- * approvalLogHelper so print and QR can never disagree with each other.
+ * AND the global switch for that slot/role is ON — i.e. the name must NOT
+ * appear on the voucher, the card, the approval-log modal, or in the QR payload.
  */
-export function isSignerHiddenFromDisplay(name: string): boolean {
+export function isSignerHiddenFromDisplay(name: string, role?: 'SM' | 'PM'): boolean {
   const raw = String(name || '').trim();
-  if (!raw || !hideRetiredNames) return false;
-  const status = resolveSignerStatusByName(raw);
-  return status === 'RESIGNED' || status === 'CLEARED';
+  if (!raw) return false;
+  const key = normalizeSignerName(raw);
+  const hit = currentRegistry.find(e => normalizeSignerName(e.name) === key);
+  if (!hit || (hit.status !== 'RESIGNED' && hit.status !== 'CLEARED')) return false;
+  if (hit.status === 'CLEARED') return true;
+  return shouldHideForRole(role, hit.role);
 }
 
 /**
@@ -160,16 +195,17 @@ export interface SignerDisplayResolution {
  * underlying approvalSm value is NEVER modified — flipping the switch back
  * restores the name with zero data change.
  */
-export function resolveSignerDisplay(name: string, explicitCleared = false): SignerDisplayResolution {
+export function resolveSignerDisplay(name: string, explicitCleared = false, role?: 'SM' | 'PM'): SignerDisplayResolution {
   const raw = String(name || '').trim();
-  const status = resolveSignerStatusByName(raw);
+  const key = normalizeSignerName(raw);
+  const hit = key ? currentRegistry.find(e => normalizeSignerName(e.name) === key) : undefined;
+  const status = hit ? hit.status : undefined;
   if (!raw || explicitCleared || status === 'CLEARED') {
     return { display: '', cleared: true, resigned: false };
   }
   if (status === 'RESIGNED') {
-    // REQ 6: the global hide switch is a display-layer control — when ON the
-    // retired name is hidden exactly like a cleared name.
-    if (hideRetiredNames) {
+    // Role-scoped global hide switch: SM and PM are controlled independently.
+    if (shouldHideForRole(role, hit?.role)) {
       return { display: '', cleared: true, resigned: true };
     }
     return { display: `${raw} ${RESIGNED_LABEL}`, cleared: false, resigned: true };

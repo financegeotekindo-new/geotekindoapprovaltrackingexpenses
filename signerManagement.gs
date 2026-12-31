@@ -922,6 +922,23 @@ function signerRetiredNames_(registrySheet) {
   return out;
 }
 
+function signerNormalizeDisplayRecord_(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  var hasPerRole = typeof raw.hideRetiredSm === 'boolean' || typeof raw.hideRetiredPm === 'boolean';
+  var hasLegacy = typeof raw.hideRetiredNames === 'boolean';
+  if (!hasPerRole && !hasLegacy) return null;
+  var legacy = raw.hideRetiredNames === true;
+  var hideSm = typeof raw.hideRetiredSm === 'boolean' ? raw.hideRetiredSm : legacy;
+  var hidePm = typeof raw.hideRetiredPm === 'boolean' ? raw.hideRetiredPm : legacy;
+  return {
+    hideRetiredSm: hideSm,
+    hideRetiredPm: hidePm,
+    hideRetiredNames: hideSm || hidePm,
+    updatedBy: String(raw.updatedBy || '').slice(0, 254),
+    updatedAt: String(raw.updatedAt || '').slice(0, 64)
+  };
+}
+
 /**
  * Reads the persisted switch record from ScriptCache -> ScriptProperties ->
  * Firestore mirror. Returns null when nothing was ever persisted (default OFF).
@@ -930,16 +947,16 @@ function signerReadDisplayRecord_() {
   try {
     var cachedRaw = CacheService.getScriptCache().get(SIGNER_DISPLAY_PROP_KEY);
     if (cachedRaw) {
-      var parsedCache = JSON.parse(cachedRaw);
-      if (parsedCache && typeof parsedCache.hideRetiredNames === 'boolean') return parsedCache;
+      var parsedCache = signerNormalizeDisplayRecord_(JSON.parse(cachedRaw));
+      if (parsedCache) return parsedCache;
     }
   } catch (eCache) {}
   try {
     var propRaw = PropertiesService.getScriptProperties().getProperty(SIGNER_DISPLAY_PROP_KEY);
     if (propRaw) {
-      var parsedProp = JSON.parse(propRaw);
-      if (parsedProp && typeof parsedProp.hideRetiredNames === 'boolean') {
-        try { CacheService.getScriptCache().put(SIGNER_DISPLAY_PROP_KEY, propRaw, 300); } catch (ePut) {}
+      var parsedProp = signerNormalizeDisplayRecord_(JSON.parse(propRaw));
+      if (parsedProp) {
+        try { CacheService.getScriptCache().put(SIGNER_DISPLAY_PROP_KEY, JSON.stringify(parsedProp), 300); } catch (ePut) {}
         return parsedProp;
       }
     }
@@ -948,12 +965,8 @@ function signerReadDisplayRecord_() {
     var fsRes = _fsFetch_('GET', '/system_config/signer_settings', null);
     if (fsRes && fsRes.code === 200 && fsRes.body) {
       var doc = _fsDecodeDoc_(fsRes.body);
-      if (doc && typeof doc.hideRetiredNames === 'boolean') {
-        var normalized = {
-          hideRetiredNames: doc.hideRetiredNames === true,
-          updatedBy: String(doc.updatedBy || '').slice(0, 254),
-          updatedAt: String(doc.updatedAt || '').slice(0, 64)
-        };
+      var normalized = signerNormalizeDisplayRecord_(doc);
+      if (normalized) {
         var serialized = JSON.stringify(normalized);
         try { PropertiesService.getScriptProperties().setProperty(SIGNER_DISPLAY_PROP_KEY, serialized); } catch (eSp) {}
         try { CacheService.getScriptCache().put(SIGNER_DISPLAY_PROP_KEY, serialized, 300); } catch (eSc) {}
@@ -966,19 +979,21 @@ function signerReadDisplayRecord_() {
 
 /**
  * `get_signer_display` handler (authKey-gated, session-free in webhook.gs).
- * Returns the switch value + the retired-name list from the live registry so
- * a COLD client honours the switch immediately without waiting for a separate
- * registry fetch. Fail-open to the default OFF (names shown).
+ * Returns separate SM/PM hide flags + the retired-name list from the live
+ * registry so a COLD client honours the switches immediately.
  */
 function handleSignerGetDisplay_(ss) {
   try {
     var record = signerReadDisplayRecord_();
     var sheets = ensureSignerSheets_(ss);
     var retiredNames = signerRetiredNames_(sheets.registry);
-    var hide = record ? record.hideRetiredNames === true : false;
+    var hideSm = record ? record.hideRetiredSm === true : false;
+    var hidePm = record ? record.hideRetiredPm === true : false;
     return {
       success: true,
-      hideRetiredNames: hide,
+      hideRetiredSm: hideSm,
+      hideRetiredPm: hidePm,
+      hideRetiredNames: hideSm || hidePm,
       retiredNames: retiredNames,
       updatedBy: record ? String(record.updatedBy || '').slice(0, 254) : '',
       updatedAt: record ? String(record.updatedAt || '').slice(0, 64) : ''
@@ -986,31 +1001,55 @@ function handleSignerGetDisplay_(ss) {
   } catch (e) {
     // Fail-open to the default OFF: staff keep seeing names (safe default),
     // and the frontend falls back to its cached/bundled state.
-    return { success: true, hideRetiredNames: false, retiredNames: [], error: String((e && e.message) || e) };
+    return {
+      success: true,
+      hideRetiredSm: false,
+      hideRetiredPm: false,
+      hideRetiredNames: false,
+      retiredNames: [],
+      error: String((e && e.message) || e)
+    };
   }
+}
+
+function signerParseBool_(val) {
+  if (val === true || val === false) return val;
+  if (val === undefined || val === null || String(val).trim() === '') return null;
+  var upper = String(val).trim().toUpperCase();
+  if (upper === 'TRUE') return true;
+  if (upper === 'FALSE') return false;
+  return null;
 }
 
 /**
  * `set_signer_display` handler (Super Admin + valid session, enforced in
- * webhook.gs before this runs). Persists ScriptProperties + ScriptCache,
- * mirrors to Firestore `/system_config/signer_settings` (carrying the retired
- * name list so cold clients resolve immediately), and appends a Signer_Audit
- * 'SETTINGS' entry with admin identity, old value, new value and timestamp.
+ * webhook.gs before this runs). Supports separate SM and PM hide flags
+ * (`hideRetiredSm`, `hideRetiredPm`) plus legacy combined `hideRetiredNames`.
  */
 function handleSignerSetDisplay_(ss, data) {
-  var rawHide = (data && data.hideRetiredNames);
-  if (rawHide === undefined || rawHide === null || String(rawHide) === '') {
-    return { success: false, error: 'hideRetiredNames is required (boolean).' };
+  var parsedSm = signerParseBool_(data && data.hideRetiredSm);
+  var parsedPm = signerParseBool_(data && data.hideRetiredPm);
+  var parsedLegacy = signerParseBool_(data && data.hideRetiredNames);
+
+  if (parsedSm === null && parsedPm === null && parsedLegacy === null) {
+    return { success: false, error: 'hideRetiredSm, hideRetiredPm, or hideRetiredNames is required (boolean).' };
   }
-  var nextHide = rawHide === true || String(rawHide).trim().toUpperCase() === 'TRUE';
+
+  var previous = signerReadDisplayRecord_();
+  var oldSm = previous ? previous.hideRetiredSm === true : false;
+  var oldPm = previous ? previous.hideRetiredPm === true : false;
+
+  var nextSm = parsedSm !== null ? parsedSm : (parsedLegacy !== null ? parsedLegacy : oldSm);
+  var nextPm = parsedPm !== null ? parsedPm : (parsedLegacy !== null ? parsedLegacy : oldPm);
+  var nextCombined = nextSm || nextPm;
+
   var actorEmail = String((data && data.actorEmail) || '').trim().toLowerCase().slice(0, 254);
   var updatedAt = new Date().toISOString();
 
-  var previous = signerReadDisplayRecord_();
-  var oldHide = previous ? previous.hideRetiredNames === true : false;
-
   var record = {
-    hideRetiredNames: nextHide,
+    hideRetiredSm: nextSm,
+    hideRetiredPm: nextPm,
+    hideRetiredNames: nextCombined,
     updatedBy: actorEmail,
     updatedAt: updatedAt
   };
@@ -1023,9 +1062,6 @@ function handleSignerSetDisplay_(ss, data) {
     CacheService.getScriptCache().put(SIGNER_DISPLAY_PROP_KEY, serialized, 300);
   } catch (eCache) {}
 
-  // Snapshot of the retired list at switch time — carried in the Firestore
-  // mirror so a cold client (registry fetch unresolved) honours the switch
-  // immediately. Stored as a JSON string (no REST array encoder available).
   var sheets = ensureSignerSheets_(ss);
   var retiredNames = signerRetiredNames_(sheets.registry);
   var retiredNamesJson = '';
@@ -1033,10 +1069,18 @@ function handleSignerSetDisplay_(ss, data) {
 
   var fsMirrored = false;
   try {
-    var patchPath = '/system_config/signer_settings?updateMask.fieldPaths=hideRetiredNames&updateMask.fieldPaths=retiredNames&updateMask.fieldPaths=updatedBy&updateMask.fieldPaths=updatedAt';
+    var patchPath = '/system_config/signer_settings'
+      + '?updateMask.fieldPaths=hideRetiredNames'
+      + '&updateMask.fieldPaths=hideRetiredSm'
+      + '&updateMask.fieldPaths=hideRetiredPm'
+      + '&updateMask.fieldPaths=retiredNames'
+      + '&updateMask.fieldPaths=updatedBy'
+      + '&updateMask.fieldPaths=updatedAt';
     var fsRes = _fsFetch_('PATCH', patchPath, {
       fields: {
-        hideRetiredNames: _fsEncodeValue_(nextHide),
+        hideRetiredNames: _fsEncodeValue_(nextCombined),
+        hideRetiredSm: _fsEncodeValue_(nextSm),
+        hideRetiredPm: _fsEncodeValue_(nextPm),
         retiredNames: _fsEncodeValue_(retiredNamesJson),
         updatedBy: _fsEncodeValue_(actorEmail),
         updatedAt: _fsEncodeValue_(updatedAt)
@@ -1045,13 +1089,22 @@ function handleSignerSetDisplay_(ss, data) {
     fsMirrored = !!(fsRes && fsRes.code >= 200 && fsRes.code < 300);
   } catch (eFs) {}
 
-  // Audit trail: admin identity, old value, new value, timestamp (REQ 6).
-  signerAppendAudit_(sheets.audit, actorEmail, 'SETTINGS', '(global switch)',
-    oldHide ? 'HIDE' : 'SHOW', nextHide ? 'HIDE' : 'SHOW', 0, '');
+  signerAppendAudit_(
+    sheets.audit,
+    actorEmail,
+    'SETTINGS',
+    '(global switch)',
+    'SM:' + (oldSm ? 'HIDE' : 'SHOW') + ' | PM:' + (oldPm ? 'HIDE' : 'SHOW'),
+    'SM:' + (nextSm ? 'HIDE' : 'SHOW') + ' | PM:' + (nextPm ? 'HIDE' : 'SHOW'),
+    0,
+    ''
+  );
 
   return {
     success: true,
-    hideRetiredNames: nextHide,
+    hideRetiredSm: nextSm,
+    hideRetiredPm: nextPm,
+    hideRetiredNames: nextCombined,
     retiredNames: retiredNames,
     updatedBy: actorEmail,
     updatedAt: updatedAt,

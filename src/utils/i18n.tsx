@@ -374,6 +374,11 @@ export interface Translations {
   sm_audit_settings: string;
   sm_hide_retired_label: string;
   sm_hide_retired_title: string;
+  sm_hide_retired_sm_label: string;
+  sm_hide_retired_sm_title: string;
+  sm_hide_retired_pm_label: string;
+  sm_hide_retired_pm_title: string;
+  sm_hide_global_note: string;
   sm_audit_col_time: string;
   sm_audit_col_admin: string;
   sm_audit_col_action: string;
@@ -1474,6 +1479,11 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     sm_audit_settings: 'Pengaturan Tampilan',
     sm_hide_retired_label: 'Sembunyikan Nama Signer Resign:',
     sm_hide_retired_title: 'Sembunyikan atau tampilkan kembali nama signer resign pada semua voucher. Berlaku global untuk semua pengguna dan perangkat.',
+    sm_hide_retired_sm_label: 'Sembunyikan Nama SM Resign:',
+    sm_hide_retired_sm_title: 'Sembunyikan nama Site Manager (SM / Checked By) yang berstatus Resign/Cleared pada semua voucher & QR. Tidak memengaruhi PM.',
+    sm_hide_retired_pm_label: 'Sembunyikan Nama PM Resign:',
+    sm_hide_retired_pm_title: 'Sembunyikan nama Project Manager (PM / Approve By) yang berstatus Resign/Cleared pada semua voucher & QR. Tidak memengaruhi SM.',
+    sm_hide_global_note: 'Diatur oleh Super Admin dan berlaku otomatis untuk seluruh user di semua perangkat.',
     sm_audit_col_time: 'Waktu',
     sm_audit_col_admin: 'Admin',
     sm_audit_col_action: 'Aksi',
@@ -2562,6 +2572,11 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     sm_audit_settings: 'Display Setting',
     sm_hide_retired_label: 'Hide Retired Signer Names:',
     sm_hide_retired_title: 'Hide or show retired signer names on all vouchers. Applies globally to every user and device.',
+    sm_hide_retired_sm_label: 'Hide Retired SM Name:',
+    sm_hide_retired_sm_title: 'Hide Site Manager (SM / Checked By) names marked Resign/Cleared on all vouchers & QR logs. Does not affect PM.',
+    sm_hide_retired_pm_label: 'Hide Retired PM Name:',
+    sm_hide_retired_pm_title: 'Hide Project Manager (PM / Approve By) names marked Resign/Cleared on all vouchers & QR logs. Does not affect SM.',
+    sm_hide_global_note: 'Controlled by Super Admin and applied automatically to all users on every device.',
     sm_audit_col_time: 'Time',
     sm_audit_col_admin: 'Admin',
     sm_audit_col_action: 'Action',
@@ -3650,6 +3665,11 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     sm_audit_settings: '显示设置',
     sm_hide_retired_label: '隐藏已离职签署人：',
     sm_hide_retired_title: '在所有凭证上隐藏或重新显示已离职签署人的姓名。全局对所有用户和设备生效。',
+    sm_hide_retired_sm_label: '隐藏已离职 SM 姓名：',
+    sm_hide_retired_sm_title: '在所有凭证与二维码中隐藏已离职/已清除的现场经理 (SM / Checked By) 姓名，不影响 PM。',
+    sm_hide_retired_pm_label: '隐藏已离职 PM 姓名：',
+    sm_hide_retired_pm_title: '在所有凭证与二维码中隐藏已离职/已清除的项目经理 (PM / Approve By) 姓名，不影响 SM。',
+    sm_hide_global_note: '由超级管理员设置，自动同步至所有用户与设备。',
     sm_audit_col_time: '时间',
     sm_audit_col_admin: '管理员',
     sm_audit_col_action: '操作',

@@ -31,11 +31,15 @@ import {
   signerMarkResigned, signerLogUndo, SignerRegistryRow, SignerAuditEntry
 } from '../services/signerManagementService';
 import { setSignerRegistry } from '../utils/signerRegistry';
+import { SignerDisplayState } from '../services/signerDisplayService';
 import { UserProfile } from '../types';
 
 interface SignerManagementDashboardProps {
   currentUser: UserProfile;
   showToast: (msg: string, type: 'ok' | 'err' | 'info') => void;
+  signerDisplay?: SignerDisplayState;
+  onChangeSignerDisplay?: (patch: { hideRetiredSm?: boolean; hideRetiredPm?: boolean }) => void;
+  isUpdatingSignerDisplay?: boolean;
 }
 
 type Tab = 'signers' | 'audit';
@@ -44,7 +48,13 @@ type AuditFilter = 'ALL' | 'CLEAR' | 'RESIGN' | 'REASSIGN' | 'UNDO' | 'SETTINGS'
 
 const UNDO_WINDOW_MS = 8000;
 
-export function SignerManagementDashboard({ currentUser, showToast }: SignerManagementDashboardProps) {
+export function SignerManagementDashboard({
+  currentUser,
+  showToast,
+  signerDisplay,
+  onChangeSignerDisplay,
+  isUpdatingSignerDisplay = false
+}: SignerManagementDashboardProps) {
   const { t } = useLanguage();
   const actorEmail = String(currentUser?.email || '').trim().toLowerCase();
 
@@ -285,6 +295,54 @@ export function SignerManagementDashboard({ currentUser, showToast }: SignerMana
             <p className="text-amber-800 text-sm">{t('sm_safety_body')}</p>
           </div>
         </div>
+
+        {/* Global separate SM / PM display controls (Super Admin -> all users follow) */}
+        {signerDisplay && onChangeSignerDisplay && (
+          <div className={`${card} p-4 mb-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3`}>
+            <div className="min-w-0">
+              <p className="text-sm font-bold text-[#00204A]">{t('sm_audit_settings')}</p>
+              <p className="text-xs text-slate-500 mt-0.5">{t('sm_hide_global_note')}</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-3 shrink-0">
+              <button
+                type="button"
+                disabled={isUpdatingSignerDisplay}
+                onClick={() => onChangeSignerDisplay({ hideRetiredSm: !signerDisplay.hideRetiredSm })}
+                title={t('sm_hide_retired_sm_title')}
+                className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-semibold transition disabled:opacity-50 ${
+                  signerDisplay.hideRetiredSm
+                    ? 'bg-emerald-600 text-white border-emerald-600'
+                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                }`}
+              >
+                <span>{t('sm_hide_retired_sm_label').replace(/:$/, '')}</span>
+                <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                  signerDisplay.hideRetiredSm ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+                }`}>
+                  {signerDisplay.hideRetiredSm ? 'ON' : 'OFF'}
+                </span>
+              </button>
+              <button
+                type="button"
+                disabled={isUpdatingSignerDisplay}
+                onClick={() => onChangeSignerDisplay({ hideRetiredPm: !signerDisplay.hideRetiredPm })}
+                title={t('sm_hide_retired_pm_title')}
+                className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-semibold transition disabled:opacity-50 ${
+                  signerDisplay.hideRetiredPm
+                    ? 'bg-emerald-600 text-white border-emerald-600'
+                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                }`}
+              >
+                <span>{t('sm_hide_retired_pm_label').replace(/:$/, '')}</span>
+                <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                  signerDisplay.hideRetiredPm ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+                }`}>
+                  {signerDisplay.hideRetiredPm ? 'ON' : 'OFF'}
+                </span>
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Tabs */}
         <div className="flex gap-1 mb-4 bg-slate-100 rounded-lg p-1 w-fit">

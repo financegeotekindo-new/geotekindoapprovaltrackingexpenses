@@ -1402,16 +1402,15 @@ export default function App() {
    * display-layer control only; the underlying approvalSm/approvalPm values
    * are never modified.
    */
-  const handleChangeSignerDisplay = async (nextHide: boolean) => {
+  const handleChangeSignerDisplay = async (patch: { hideRetiredSm?: boolean; hideRetiredPm?: boolean }) => {
     setIsUpdatingSignerDisplay(true);
     try {
-      const result = await updateSignerDisplay({ hideRetiredNames: nextHide });
+      const result = await updateSignerDisplay({
+        hideRetiredSm: patch.hideRetiredSm ?? signerDisplay.hideRetiredSm,
+        hideRetiredPm: patch.hideRetiredPm ?? signerDisplay.hideRetiredPm
+      });
       setSignerDisplay(result.state);
       showToast(result.message, result.success ? 'ok' : 'err');
-      if (result.needsBackendRedeploy) {
-        // Backend lacks the new action — surfaced in the toast; audit entry is
-        // server-side only, so nothing further to do client-side.
-      }
     } finally {
       setIsUpdatingSignerDisplay(false);
     }
@@ -7495,6 +7494,9 @@ export default function App() {
               <SignerManagementDashboard
                 currentUser={user}
                 showToast={showToast}
+                signerDisplay={signerDisplay}
+                onChangeSignerDisplay={handleChangeSignerDisplay}
+                isUpdatingSignerDisplay={isUpdatingSignerDisplay}
               />
             </Suspense>
           )}
@@ -7600,19 +7602,27 @@ export default function App() {
                             size="sm"
                           />
                         </div>
-                        {/* v3.19.0 (REQ 6): GLOBAL hide/show retired signer names switch.
-                            Same UI pattern as the QR toggle, but stored server-side
-                            (webhook + Firestore `system_config/signer_settings`) so it
-                            applies to EVERY user on EVERY device — the QR toggle's
-                            localStorage scope would only affect this browser. */}
+                        {/* Global separate SM / PM hide switches (Super Admin -> all users follow). */}
                         <div className="flex items-center gap-2">
-                          <span className="text-[11px] font-semibold text-slate-600">{t.sm_hide_retired_label}</span>
+                          <span className="text-[11px] font-semibold text-slate-600">{t.sm_hide_retired_sm_label}</span>
                           <SpringToggleSwitch
-                            checked={signerDisplay.hideRetiredNames === true}
-                            onChange={handleChangeSignerDisplay}
+                            checked={signerDisplay.hideRetiredSm === true}
+                            onChange={next => handleChangeSignerDisplay({ hideRetiredSm: next })}
                             disabled={isUpdatingSignerDisplay}
-                            ariaLabel={t.sm_hide_retired_label}
-                            title={t.sm_hide_retired_title}
+                            ariaLabel={t.sm_hide_retired_sm_label}
+                            title={t.sm_hide_retired_sm_title}
+                            onColorClass="bg-emerald-500"
+                            size="sm"
+                          />
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[11px] font-semibold text-slate-600">{t.sm_hide_retired_pm_label}</span>
+                          <SpringToggleSwitch
+                            checked={signerDisplay.hideRetiredPm === true}
+                            onChange={next => handleChangeSignerDisplay({ hideRetiredPm: next })}
+                            disabled={isUpdatingSignerDisplay}
+                            ariaLabel={t.sm_hide_retired_pm_label}
+                            title={t.sm_hide_retired_pm_title}
                             onColorClass="bg-emerald-500"
                             size="sm"
                           />

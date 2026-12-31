@@ -10,7 +10,7 @@ rules_version = '2';
 //     across every collection), preventing client spoofing or shadow mutations.
 //   - Client reads are strictly narrowed to:
 //       1) Known `system_config` doc IDs (`test_connection`, `google_workspace`,
-//          `shared_workspace`, `transactions_snapshot`) via `allow get` only.
+//          `shared_workspace`, `transactions_snapshot`, `signer_settings`) via `allow get` only.
 //       2) Pre-login session restore queries on `/users/{userId}/sessions/{sessionId}`
 //          requiring valid path IDs on `get` and `resource.data.isActive == true`
 //          on `list` (never trusting arbitrary client queries or open `if true` reads).
@@ -36,7 +36,8 @@ service cloud.firestore {
         'test_connection',
         'google_workspace',
         'shared_workspace',
-        'transactions_snapshot'
+        'transactions_snapshot',
+        'signer_settings'
       ];
     }
 

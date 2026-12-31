@@ -64,8 +64,8 @@ export const ApprovalLogModal: React.FC<ApprovalLogModalProps> = ({
   //   - otherwise                   -> the real recorded approver name
   const smClearedFlag = 'smCleared' in tx ? (tx as { smCleared?: boolean }).smCleared === true : false;
   const pmClearedFlag = 'pmCleared' in tx ? (tx as { pmCleared?: boolean }).pmCleared === true : false;
-  const smDisp = resolveSignerDisplay(tx.approvalSm, smClearedFlag);
-  const pmDisp = resolveSignerDisplay(tx.approvalPm, pmClearedFlag);
+  const smDisp = resolveSignerDisplay(tx.approvalSm, smClearedFlag, 'SM');
+  const pmDisp = resolveSignerDisplay(tx.approvalPm, pmClearedFlag, 'PM');
 
   const content = (
     <AnimatedModalCard className="bg-white rounded-2xl max-w-sm sm:max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden text-slate-800 flex flex-col">
